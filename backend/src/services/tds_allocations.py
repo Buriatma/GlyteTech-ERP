@@ -32,6 +32,7 @@ from src.models.invoice import Invoice
 from src.models.tax_withholding_section import TaxWithholdingSection
 from src.services.company_access import company_scope, legacy_default_company
 from src.services.tax_withholding import suggest_withholding
+from src.services.gst_tax_service import india_today
 
 ZERO = Decimal("0.00")
 
@@ -53,7 +54,7 @@ def deduction_date(invoice_date, payment_date=None) -> date:
     invoice_day = as_date(invoice_date)
     payment_day = as_date(payment_date)
     if invoice_day is None:
-        return payment_day or date.today()
+        return payment_day or india_today()
     if payment_day is None:
         return invoice_day
     return min(invoice_day, payment_day)

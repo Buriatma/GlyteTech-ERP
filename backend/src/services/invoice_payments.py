@@ -11,6 +11,7 @@ from src.models.credit_note import CreditNote, CreditNoteItem
 from src.models.invoice import Invoice
 from src.models.payment import Payment, PaymentInvoiceAllocation
 from src.services.company_access import company_scope
+from src.services.gst_tax_service import india_today
 from src.services import tds_allocations
 
 
@@ -117,7 +118,7 @@ def build_invoice_payment_summaries(
     credit_totals = _credit_totals_by_invoice(db, invoice_ids)
     payment_totals = _payment_totals_by_invoice(db, invoice_ids, exclude_payment_id=exclude_payment_id)
     tds_totals = _tds_totals_by_invoice(db, invoice_ids, exclude_payment_id=exclude_payment_id)
-    today = date.today()
+    today = india_today()
 
     summaries: dict[int, InvoicePaymentSummary] = {}
     for invoice in invoices:

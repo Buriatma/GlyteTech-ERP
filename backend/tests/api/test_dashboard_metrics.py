@@ -157,12 +157,7 @@ def test_dashboard_top_products_ranks_net_revenue_before_taking_five(client, db_
 def test_dashboard_current_month_stops_at_next_month(
     client, db_session, monkeypatch, today, next_month_start
 ):
-    class FixedDate(date):
-        @classmethod
-        def today(cls):
-            return today
-
-    monkeypatch.setattr("src.api.routes.dashboard.date", FixedDate)
+    monkeypatch.setattr("src.api.routes.dashboard.india_today", lambda: today)
     product = _create_product(client, "DASH-MONTH", "Monthly Widget", 100)
     company_id = db_session.get(Product, product).company_id
     month_start = datetime(today.year, today.month, 1)

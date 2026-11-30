@@ -509,11 +509,11 @@ def dues_ageing_summary(
 ):
     """Bucket outstanding dues by days past the due date.
 
-    Uses the server date, the same definition of overdue as the dashboard,
+    Uses the date in India, the same definition of overdue as the dashboard,
     so the two surfaces agree. An invoice due today counts as not yet due.
     """
     try:
-        today = date.today()
+        today = india_today()
         outstanding_invoices, payment_summaries, _ = _outstanding_due_invoices(
             db,
             active_company.id,
@@ -604,7 +604,7 @@ def list_due_invoices(
         _enrich_items_with_serials(paged_invoices, db)
         items = [_to_invoice_out(invoice, payment_summary=payment_summaries.get(invoice.id)) for invoice in paged_invoices]
 
-        today = date.today()
+        today = india_today()
         for item in items:
             # The Dues page, its overdue badge and the reminder read these two
             # fields, so an invoice with no due date shows as due on its invoice date.

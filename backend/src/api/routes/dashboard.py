@@ -28,6 +28,7 @@ from src.schemas.dashboard import (
 )
 from src.services.analytics_reports import apportioned_invoice_rows, month_label, month_window
 from src.services.invoice_payments import outstanding_due_invoices
+from src.services.gst_tax_service import india_today
 
 router = APIRouter()
 
@@ -45,7 +46,7 @@ def get_dashboard_metrics(
     cached = _METRICS_CACHE.get(company_id)
     if cached and (time.monotonic() - cached[0]) < _METRICS_TTL_SECONDS:
         return cached[1]
-    today = date.today()
+    today = india_today()
     month_start = today.replace(day=1)
     next_month_start = (
         date(today.year + 1, 1, 1)

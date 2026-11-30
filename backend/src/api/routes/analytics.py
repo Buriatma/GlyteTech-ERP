@@ -46,6 +46,7 @@ from src.services.analytics_reports import (
     month_window,
 )
 from src.services.financial_year import get_active_fy
+from src.services.gst_tax_service import india_today
 
 router = APIRouter()
 
@@ -118,9 +119,10 @@ def _resolve_period(
         )
 
     # No dates and no financial year — fall back to a trailing 12 months.
-    window = month_window(date.today())
+    today = india_today()
+    window = month_window(today)
     fallback_from = date(window[0][0], window[0][1], 1)
-    fallback_to = date.today()
+    fallback_to = today
     resolved_from = from_date or fallback_from
     resolved_to = to_date or fallback_to
     if resolved_from > resolved_to:
@@ -628,6 +630,7 @@ def get_product_performance_detail(
         from_date=period.from_date,
         to_date=period.to_date,
         ledger_id=ledger_id,
+        today=india_today(),
     )
     if data is None:
         raise HTTPException(status_code=404, detail="Product not found")
