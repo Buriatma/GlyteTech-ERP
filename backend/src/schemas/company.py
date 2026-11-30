@@ -61,6 +61,9 @@ class CompanyProfileBase(BaseModel):
     show_sku_on_pdf: bool = False
     # None in a request means "leave it as it is"; responses always carry a value.
     default_pdf_paper: Paper | None = None
+    pdf_template: str | None = None
+    pdf_accent_color: str | None = None
+    pdf_custom_config: dict | None = None
     eway_enabled: bool = True
     # le= is what NUMERIC(12, 2) can hold, so an oversized value is a 422 and not a 500.
     eway_local_threshold: float = Field(default=50000, ge=0, le=9999999999.99)
@@ -100,10 +103,15 @@ class CompanyProfileUpdate(CompanyProfileBase):
 class CompanyProfileOut(CompanyProfileBase):
     id: int
     default_pdf_paper: Paper = "a4"
+    pdf_template: str = "classic_gst"
+    pdf_accent_color: str = "#0f766e"
+    pdf_custom_config: dict | None = None
     enable_purchase_tds: bool = False
     enable_tcs: bool = False
     logo_data: str | None = None
     logo_mime_type: str | None = None
+    signature_data: str | None = None
+    signature_mime_type: str | None = None
     terms: list[CompanyTermOut] = []
 
     class Config:

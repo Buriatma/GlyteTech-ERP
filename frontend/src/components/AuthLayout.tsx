@@ -11,7 +11,7 @@ type AuthLayoutProps = {
 /** The two-column frame shared by the login, sign-up and password recovery pages. */
 export default function AuthLayout({ title, children }: AuthLayoutProps) {
   useEffect(() => {
-    document.title = `${title} | Simple Invoicing`;
+    document.title = `${title} | GlyteTech-POS`;
   }, [title]);
 
   return (

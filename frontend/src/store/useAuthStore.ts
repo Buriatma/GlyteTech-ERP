@@ -4,7 +4,7 @@ import { identifyUser, resetAnalyticsUser } from '../lib/analytics';
 import { postToNative } from '../lib/nativeBridge';
 import { markSignedInBefore } from '../utils/nextPath';
 import { queryClient } from '../lib/queryClient';
-import type { AuthToken, UserProfile } from '../types/api';
+import type { AuthToken, PermissionMap, UserProfile } from '../types/api';
 
 function decodeEmailFromToken(token: string | null) {
   if (!token) {
@@ -29,6 +29,7 @@ type AuthState = {
   /** Role in the active company; null until /auth/me answers or without one. */
   companyRole: UserProfile['role'] | null;
   canManagePlatform: boolean;
+  permissions: PermissionMap;
   /** False from page load until /auth/me has answered (or failed). Role guards must wait for it. */
   profileLoaded: boolean;
   /** The account's name from /auth/me (the Google name, or the one confirmed at email sign-up). Null until it answers. */
@@ -64,6 +65,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   userRole: null,
   companyRole: null,
   canManagePlatform: false,
+  permissions: {},
   profileLoaded: false,
   fullName: null,
   firstInvoiceTourStatus: undefined,
@@ -75,13 +77,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   setUserRole: (role) => {
-    set(role === null ? { userRole: null, companyRole: null, canManagePlatform: false, profileLoaded: false, fullName: null, firstInvoiceTourStatus: undefined } : { userRole: role });
+    set(role === null ? { userRole: null, companyRole: null, canManagePlatform: false, permissions: {}, profileLoaded: false, fullName: null, firstInvoiceTourStatus: undefined } : { userRole: role });
   },
 
   hydrateUserRole: async () => {
     const token = get().token;
     if (!token) {
-      set({ userRole: null, companyRole: null, canManagePlatform: false, profileLoaded: false, fullName: null, firstInvoiceTourStatus: undefined });
+      set({ userRole: null, companyRole: null, canManagePlatform: false, permissions: {}, profileLoaded: false, fullName: null, firstInvoiceTourStatus: undefined });
       return;
     }
 
@@ -96,12 +98,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         userRole: res.data.role,
         companyRole: res.data.company_role ?? null,
         canManagePlatform: res.data.can_manage_platform ?? false,
+        permissions: res.data.permissions ?? {},
         profileLoaded: true,
         fullName: res.data.full_name ?? null,
         firstInvoiceTourStatus: res.data.first_invoice_tour_status ?? null,
       });
     } catch {
-      set({ userRole: null, companyRole: null, canManagePlatform: false, profileLoaded: true, fullName: null, firstInvoiceTourStatus: undefined });
+      set({ userRole: null, companyRole: null, canManagePlatform: false, permissions: {}, profileLoaded: true, fullName: null, firstInvoiceTourStatus: undefined });
     }
   },
 

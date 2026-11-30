@@ -75,7 +75,7 @@ class Settings(BaseSettings):
     # this feature and keeps working without touching its secret.
     SHARE_LINKS_ENABLED: bool = True
     SHARE_AD_ENABLED: bool = True
-    SHARE_AD_BRAND_NAME: str = "Simple Invoicing"
+    SHARE_AD_BRAND_NAME: str = "GlyteTech-POS"
     # Deliberately contextual: the reader has just looked at a clean invoice, so
     # the pitch is that document, not a generic feature list.
     SHARE_AD_HEADLINE: str = "Invoices this clean, in two minutes."
@@ -157,7 +157,7 @@ class Settings(BaseSettings):
     PLATFORM_SMTP_USERNAME: str | None = None
     PLATFORM_SMTP_PASSWORD: str | None = None
     PLATFORM_SMTP_FROM_EMAIL: str | None = None
-    PLATFORM_SMTP_FROM_NAME: str = "Simple Invoicing"
+    PLATFORM_SMTP_FROM_NAME: str = "GlyteTech-POS"
     PLATFORM_SMTP_USE_STARTTLS: bool = True
     # Shared hosting only: emails one company may send in 24 hours. Every tenant
     # spends the same relay allowance and sender reputation.

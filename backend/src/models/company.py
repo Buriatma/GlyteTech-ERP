@@ -1,4 +1,5 @@
 from sqlalchemy import Boolean, CheckConstraint, Column, Integer, Numeric, String, Text, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 
 from src.db.base import Base
@@ -32,6 +33,11 @@ class CompanyProfile(Base):
     ifsc_code = Column(String, nullable=True)
     logo_data = Column(Text, nullable=True)
     logo_mime_type = Column(String(50), nullable=True)
+    signature_data = Column(Text, nullable=True)
+    signature_mime_type = Column(String(50), nullable=True)
+    pdf_template = Column(String(32), nullable=False, default="classic_gst", server_default=text("'classic_gst'"))
+    pdf_accent_color = Column(String(16), nullable=False, default="#0f766e", server_default=text("'#0f766e'"))
+    pdf_custom_config = Column(JSONB, nullable=True)
     additional_company_info = Column(Text, nullable=True)
     # server_default so create_all() emits a DB-level default — raw-SQL data
     # migrations (e.g. the company-scope backfill) INSERT without this column.

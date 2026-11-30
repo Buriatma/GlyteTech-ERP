@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { AlertCircle, CalendarClock, PackageCheck } from 'lucide-react';
 import api, { getApiErrorMessage } from '../api/client';
 import StatusToasts from '../components/StatusToasts';
 import EmptyState from '../components/EmptyState';
@@ -30,13 +31,50 @@ const PAYMENT_STATUS_LABEL: Record<Invoice['payment_status'], string> = {
   unpaid: 'Unpaid',
 };
 
+function nextGstDeadline() {
+  const now = new Date();
+  const day = now.getDate();
+  if (day <= 11) {
+    return {
+      label: 'GSTR-1 Filing',
+      daysLeft: 11 - day,
+      to: '/gstr1',
+      dueText: day === 11 ? 'Due today (11th)' : `Due in ${11 - day}d (11th)`,
+    };
+  }
+  if (day <= 20) {
+    return {
+      label: 'GSTR-3B Worksheet',
+      daysLeft: 20 - day,
+      to: '/gstr3b',
+      dueText: day === 20 ? 'Due today (20th)' : `Due in ${20 - day}d (20th)`,
+    };
+  }
+  const nextMonth11 = new Date(now.getFullYear(), now.getMonth() + 1, 11);
+  const diffDays = Math.ceil((nextMonth11.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+  return {
+    label: 'GSTR-1 Filing',
+    daysLeft: diffDays,
+    to: '/gstr1',
+    dueText: `Due in ${diffDays}d (11th)`,
+  };
+}
+
+let _dashboardCache: {
+  ts: number;
+  metrics: DashboardMetrics;
+  lowStock: InventoryRow[];
+  recentInvoices: Invoice[];
+} | null = null;
+
 export default function DashboardPage() {
-  const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
-  const [lowStock, setLowStock] = useState<InventoryRow[]>([]);
-  const [recentInvoices, setRecentInvoices] = useState<Invoice[]>([]);
+  const cached = _dashboardCache && Date.now() - _dashboardCache.ts < 120_000 ? _dashboardCache : null;
+  const [metrics, setMetrics] = useState<DashboardMetrics | null>(cached?.metrics ?? null);
+  const [lowStock, setLowStock] = useState<InventoryRow[]>(cached?.lowStock ?? []);
+  const [recentInvoices, setRecentInvoices] = useState<Invoice[]>(cached?.recentInvoices ?? []);
   // The list already holds whole invoices, so previewing one costs no refetch.
   const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState('');
   // Kept apart from `error`: dismissing the toast clears the error string,
   // but a failed load must still not look like an empty business.
@@ -48,7 +86,7 @@ export default function DashboardPage() {
 
     async function loadDashboard() {
       try {
-        setLoading(true);
+        if (!_dashboardCache) setLoading(true);
         setError('');
         setLoadFailed(false);
         const [metricsRes, inventoryRes, invoicesRes] = await Promise.all([
@@ -63,9 +101,16 @@ export default function DashboardPage() {
           return;
         }
 
+        const normLow = normalizeInventoryRows(inventoryRes.data);
         setMetrics(metricsRes.data);
-        setLowStock(normalizeInventoryRows(inventoryRes.data));
+        setLowStock(normLow);
         setRecentInvoices(invoicesRes.data.items);
+        _dashboardCache = {
+          ts: Date.now(),
+          metrics: metricsRes.data,
+          lowStock: normLow,
+          recentInvoices: invoicesRes.data.items,
+        };
       } catch (err) {
         if (active) {
           setError(getApiErrorMessage(err, 'Unable to load dashboard data'));
@@ -176,16 +221,81 @@ export default function DashboardPage() {
     <div className="page-grid">
       <section className="page-hero">
         <div>
-          <p className="eyebrow">Overview</p>
+          <p className="eyebrow">📊 Overview</p>
           <h1 className="page-title">Operations dashboard</h1>
           <p className="section-copy">A live snapshot of revenue, receivables, and stock position.</p>
         </div>
-        <div className="status-chip">Backend synced</div>
+        <div className="status-chip">🟢 Backend synced</div>
       </section>
 
       <StatusToasts error={error} onClearError={() => setError('')} onClearSuccess={() => {}} />
       <GetStartedChecklist metrics={metrics} />
       <FirstInvoiceTourOffer metrics={metrics} />
+
+      {!loading && metrics && (() => {
+        const gstDue = nextGstDeadline();
+        const overdueCount = metrics.receivables.overdue_count ?? 0;
+        const unpaidCount = metrics.receivables.unpaid_count ?? 0;
+        const attentionInvoices = overdueCount || unpaidCount;
+        const lowCount = metrics.inventory.low_stock_count ?? 0;
+        const outCount = metrics.inventory.out_of_stock_count ?? 0;
+        return (
+          <section className="focus-strip" aria-label="Today's Focus">
+            <div className="focus-strip__card focus-strip__card--overdue">
+              <div className="focus-strip__icon"><AlertCircle size={18} /></div>
+              <div className="focus-strip__body">
+                <span className="focus-strip__eyebrow">Receivables</span>
+                <strong className="focus-strip__title">
+                  {overdueCount > 0
+                    ? `${plural(overdueCount, 'overdue invoice')}`
+                    : attentionInvoices > 0
+                      ? `${plural(attentionInvoices, 'unpaid invoice')}`
+                      : 'All invoices settled'}
+                </strong>
+                <span className="focus-strip__meta">
+                  {overdueCount > 0
+                    ? `${formatCompactCurrency(metrics.receivables.overdue_amount ?? 0, currencyCode)} overdue`
+                    : attentionInvoices > 0
+                      ? `${formatCompactCurrency(metrics.receivables.outstanding_amount ?? 0, currencyCode)} pending`
+                      : 'No overdue reminders needed'}
+                </span>
+              </div>
+              <Link to="/invoice-dues" className="button button--ghost button--small">
+                {attentionInvoices > 0 ? 'Send reminder' : 'View dues'}
+              </Link>
+            </div>
+
+            <div className="focus-strip__card focus-strip__card--stock">
+              <div className="focus-strip__icon"><PackageCheck size={18} /></div>
+              <div className="focus-strip__body">
+                <span className="focus-strip__eyebrow">Inventory</span>
+                <strong className="focus-strip__title">
+                  {lowCount + outCount > 0 ? `${lowCount + outCount} stock alerts` : 'Stock levels healthy'}
+                </strong>
+                <span className="focus-strip__meta">
+                  {lowCount + outCount > 0 ? `${outCount} out of stock · ${lowCount} low` : 'All tracked items above reorder'}
+                </span>
+              </div>
+              <Link to="/catalogue?view=low" className="button button--ghost button--small">
+                {lowCount + outCount > 0 ? 'Restock' : 'Catalogue'}
+              </Link>
+            </div>
+
+            <div className="focus-strip__card focus-strip__card--gst">
+              <div className="focus-strip__icon"><CalendarClock size={18} /></div>
+              <div className="focus-strip__body">
+                <span className="focus-strip__eyebrow">GST Compliance</span>
+                <strong className="focus-strip__title">{gstDue.label}</strong>
+                <span className="focus-strip__meta">{gstDue.dueText}</span>
+              </div>
+              <Link to={gstDue.to} className="button button--ghost button--small">
+                Open filing
+              </Link>
+            </div>
+          </section>
+        );
+      })()}
+
       <section className="stats-grid stats-grid--dense">
         {statCards.map((card) => {
           const body = (

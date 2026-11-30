@@ -88,7 +88,7 @@ def _company_context(db) -> dict:
     if company is None:
         if settings.is_shared_hosting:
             return {"company_name": settings.PLATFORM_SMTP_FROM_NAME}
-        return {"company_name": "Simple Invoicing"}
+        return {"company_name": "GlyteTech-POS"}
     return {
         "company_name": company.name,
         "company_email": company.email,

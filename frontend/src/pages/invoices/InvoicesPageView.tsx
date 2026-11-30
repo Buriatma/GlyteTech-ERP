@@ -65,6 +65,7 @@ import SerialChips from './components/SerialChips';
 import SerialPickerModal from './components/SerialPickerModal';
 import StockUpdateModal from './components/StockUpdateModal';
 import ReceiptModal from '../../components/ReceiptModal';
+import RichTextEditor from '../../components/RichTextEditor';
 import { counterpartyFor } from './counterparty';
 import { COMPOSER_PHONE_DESCRIPTION, billingAsLine, savedDocumentsLabel, savedDocumentsRoute, totalBarLabel } from './composerMobile';
 import { FieldError, useFormFieldErrors } from '../../hooks/useFormFieldErrors';
@@ -402,6 +403,13 @@ export default function InvoicesPage() {
   }, [selectedLedgerId]);
 
   // Handle ?edit=<id> query param — triggered from invoice feed or any other page
+  useEffect(() => {
+    const typeParam = searchParams.get('type');
+    if (typeParam === 'purchase' || typeParam === 'sales') {
+      setVoucherType(typeParam);
+    }
+  }, [searchParams]);
+
   useEffect(() => {
     const editId = searchParams.get('edit');
     if (!editId || editingInvoiceId) return;
@@ -800,6 +808,40 @@ export default function InvoicesPage() {
     }
     flashLine(itemId);
   }
+
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem('job_sheet_invoice_draft');
+      if (!raw) return;
+      sessionStorage.removeItem('job_sheet_invoice_draft');
+      const draft = JSON.parse(raw) as {
+        ledgerId?: number | null;
+        referenceNotes?: string;
+        advancePaid?: number;
+        items?: Array<{ product_id?: number | null; name?: string; qty?: number; rate?: number }>;
+      };
+      if (draft.ledgerId) setSelectedLedgerId(String(draft.ledgerId));
+      if (draft.referenceNotes) setReferenceNotes(draft.referenceNotes);
+      if (draft.advancePaid && draft.advancePaid > 0) {
+        setInvoiceDiscountType('net');
+        setInvoiceDiscountValue(String(draft.advancePaid));
+      }
+      const validItems = (draft.items || []).filter((it) => it.product_id);
+      if (validItems.length > 0) {
+        const next = validItems.map((it, idx) => ({
+          ...createItem(idx + 1),
+          product_id: String(it.product_id),
+          quantity: String(it.qty ?? 1),
+          unit_price: String(it.rate ?? 0),
+        }));
+        itemsRef.current = next;
+        setItems(next);
+        setNextItemId(next.length + 1);
+      }
+    } catch {
+      // Ignore malformed draft
+    }
+  }, []);
 
   useEffect(() => {
     if (!createdProduct) return;
@@ -2417,13 +2459,11 @@ export default function InvoicesPage() {
                         <label htmlFor={`invoice-description-${item.id}`}>Description (optional)</label>
                         {/* One row, resizable: an optional note used to open at two rows and
                             take up more of the line item than the fields that price it. */}
-                        <textarea
+                        <RichTextEditor
                           id={`invoice-description-${item.id}`}
-                          className="input"
-                          rows={1}
                           value={item.description}
-                          onChange={(event) => updateItem(item.id, 'description', event.target.value)}
-                          placeholder={tracked ? 'Condition, box number, or item notes' : 'Serial number, batch code, or item notes'}
+                          onChange={(html) => updateItem(item.id, 'description', html)}
+                          placeholder={tracked ? 'Condition, box number, or item notes' : 'Serial number, specs, warranty, or item notes'}
                         />
                       </div>
                     </div>

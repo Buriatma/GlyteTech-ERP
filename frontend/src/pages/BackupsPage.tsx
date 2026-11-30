@@ -171,6 +171,25 @@ export default function BackupsPage() {
           <p className="section-copy">Create encrypted backups and restore only encrypted backup files.</p>
         </div>
         <div className="button-row">
+          <button
+            className="button button--ghost"
+            onClick={async () => {
+              try {
+                const res = await api.get('/backups/export-json', { responseType: 'blob' });
+                const url = URL.createObjectURL(res.data);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `glytetech-pos-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                a.click();
+                URL.revokeObjectURL(url);
+                setSuccess('Full Neon DB JSON backup downloaded.');
+              } catch (err) {
+                setError(getApiErrorMessage(err, 'Failed to download JSON backup'));
+              }
+            }}
+          >
+            Download Full DB Backup (JSON)
+          </button>
           <button className="button button--primary" onClick={() => void handleCreateBackup()} disabled={creating}>
             {creating ? 'Creating backup...' : 'Create backup'}
           </button>

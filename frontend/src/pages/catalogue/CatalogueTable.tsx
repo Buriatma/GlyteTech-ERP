@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -7,13 +7,13 @@ import {
   Copy,
   Factory,
   Pencil,
+  Printer,
   ScanBarcode,
   SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
 import formatCurrency, { formatDate } from '../../utils/formatting';
 import { deepLinkClass } from '../../utils/deepLink';
-import PublishToMarketplaceButton from '../../components/PublishToMarketplaceButton';
 import { formatQuantity, isLowStock } from './types';
 import type { CatalogueRow, RowEdit, SortKey, SortOrder } from './types';
 
@@ -100,6 +100,7 @@ export default function CatalogueTable({
   onDelete,
 }: CatalogueTableProps) {
   const firstEditRef = useRef<HTMLInputElement | null>(null);
+  const [labelRow, setLabelRow] = useState<CatalogueRow | null>(null);
 
   useEffect(() => {
     if (editingId !== null) firstEditRef.current?.focus();
@@ -425,12 +426,15 @@ export default function CatalogueTable({
                             <Factory size={16} aria-hidden="true" />
                           </button>
                         ) : null}
-                        <PublishToMarketplaceButton
-                          productId={row.id}
-                          productName={row.name}
-                          quantity={row.current_stock}
-                          variant="icon"
-                        />
+                        <button
+                          type="button"
+                          className="button button--ghost button--icon"
+                          onClick={() => setLabelRow(row)}
+                          title={`Print barcode label for ${row.name}`}
+                          aria-label={`Print barcode label for ${row.name}`}
+                        >
+                          <Printer size={16} aria-hidden="true" />
+                        </button>
                         <button
                           type="button"
                           className="button button--danger button--icon"
@@ -447,6 +451,34 @@ export default function CatalogueTable({
               })}
         </tbody>
       </table>
+      {labelRow && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Print barcode label" onClick={() => setLabelRow(null)}>
+          <div className="modal-card" style={{ maxWidth: '380px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-card__header">
+              <h2>Product Barcode Label</h2>
+              <button type="button" className="button button--ghost button--small" onClick={() => setLabelRow(null)}>✕</button>
+            </div>
+            <div className="template-mini-sheet" style={{ textAlign: 'center', alignItems: 'center', marginBottom: '12px' }}>
+              <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>{labelRow.name}</div>
+              <div style={{ fontSize: '0.76rem', opacity: 0.75 }}>SKU: {labelRow.sku}{labelRow.hsn_sac ? ` · HSN: ${labelRow.hsn_sac}` : ''}</div>
+              <svg width="210" height="44" viewBox="0 0 210 44" aria-label="Barcode" style={{ margin: '4px 0' }}>
+                {Array.from((labelRow.sku || String(labelRow.id)).padEnd(10, '0')).map((ch, idx) => {
+                  const code = ch.charCodeAt(0);
+                  const w = (code % 3) + 1.5;
+                  return <rect key={idx} x={8 + idx * 18} y={2} width={w} height={34} fill="currentColor" />;
+                })}
+              </svg>
+              <div style={{ fontWeight: 800, fontSize: '1.05rem' }}>{formatCurrency(labelRow.selling_price, currencyCode)}</div>
+            </div>
+            <div className="modal-card__footer">
+              <button type="button" className="button button--ghost" onClick={() => setLabelRow(null)}>Close</button>
+              <button type="button" className="button button--primary" onClick={() => window.print()}>
+                <Printer size={14} /> Print Label
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

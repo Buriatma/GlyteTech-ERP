@@ -207,6 +207,11 @@ def _company_to_out(company: CompanyProfile) -> CompanyProfileOut:
         ifsc_code=company.ifsc_code,
         logo_data=company.logo_data,
         logo_mime_type=company.logo_mime_type,
+        signature_data=getattr(company, "signature_data", None),
+        signature_mime_type=getattr(company, "signature_mime_type", None),
+        pdf_template=getattr(company, "pdf_template", None) or "classic_gst",
+        pdf_accent_color=getattr(company, "pdf_accent_color", None) or "#0f766e",
+        pdf_custom_config=getattr(company, "pdf_custom_config", None),
         additional_company_info=company.additional_company_info,
         show_sku_on_pdf=company.show_sku_on_pdf,
         default_pdf_paper=company.default_pdf_paper or "a4",
@@ -453,6 +458,12 @@ def upsert_company_profile(
     profile.show_sku_on_pdf = payload.show_sku_on_pdf
     if payload.default_pdf_paper is not None:
         profile.default_pdf_paper = payload.default_pdf_paper
+    if payload.pdf_template is not None:
+        profile.pdf_template = payload.pdf_template
+    if payload.pdf_accent_color is not None:
+        profile.pdf_accent_color = payload.pdf_accent_color
+    if payload.pdf_custom_config is not None:
+        profile.pdf_custom_config = payload.pdf_custom_config
     # Only what the client sent: an omitted eway_* field keeps its stored value
     # instead of snapping back to the schema default (an API client or AI
     # assistant sending a partial body must not silently change e-way settings).
@@ -593,6 +604,46 @@ def remove_logo(
     return _company_to_out(profile)
 
 
+@router.post("/signature", response_model=CompanyProfileOut)
+def upload_signature(
+    payload: LogoUpload,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
+    profile: CompanyProfile = Depends(get_active_company),
+):
+    try:
+        raw_bytes = base64.b64decode(payload.data, validate=True)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid base64 data.")
+    if len(raw_bytes) / 1024 > 100:
+        raise HTTPException(status_code=400, detail="Signature size cannot exceed 100 KB.")
+    if raw_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+        detected_mime = "image/png"
+    elif raw_bytes.startswith(b"\xff\xd8\xff"):
+        detected_mime = "image/jpeg"
+    else:
+        raise HTTPException(status_code=400, detail="Signature must be a PNG or JPEG image.")
+    optimized_data, optimized_mime = _optimize_logo_image(payload.data, detected_mime)
+    profile.signature_data = optimized_data
+    profile.signature_mime_type = optimized_mime
+    db.commit()
+    db.refresh(profile)
+    return _company_to_out(profile)
+
+
+@router.delete("/signature", response_model=CompanyProfileOut)
+def remove_signature(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
+    profile: CompanyProfile = Depends(get_active_company),
+):
+    profile.signature_data = None
+    profile.signature_mime_type = None
+    db.commit()
+    db.refresh(profile)
+    return _company_to_out(profile)
+
+
 # ---------------------------------------------------------------------------
 # Terms & Conditions CRUD
 # ---------------------------------------------------------------------------
@@ -688,3 +739,28 @@ def delete_term(
         CompanyTermOut(id=t.id, company_id=t.company_id, serial_number=t.serial_number, content=t.content)
         for t in terms
     ]
+
+
+from pydantic import BaseModel as _BaseModel
+
+
+class PdfTemplateUpdate(_BaseModel):
+    pdf_template: str
+    pdf_accent_color: str = "#0f766e"
+    pdf_custom_config: dict | None = None
+
+
+@router.put("/template", response_model=CompanyProfileOut)
+def update_pdf_template(
+    payload: PdfTemplateUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
+    profile: CompanyProfile = Depends(get_active_company),
+):
+    profile.pdf_template = payload.pdf_template
+    profile.pdf_accent_color = payload.pdf_accent_color
+    if payload.pdf_custom_config is not None:
+        profile.pdf_custom_config = payload.pdf_custom_config
+    db.commit()
+    db.refresh(profile)
+    return _company_to_out(profile)

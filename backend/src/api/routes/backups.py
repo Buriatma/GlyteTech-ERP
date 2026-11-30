@@ -145,3 +145,43 @@ def execute_backup_restore(
         compatibility=compatibility,
         applied_migrations=applied_migrations,
     )
+
+
+@router.get("/export-json")
+def export_full_json_backup(
+    _: User = Depends(require_admin_no_session_hold),
+):
+    """Pure-Python full Neon PostgreSQL JSON backup download (no pg_dump binary needed)."""
+    import json
+    from datetime import date, datetime
+    from decimal import Decimal
+    from fastapi.responses import Response
+    from sqlalchemy import inspect, text
+    from src.db.session import migration_engine
+
+    def _json_default(obj):
+        if isinstance(obj, (datetime, date)):
+            return obj.isoformat()
+        if isinstance(obj, Decimal):
+            return float(obj)
+        return str(obj)
+
+    inspector = inspect(migration_engine)
+    table_names = sorted(inspector.get_table_names(schema="public"))
+    dump: dict[str, object] = {
+        "exported_at": datetime.utcnow().isoformat() + "Z",
+        "database": "neondb",
+        "tables": {},
+    }
+    with migration_engine.connect() as conn:
+        for tbl in table_names:
+            rows = conn.execute(text(f'SELECT * FROM "{tbl}"')).mappings().all()
+            dump["tables"][tbl] = [dict(r) for r in rows]
+
+    payload = json.dumps(dump, default=_json_default, indent=2)
+    filename = f"glytetech-pos-backup-{datetime.utcnow().strftime('%Y%m%d-%H%M%S')}.json"
+    return Response(
+        content=payload,
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

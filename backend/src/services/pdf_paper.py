@@ -9,9 +9,10 @@ between pages.
 
 from __future__ import annotations
 
-from typing import Literal, get_args
+from typing import TYPE_CHECKING, Literal, get_args
 
-import weasyprint
+if TYPE_CHECKING:
+    import weasyprint
 
 from src.services.pdf_render import safe_url_fetcher
 
@@ -74,11 +75,15 @@ def resolve_paper(requested: str | None, company, *, report: bool = False) -> Pa
     return DEFAULT_PAPER
 
 
-def _html(html: str) -> weasyprint.HTML:
+def _html(html: str) -> "weasyprint.HTML":
+    import weasyprint
+
     return weasyprint.HTML(string=html, url_fetcher=safe_url_fetcher)
 
 
-def _roll_page(width_mm: int, height_mm: float) -> weasyprint.CSS:
+def _roll_page(width_mm: int, height_mm: float) -> "weasyprint.CSS":
+    import weasyprint
+
     return weasyprint.CSS(string=f"@page {{ size: {width_mm}mm {height_mm:.2f}mm; }}")
 
 
@@ -102,6 +107,32 @@ def _render_roll(html: str, width_mm: int):
     return _html(html).render(stylesheets=[_roll_page(width_mm, height_mm)])
 
 
+def _render_xhtml2pdf_bytes(html: str) -> bytes:
+    import io
+    from xhtml2pdf import pisa
+
+    buf = io.BytesIO()
+    pisa.CreatePDF(io.BytesIO(html.encode("utf-8")), dest=buf, encoding="utf-8")
+    return buf.getvalue()
+
+
+def _render_pdf_fallback(html: str | list[str]) -> bytes:
+    if isinstance(html, str):
+        return _render_xhtml2pdf_bytes(html)
+    import io
+    from pypdf import PdfReader, PdfWriter
+
+    writer = PdfWriter()
+    for part in html:
+        pdf_bytes = _render_xhtml2pdf_bytes(part)
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        for page in reader.pages:
+            writer.add_page(page)
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
 def render_pdf(html: str | list[str], paper: Paper = DEFAULT_PAPER) -> bytes:
     """Render document HTML to PDF bytes for ``paper``.
 
@@ -109,15 +140,18 @@ def render_pdf(html: str | list[str], paper: Paper = DEFAULT_PAPER) -> bytes:
     it). For a thermal roll it is one HTML string per copy, and each copy comes out
     as one page of exactly the length its content needs.
     """
-    if is_thermal(paper):
-        htmls = [html] if isinstance(html, str) else list(html)
-        width_mm = thermal_width_mm(paper)
-        documents = [_render_roll(h, width_mm) for h in htmls]
+    try:
+        if is_thermal(paper):
+            htmls = [html] if isinstance(html, str) else list(html)
+            width_mm = thermal_width_mm(paper)
+            documents = [_render_roll(h, width_mm) for h in htmls]
+            pages = [page for document in documents for page in document.pages]
+            return documents[0].copy(pages).write_pdf()
+
+        if isinstance(html, str):
+            return _html(html).write_pdf()
+        documents = [_html(h).render() for h in html]
         pages = [page for document in documents for page in document.pages]
         return documents[0].copy(pages).write_pdf()
-
-    if isinstance(html, str):
-        return _html(html).write_pdf()
-    documents = [_html(h).render() for h in html]
-    pages = [page for document in documents for page in document.pages]
-    return documents[0].copy(pages).write_pdf()
+    except OSError:
+        return _render_pdf_fallback(html)

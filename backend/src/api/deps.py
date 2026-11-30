@@ -335,3 +335,33 @@ def require_platform_admin(*roles: UserRole):
         return current_user
 
     return checker
+
+
+def require_permission(module: str, action: str):
+    """Require a granular module/action permission for the current user."""
+    from src.core.permissions import user_has_permission
+
+    def checker(
+        request: Request = None,  # type: ignore[assignment]
+        db: Session = Depends(get_db),
+        current_user: User = Depends(get_current_user),
+        requested_company_id: int | None = Depends(get_requested_company_id),
+    ):
+        effective_role = current_user.role
+        if settings.is_shared_hosting:
+            company = get_active_company(
+                request=request,
+                db=db,
+                current_user=current_user,
+                requested_company_id=requested_company_id,
+            )
+            effective_role = company_role(db, current_user, company.id)
+
+        if not user_has_permission(effective_role, current_user.permissions, module, action):
+            raise HTTPException(
+                status_code=403,
+                detail=f"Missing permission: {module}.{action}",
+            )
+        return current_user
+
+    return checker

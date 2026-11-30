@@ -10,7 +10,7 @@ export const apiBaseURL = baseURL;
 
 const api = axios.create({
   baseURL,
-  timeout: 10000,
+  timeout: 30000,
 });
 
 let refreshPromise: Promise<string | null> | null = null;

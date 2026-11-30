@@ -545,6 +545,8 @@ def get_me(current_user: User = Depends(get_current_user), db: Session = Depends
     else:
         out.company_role = current_user.role
         out.can_manage_platform = current_user.role == UserRole.admin
+    from src.core.permissions import resolve_permissions
+    out.permissions = resolve_permissions(out.company_role, current_user.permissions)
     return out
 
 

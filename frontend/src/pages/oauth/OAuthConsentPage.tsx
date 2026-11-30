@@ -52,7 +52,7 @@ function ConsentShell({ children }: { children: React.ReactNode }) {
       <div className="oauth-consent">
         <div className="oauth-consent__brand">
           <span aria-hidden="true">⚡</span>
-          <span>Simple Invoicing</span>
+          <span>GlyteTech-POS</span>
         </div>
         {children}
       </div>
@@ -69,7 +69,7 @@ export default function OAuthConsentPage() {
   const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
-    document.title = 'Authorize access | Simple Invoicing';
+    document.title = 'Authorize access | GlyteTech-POS';
   }, []);
 
   const requestQuery = useQuery({
@@ -122,7 +122,7 @@ export default function OAuthConsentPage() {
       <ConsentShell>
         <ExpiredState
           title="Nothing to authorize"
-          body="This page opens from an app asking to connect to your Simple Invoicing account, and it was opened without a request. Start again from that app."
+          body="This page opens from an app asking to connect to your GlyteTech-POS account, and it was opened without a request. Start again from that app."
         />
       </ConsentShell>
     );
@@ -180,7 +180,7 @@ export default function OAuthConsentPage() {
             {request.client_name || 'An application'} wants access to your account
           </h1>
           <p className="section-copy">
-            Approving sends this application a key to your Simple Invoicing data. You can revoke it at any
+            Approving sends this application a key to your GlyteTech-POS data. You can revoke it at any
             time from Settings → Connected apps.
           </p>
         </div>

@@ -30,7 +30,9 @@ import {
   Store,
   Tag,
   Truck,
+  Users,
   Wallet,
+  Wrench,
   type LucideIcon,
 } from 'lucide-react';
 import type { ActionKey } from '../utils/shortcutDefaults';
@@ -151,6 +153,17 @@ export const PRIMARY_NAV: NavEntry[] = [
   },
   {
     kind: 'section',
+    id: 'purchase',
+    label: 'Purchase',
+    icon: ShoppingCart,
+    children: [
+      { to: '/purchase-orders', label: 'Purchase Orders', title: 'Purchase Orders', icon: ClipboardList },
+      { to: '/invoices?type=purchase', label: 'Purchase Bills', title: 'Purchase Bills', icon: FileText },
+      { to: '/payables', label: 'Payables & Dues', title: 'Supplier Payables', icon: AlarmClock },
+    ],
+  },
+  {
+    kind: 'section',
     id: 'catalogue',
     label: 'Catalogue',
     icon: Boxes,
@@ -177,25 +190,24 @@ export const PRIMARY_NAV: NavEntry[] = [
       { to: '/gstr1', label: 'GSTR-1 Filing', icon: FileCheck2, shortcutAction: 'go_gstr1' },
       // "Worksheet", not "Filing": it estimates from the books and files nothing.
       { to: '/gstr3b', label: 'GSTR-3B Worksheet', icon: ClipboardList, shortcutAction: 'go_gstr3b' },
+      { to: '/gstr2b', label: 'GSTR-2B / ITC', title: 'GSTR-2B / ITC Reconciliation', icon: FileCheck2 },
       { to: '/tds', label: 'TDS', icon: Percent },
       { to: '/reports/tcs-collected', label: 'TCS Collected', icon: Percent, tcsOnly: true },
     ],
   },
   {
-    kind: 'section',
-    id: 'marketplace',
-    // Shown unconditionally, connection or not — teaching the sidebar about
-    // connection state would make it depend on a network call. Each page
-    // renders its own "Connect to a marketplace" empty state instead.
-    label: 'Marketplace',
-    icon: Store,
-    children: [
-      // `end` because /marketplace/listings and /marketplace/orders are children
-      // of this path and would otherwise leave Browse permanently highlighted.
-      { to: '/marketplace', label: 'Browse', title: 'Marketplace', icon: Compass, end: true },
-      { to: '/marketplace/listings', label: 'My Listings', icon: Tag },
-      { to: '/marketplace/orders', label: 'Orders', title: 'Marketplace Orders', icon: ShoppingCart },
-    ],
+    kind: 'link',
+    to: '/accounting',
+    label: 'Accounting',
+    title: 'Accounting & Financial Books',
+    icon: Wallet,
+  },
+  {
+    kind: 'link',
+    to: '/job-sheets',
+    label: 'Job Sheets',
+    title: 'Repair Job Sheets',
+    icon: Wrench,
   },
   {
     kind: 'link',
@@ -232,12 +244,12 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
         description: 'Legal name, GSTIN, address, logo, invoice series and default terms.',
       },
       {
-        to: '/settings/marketplace',
-        label: 'Marketplace',
-        title: 'Marketplace Settings',
-        icon: Store,
+        to: '/settings/users',
+        label: 'Users & Permissions',
+        title: 'Users & Permissions',
+        icon: Users,
         adminOnly: true,
-        description: 'Connect this instance to the marketplace and control what it syncs.',
+        description: 'Add or remove team members and manage module permissions.',
       },
     ],
   },
@@ -339,7 +351,6 @@ export const LEGACY_REDIRECTS: Record<string, string> = {
   '/backups': '/settings/backups',
   '/change-password': '/settings/security',
   '/shortcuts': '/settings/shortcuts',
-  '/marketplace/settings': '/settings/marketplace',
 };
 
 /** Every registered item, including hidden and settings ones. */
@@ -421,7 +432,7 @@ const DYNAMIC_TITLES: { test: (pathname: string) => boolean; title: string }[] =
   { test: (p) => p.startsWith('/ledgers/'), title: 'View Ledger' },
 ];
 
-export const FALLBACK_TITLE = 'Simple Invoicing';
+export const FALLBACK_TITLE = 'GlyteTech-POS';
 
 export function resolveDocumentTitle(pathname: string): string {
   // Exact registered paths win over the patterns, so /ledgers/new titles as

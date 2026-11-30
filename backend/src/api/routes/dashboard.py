@@ -1,3 +1,4 @@
+import time
 from datetime import date
 from decimal import Decimal
 
@@ -29,6 +30,9 @@ from src.services.invoice_payments import outstanding_due_invoices
 
 router = APIRouter()
 
+_METRICS_CACHE: dict[int, tuple[float, DashboardMetrics]] = {}
+_METRICS_TTL_SECONDS = 15.0
+
 
 @router.get("/metrics", response_model=DashboardMetrics)
 def get_dashboard_metrics(
@@ -37,6 +41,9 @@ def get_dashboard_metrics(
     active_company: CompanyProfile = Depends(get_active_company),
 ):
     company_id = active_company.id
+    cached = _METRICS_CACHE.get(company_id)
+    if cached and (time.monotonic() - cached[0]) < _METRICS_TTL_SECONDS:
+        return cached[1]
     today = date.today()
     month_start = today.replace(day=1)
     next_month_start = (
@@ -289,7 +296,7 @@ def get_dashboard_metrics(
         for product_id, (name, quantity, revenue) in ranked[:5]
     ]
 
-    return DashboardMetrics(
+    result = DashboardMetrics(
         currency_code=active_company.currency_code or "INR",
         catalog=catalog,
         inventory=inventory,
@@ -298,3 +305,5 @@ def get_dashboard_metrics(
         payments=payments,
         charts=DashboardCharts(monthly=monthly, top_products=top_products),
     )
+    _METRICS_CACHE[company_id] = (time.monotonic(), result)
+    return result

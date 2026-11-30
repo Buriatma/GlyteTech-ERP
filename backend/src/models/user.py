@@ -1,5 +1,5 @@
 import enum
-from sqlalchemy import Boolean, Column, DateTime, Integer, String, Enum, ForeignKey, func, text
+from sqlalchemy import Boolean, Column, DateTime, Integer, JSON, String, Enum, ForeignKey, func, text
 from src.db.base import Base
 
 
@@ -18,6 +18,7 @@ class User(Base):
     # Nullable for accounts that only ever signed in with Google.
     hashed_password = Column(String, nullable=True)
     role = Column(Enum(UserRole), default=UserRole.staff, nullable=False)
+    permissions = Column(JSON, nullable=True)
     active_company_id = Column(Integer, ForeignKey("company_profiles.id"), nullable=True, index=True)
     # NULL until the address is proven. Only shared hosting refuses sign-in on it;
     # every user that existed before signup was added is backfilled as verified.

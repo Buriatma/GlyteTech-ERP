@@ -38,11 +38,12 @@ describe('resolveDocumentTitle', () => {
     expect(resolveDocumentTitle('/settings/email-history')).toBe('Email History');
   });
 
-  it('titles the marketplace routes, including the admin-only settings page', () => {
-    expect(resolveDocumentTitle('/marketplace')).toBe('Marketplace');
-    expect(resolveDocumentTitle('/marketplace/listings')).toBe('My Listings');
-    expect(resolveDocumentTitle('/marketplace/orders')).toBe('Marketplace Orders');
-    expect(resolveDocumentTitle('/settings/marketplace')).toBe('Marketplace Settings');
+  it('titles the purchase, accounting, and job sheets routes', () => {
+    expect(resolveDocumentTitle('/purchase-orders')).toBe('Purchase Orders');
+    expect(resolveDocumentTitle('/payables')).toBe('Supplier Payables');
+    expect(resolveDocumentTitle('/accounting')).toBe('Accounting & Financial Books');
+    expect(resolveDocumentTitle('/job-sheets')).toBe('Repair Job Sheets');
+    expect(resolveDocumentTitle('/gstr2b')).toBe('GSTR-2B / ITC Reconciliation');
   });
 
   it('titles every settings page, the hub included', () => {
@@ -138,18 +139,16 @@ describe('PRIMARY_NAV', () => {
 });
 
 describe('visiblePrimaryNav', () => {
-  it('shows the marketplace section to everyone, connected or not', () => {
-    // Deliberately unconditional: the sidebar must not depend on a network
-    // call for connection state. Each page renders its own connect prompt.
+  it('shows the purchase section to everyone', () => {
     for (const isAdmin of [true, false]) {
-      const marketplace = visiblePrimaryNav(isAdmin).find(
-        (entry) => entry.kind === 'section' && entry.id === 'marketplace',
+      const purchase = visiblePrimaryNav(isAdmin).find(
+        (entry) => entry.kind === 'section' && entry.id === 'purchase',
       );
-      expect(marketplace?.kind).toBe('section');
-      expect(marketplace?.kind === 'section' && marketplace.children.map((c) => c.to)).toEqual([
-        '/marketplace',
-        '/marketplace/listings',
-        '/marketplace/orders',
+      expect(purchase?.kind).toBe('section');
+      expect(purchase?.kind === 'section' && purchase.children.map((c) => c.to)).toEqual([
+        '/purchase-orders',
+        '/invoices?type=purchase',
+        '/payables',
       ]);
     }
   });
@@ -158,8 +157,8 @@ describe('visiblePrimaryNav', () => {
     const ids = visiblePrimaryNav(true).map((entry) =>
       entry.kind === 'section' ? entry.id : entry.to,
     );
-    expect(ids.indexOf('sales')).toBeLessThan(ids.indexOf('catalogue'));
-    expect(ids.indexOf('catalogue')).toBeLessThan(ids.indexOf('marketplace'));
+    expect(ids.indexOf('sales')).toBeLessThan(ids.indexOf('purchase'));
+    expect(ids.indexOf('purchase')).toBeLessThan(ids.indexOf('catalogue'));
     expect(ids.indexOf('/')).toBe(0);
   });
 
@@ -182,7 +181,7 @@ describe('visibleSettingsGroups', () => {
   it('shows company-admin pages to admins, but not platform pages', () => {
     const paths = visibleSettingsGroups(true, false).flatMap((g) => g.items.map((item) => item.to));
     expect(paths).toContain('/settings/api-keys');
-    expect(paths).toContain('/settings/marketplace');
+    expect(paths).toContain('/settings/users');
     expect(paths).toContain('/settings/email-history');
     expect(paths).not.toContain('/settings/email');
     expect(paths).not.toContain('/settings/backups');
@@ -292,16 +291,13 @@ describe('sectionIdForPath', () => {
     expect(sectionIdForPath('/cash-bank/accounts')).toBe('sales');
   });
 
-  it('prefers the longest match over a prefix of it', () => {
-    // /marketplace is a prefix of /marketplace/listings; both are in the same
-    // section here, but the rule is what keeps `end` items from swallowing
-    // their siblings.
-    expect(sectionIdForPath('/marketplace/listings')).toBe('marketplace');
-    expect(sectionIdForPath('/marketplace')).toBe('marketplace');
+  it('matches purchase and reports section routes', () => {
+    expect(sectionIdForPath('/purchase-orders')).toBe('purchase');
+    expect(sectionIdForPath('/gstr2b')).toBe('reports');
   });
 
-  it('does not match an `end` item on a deeper path', () => {
-    expect(sectionIdForPath('/marketplace/nonsense')).toBe(null);
+  it('does not match an unknown path', () => {
+    expect(sectionIdForPath('/nonexistent/route')).toBe(null);
   });
 
   it('returns null for the plain links and for settings', () => {

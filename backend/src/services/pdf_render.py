@@ -5,10 +5,9 @@ to pull a server file or an internal URL into the PDF. Everything a template leg
 embeds (logos, QR codes) is already a data: URI, so nothing else is ever fetched.
 """
 
-from weasyprint.urls import default_url_fetcher
-
-
 def safe_url_fetcher(url: str, *args, **kwargs):
     if url.startswith("data:"):
+        from weasyprint.urls import default_url_fetcher
+
         return default_url_fetcher(url, *args, **kwargs)
     raise ValueError("PDF rendering only loads data: URLs")

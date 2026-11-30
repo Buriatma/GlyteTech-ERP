@@ -21,6 +21,11 @@ import OAuthCallbackPage from './pages/OAuthCallbackPage';
 import DashboardPage from './pages/DashboardPage';
 import CataloguePage from './pages/CataloguePage';
 import ProduceItemsPage from './pages/ProduceItemsPage';
+import JobSheetsPage from './pages/JobSheetsPage';
+import AccountingPage from './pages/AccountingPage';
+import PurchaseOrdersPage from './pages/PurchaseOrdersPage';
+import PayablesPage from './pages/PayablesPage';
+import Gstr2bPage from './pages/Gstr2bPage';
 import InvoicesPage from './pages/InvoicesPage';
 import InvoiceDuesPage from './pages/InvoiceDuesPage';
 import InvoicesAdvancedView from './pages/InvoicesAdvancedView';
@@ -47,6 +52,7 @@ import AppearancePage from './pages/AppearancePage';
 import ChangePasswordPage from './pages/ChangePasswordPage';
 import ApiKeysPage from './pages/ApiKeysPage';
 import ConnectedAppsPage from './pages/settings/ConnectedAppsPage';
+import UsersPermissionsPage from './pages/settings/UsersPermissionsPage';
 import OAuthConsentPage from './pages/oauth/OAuthConsentPage';
 import EmailHistoryPage from './pages/EmailHistoryPage';
 import MyListingsPage from './pages/marketplace/MyListingsPage';
@@ -349,6 +355,11 @@ function AppRoutes() {
       <Route path="/inventory" element={<LegacyRedirect to="/catalogue" />} />
       <Route path="/products-inventory" element={<LegacyRedirect to="/catalogue" />} />
       <Route path="/produce-items" element={<Protected><CompanyRequired><Layout><ProduceItemsPage /></Layout></CompanyRequired></Protected>} />
+      <Route path="/job-sheets" element={<Protected><CompanyRequired><Layout><JobSheetsPage /></Layout></CompanyRequired></Protected>} />
+      <Route path="/accounting" element={<Protected><CompanyRequired><Layout><AccountingPage /></Layout></CompanyRequired></Protected>} />
+      <Route path="/purchase-orders" element={<Protected><CompanyRequired><Layout><PurchaseOrdersPage /></Layout></CompanyRequired></Protected>} />
+      <Route path="/payables" element={<Protected><CompanyRequired><Layout><PayablesPage /></Layout></CompanyRequired></Protected>} />
+      <Route path="/gstr2b" element={<Protected><CompanyRequired><Layout><Gstr2bPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/ledgers" element={<Protected><CompanyRequired><Layout><LedgersPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/ledgers/new" element={<Protected><CompanyRequired><Layout><LedgerCreatePage /></Layout></CompanyRequired></Protected>} />
       <Route path="/ledgers/:id" element={<Protected><CompanyRequired><Layout><LedgerViewPage /></Layout></CompanyRequired></Protected>} />
@@ -377,6 +388,7 @@ function AppRoutes() {
       {/* ── Settings ───────────────────────────────────────────────── */}
       <Route path="/settings" element={<SettingsRoute requireCompany={false} setup="redirect"><SettingsOverviewPage /></SettingsRoute>} />
       <Route path="/settings/company" element={<SettingsRoute requireCompany={false} setup="frame"><CompanyPage /></SettingsRoute>} />
+      <Route path="/settings/users" element={<SettingsRoute admin><UsersPermissionsPage /></SettingsRoute>} />
       <Route path="/settings/marketplace" element={<SettingsRoute admin><MarketplaceSettingsPage /></SettingsRoute>} />
       <Route path="/settings/email" element={<SettingsRoute platform><SmtpSettingsPage /></SettingsRoute>} />
       <Route path="/settings/email-history" element={<SettingsRoute admin><EmailHistoryPage /></SettingsRoute>} />

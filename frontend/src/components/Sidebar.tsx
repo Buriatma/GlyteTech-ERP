@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronsLeft, ChevronRight, LogOut } from 'lucide-react';
+import { ChevronsLeft, ChevronRight, LogOut, Users } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import api from '../api/client';
@@ -112,7 +112,7 @@ export default function Sidebar({ isOpen = false, onClose, onOpen }: SidebarProp
         <Link to="/" className="sidebar__brand" onClick={() => onClose?.()}>
           <BrandMark size={28} />
           <div>
-            <span className="sidebar__brand-name">Simple Invoicing</span>
+            <span className="sidebar__brand-name">GlyteTech-POS</span>
             <span className="sidebar__brand-tagline">Stock &amp; billing</span>
           </div>
         </Link>
@@ -212,6 +212,7 @@ export default function Sidebar({ isOpen = false, onClose, onOpen }: SidebarProp
       />
 
       <div className="sidebar__footer">
+        {isAdmin && renderLeaf({ to: '/settings/users', label: 'Users & Permissions', icon: Users }, ' sidebar__link--settings')}
         {renderLeaf(SETTINGS_ENTRY, ' sidebar__link--settings')}
 
         <div className="sidebar__user">

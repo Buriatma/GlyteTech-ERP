@@ -15,7 +15,7 @@ describe('PageErrorCard', () => {
   it('says the app was updated for a chunk error', () => {
     const html = card('chunk');
     expect(html).toContain("This page didn&#x27;t load");
-    expect(html).toContain('Simple Invoicing was updated while this tab was open. Reload to get the new version. Your saved bills are safe.');
+    expect(html).toContain('GlyteTech-POS was updated while this tab was open. Reload to get the new version. Your saved bills are safe.');
     expect(html).toContain('button button--primary');
     expect(html).toContain('Reload page');
     expect(html).toContain('button button--ghost');

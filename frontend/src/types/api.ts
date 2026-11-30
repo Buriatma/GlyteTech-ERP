@@ -255,6 +255,11 @@ export type CompanyProfile = {
   ifsc_code: string | null;
   logo_data: string | null;
   logo_mime_type: string | null;
+  signature_data?: string | null;
+  signature_mime_type?: string | null;
+  pdf_template?: PdfTemplate;
+  pdf_accent_color?: string;
+  pdf_custom_config?: PdfCustomConfig | null;
   additional_company_info: string | null;
   terms: CompanyTermOut[];
   show_sku_on_pdf: boolean;
@@ -296,6 +301,17 @@ export type CompanyCreationCapOut = {
   can_create_company: boolean;
 };
 
+export type PdfTemplate = 'classic_gst' | 'modern_minimal' | 'compact_thermal' | 'letterhead' | 'custom' | 'glytetech_innovations' | 'glytetech_blue';
+
+export type PdfCustomConfig = {
+  customTitle?: string;
+  customFooter?: string;
+  showLogo?: boolean;
+  showGstin?: boolean;
+  showHsn?: boolean;
+  showSig?: boolean;
+};
+
 export type CompanyProfileUpdate = {
   name: string;
   address: string;
@@ -314,6 +330,9 @@ export type CompanyProfileUpdate = {
   additional_company_info?: string | null;
   show_sku_on_pdf?: boolean;
   default_pdf_paper?: PdfPaper;
+  pdf_template?: PdfTemplate;
+  pdf_accent_color?: string;
+  pdf_custom_config?: PdfCustomConfig | null;
   eway_enabled?: boolean;
   eway_local_threshold?: number;
   eway_interstate_threshold?: number;
@@ -1129,17 +1148,33 @@ export type PaymentCreate = {
   invoice_allocations?: PaymentInvoiceAllocation[];
 };
 
+export type PermissionMap = Record<string, Record<string, boolean>>;
+
+export type PermissionModuleSpec = {
+  key: string;
+  label: string;
+  actions: string[];
+};
+
+export type PermissionsSchemaResponse = {
+  modules: PermissionModuleSpec[];
+  presets: Record<'admin' | 'manager' | 'staff', PermissionMap>;
+};
+
 export type UserProfile = {
   id: number;
   email: string;
   full_name: string;
   role: 'admin' | 'manager' | 'staff';
+  is_active?: boolean;
+  created_at?: string | null;
   active_company_id: number | null;
   has_password: boolean;
   email_verified: boolean;
   /** Role in the active company; `role` is the global one. */
   company_role?: 'admin' | 'manager' | 'staff' | null;
   can_manage_platform?: boolean;
+  permissions?: PermissionMap;
   /** Null until the user answers the first-invoice walkthrough. */
   first_invoice_tour_status?: 'completed' | 'skipped' | 'not_needed' | null;
 };

@@ -21,7 +21,7 @@ export default function UpdateAvailableToast() {
         <div className="toast__content">
           <strong className="toast__title">Update available</strong>
           <span className="toast__message">
-            A new version of Simple Invoicing is ready.
+            A new version of GlyteTech-POS is ready.
           </span>
           <button
             type="button"

@@ -48,6 +48,7 @@ from src.services.pdf_templates import (
     _build_multi_copy_invoice_html,
     _copy_label,
 )
+from src.services.pdf_templates.glytetech_template import build_glytetech_invoice_html
 from src.services.invoice_cancellation import cancel_invoice_record
 from src.services.invoice_creation import create_invoice_record
 from src.services.invoice_processor import InvoiceProcessor, detach_cancelled_credit_notes, invoice_has_credit_notes
@@ -876,12 +877,40 @@ def _build_invoice_pdf(invoice: Invoice, products: list[Product], invoice_bank_a
         )
         return BytesIO(render_pdf(build_thermal_copies([doc], paper), paper))
     show_sku = active_company.show_sku_on_pdf if active_company else True
+    tpl = getattr(active_company, "pdf_template", None) if active_company else None
+    if tpl in ("glytetech_innovations", "glytetech_blue", "custom"):
+        html = build_glytetech_invoice_html(
+            invoice,
+            products,
+            invoice_bank_accounts,
+            active_company=active_company,
+            template_id=tpl,
+            copy_label=_copy_label(1),
+            settlement=settlement,
+            paper=paper,
+        )
+        return BytesIO(render_pdf(html, paper))
     html = _build_invoice_html(invoice, products, invoice_bank_accounts, copy_label=_copy_label(1), show_sku=show_sku, serials=serials, pay_qr_html=pay_qr_html, settlement=settlement, paper=paper)
     return BytesIO(render_pdf(html, paper))
 
 
 def _build_multi_copy_invoice_pdf(invoice: Invoice, products: list[Product], invoice_bank_accounts: list[CompanyAccount], copies: int, active_company: CompanyProfile | None = None, serials: dict[int, list[str]] | None = None, pay_qr_html: str = "", settlement: dict[str, float] | None = None) -> BytesIO:
     show_sku = active_company.show_sku_on_pdf if active_company else True
+    tpl = getattr(active_company, "pdf_template", None) if active_company else None
+    if tpl in ("glytetech_innovations", "glytetech_blue", "custom"):
+        parts = [
+            build_glytetech_invoice_html(
+                invoice,
+                products,
+                invoice_bank_accounts,
+                active_company=active_company,
+                template_id=tpl,
+                copy_label=_copy_label(i),
+                settlement=settlement,
+            )
+            for i in range(1, copies + 1)
+        ]
+        return BytesIO(render_pdf(parts))
     html = _build_multi_copy_invoice_html(invoice, products, invoice_bank_accounts, copies, show_sku=show_sku, serials=serials, pay_qr_html=pay_qr_html, settlement=settlement)
     return BytesIO(render_pdf(html))
 

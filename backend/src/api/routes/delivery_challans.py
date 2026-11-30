@@ -302,9 +302,45 @@ def download_pdf(
     active_company: CompanyProfile = Depends(get_active_company),
 ):
     challan = require_challan(db, active_company.id, challan_id)
-    pdf_buffer = render_delivery_challan_pdf(
-        db, active_company.id, challan_id, copies=copies, paper=resolve_paper(paper, active_company)
-    )
+    resolved_paper = resolve_paper(paper, active_company)
+    tpl = getattr(active_company, "pdf_template", None) if active_company else None
+    if tpl in ("glytetech_innovations", "glytetech_blue", "custom"):
+        from io import BytesIO
+        from src.services.pdf_paper import render_pdf
+        from src.services.pdf_templates.glytetech_template import build_glytetech_generic_doc_html
+
+        dc_items = [
+            {
+                "name": getattr(it, "product_name", None) or "Item",
+                "hsn": getattr(it, "hsn_sac", None) or "—",
+                "qty": float(getattr(it, "quantity", 1) or 1),
+                "rate": float(getattr(it, "unit_price", 0) or 0),
+                "total": float(getattr(it, "line_total", 0) or 0),
+            }
+            for it in (getattr(challan, "items", None) or [])
+        ]
+        html = build_glytetech_generic_doc_html(
+            doc_title="DELIVERY CHALLAN",
+            doc_number=challan.challan_number,
+            doc_date=str(getattr(challan, "challan_date", "") or ""),
+            party_label="CONSIGNEE",
+            party_name=getattr(challan, "ledger_name", None) or "Customer",
+            party_gst=getattr(challan, "ledger_gst", None) or "",
+            items=dc_items,
+            subtotal=float(getattr(challan, "total_amount", 0) or 0) - float(getattr(challan, "total_tax_amount", 0) or 0),
+            tax_amount=float(getattr(challan, "total_tax_amount", 0) or 0),
+            total_amount=float(getattr(challan, "total_amount", 0) or 0),
+            notes=getattr(challan, "reference_notes", None) or "",
+            status_label=str(getattr(challan, "status", "") or "").capitalize(),
+            active_company=active_company,
+            template_id=tpl,
+            paper=resolved_paper,
+        )
+        pdf_buffer = BytesIO(render_pdf(html, resolved_paper))
+    else:
+        pdf_buffer = render_delivery_challan_pdf(
+            db, active_company.id, challan_id, copies=copies, paper=resolved_paper
+        )
     number = challan.challan_number.replace("/", "_")
     track(
         "delivery_challan_pdf_downloaded",

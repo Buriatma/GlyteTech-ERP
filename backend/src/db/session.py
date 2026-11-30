@@ -8,7 +8,13 @@ import src.db.tenant_context  # noqa: F401,E402
 # The application's connection. In shared hosting this is the non-owner
 # invoicing_app role, so Postgres row-level security applies to every query it
 # runs (see src/db/rls.py and src/db/tenant_context.py).
-engine = create_engine(settings.DATABASE_URL)
+engine = create_engine(
+    settings.DATABASE_URL,
+    pool_size=10,
+    max_overflow=20,
+    pool_pre_ping=True,
+    pool_recycle=300,
+)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 # The owner's connection, for what must not be filtered by row-level security:
@@ -18,7 +24,11 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 # simply the application engine, which is what every single-tenant deployment
 # has always used for all of the above.
 migration_engine = (
-    create_engine(settings.MIGRATION_DATABASE_URL)
+    create_engine(
+        settings.MIGRATION_DATABASE_URL,
+        pool_pre_ping=True,
+        pool_recycle=300,
+    )
     if settings.MIGRATION_DATABASE_URL
     else engine
 )

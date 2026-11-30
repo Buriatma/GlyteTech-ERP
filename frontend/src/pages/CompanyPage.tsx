@@ -3,9 +3,10 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 import api, { getApiErrorCode, getApiErrorDetails, getApiErrorMessage } from '../api/client';
-import { createTerm, deleteTerm, removeLogo, updateTerm, uploadLogo } from '../api/company';
+import { createTerm, deleteTerm, removeLogo, updateCompanyTemplate, updateTerm, uploadLogo } from '../api/company';
 import CurrencyChangeDialog from '../components/CurrencyChangeDialog';
 import GstinInput from '../components/GstinInput';
+import PdfTemplatePickerCard from '../components/PdfTemplatePickerCard';
 import StatusToasts from '../components/StatusToasts';
 import { useAuthStore } from '../store/useAuthStore';
 import { useFYStore } from '../store/useFYStore';
@@ -13,7 +14,8 @@ import { useFirstInvoiceTourStore } from '../store/useFirstInvoiceTourStore';
 import { canStartTour, INVOICE_PATH } from '../features/firstInvoiceTour/tourSteps';
 import { useFY } from '../context/FYContext';
 import { PAPER_LABELS } from '../utils/paper';
-import type { CompanyProfile, CompanyProfileUpdate, InvoiceSeries, InvoiceSeriesUpdate, CompanyTermOut, PdfPaper } from '../types/api';
+import { DEFAULT_PDF_ACCENT } from '../utils/pdfTemplates';
+import type { CompanyProfile, CompanyProfileUpdate, InvoiceSeries, InvoiceSeriesUpdate, CompanyTermOut, PdfPaper, PdfTemplate } from '../types/api';
 import { clearSetupDraft, companyFocusField, companyFormCurrency, isCompanyConfigured, isCompanyFormDirty, missingCompanyFields, pickSetupNamePrefill, readSetupDraft, writeSetupDraft, type MissingCompanyFields } from '../utils/companySetup';
 import { createSubmitGuard, isConnectionOrServerError, SAVE_FAILED_MESSAGE } from '../utils/saveFeedback';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -810,6 +812,10 @@ export default function CompanyPage() {
   // company_required), so saving has to create one rather than update one.
   const [noCompany, setNoCompany] = useState(false);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [signatureUrl, setSignatureUrl] = useState<string | null>(null);
+  const [pdfTemplate, setPdfTemplate] = useState<PdfTemplate>('classic_gst');
+  const [pdfAccentColor, setPdfAccentColor] = useState<string>(DEFAULT_PDF_ACCENT);
+  const [activeTab, setActiveTab] = useState<'general' | 'branding' | 'bank' | 'terms'>('general');
   const [additionalInfo, setAdditionalInfo] = useState('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -878,6 +884,13 @@ export default function CompanyPage() {
       } else {
         setLogoUrl(null);
       }
+      if (data.signature_data && data.signature_mime_type) {
+        setSignatureUrl(`data:${data.signature_mime_type};base64,${data.signature_data}`);
+      } else {
+        setSignatureUrl(null);
+      }
+      setPdfTemplate(data.pdf_template || 'classic_gst');
+      setPdfAccentColor(data.pdf_accent_color || DEFAULT_PDF_ACCENT);
     } catch (err) {
       if (axios.isAxiosError(err) && err.response?.status === 409 && getApiErrorCode(err) === 'company_required') {
         setNoCompany(true);
@@ -1221,6 +1234,30 @@ export default function CompanyPage() {
 
       <StatusToasts error={error} success={success} onClearError={() => setError('')} onClearSuccess={() => setSuccess('')} />
 
+      {!loading && (
+        <nav className="company-tabs" role="tablist" aria-label="Company profile sections">
+          {(
+            [
+              { id: 'general', label: 'General & GST' },
+              { id: 'branding', label: 'Branding & PDF Template' },
+              { id: 'bank', label: 'Bank & UPI' },
+              { id: 'terms', label: 'Terms & Series' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.id}
+              className={`company-tab${activeTab === tab.id ? ' company-tab--active' : ''}`}
+              onClick={() => setActiveTab(tab.id)}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </nav>
+      )}
+
       {leaveTarget ? (
         <ConfirmDialog
           title="Save your changes?"
@@ -1254,9 +1291,27 @@ export default function CompanyPage() {
         />
       ) : null}
 
-      {/* -------- Branding Section (Logo + Additional Info) -------- */}
-      {!loading && (
+      {/* -------- Branding & PDF Template Tab -------- */}
+      {!loading && activeTab === 'branding' && (
         <section className="content-grid content-grid--single">
+          <PdfTemplatePickerCard
+            companyName={form.name}
+            logoUrl={logoUrl}
+            signatureUrl={signatureUrl}
+            template={pdfTemplate}
+            accentColor={pdfAccentColor}
+            onTemplateChange={setPdfTemplate}
+            onAccentChange={setPdfAccentColor}
+            onSaveTemplate={async (tpl, color) => {
+              await updateCompanyTemplate({
+                pdf_template: tpl,
+                pdf_accent_color: color,
+              });
+              await loadCompanyProfile();
+              await queryClient.invalidateQueries({ queryKey: ['company'] });
+            }}
+            onSignatureChanged={loadCompanyProfile}
+          />
           <article className="panel stack" style={{ gap: '24px' }}>
             <LogoUploadCard logoUrl={logoUrl} onLogoChanged={loadCompanyProfile} />
             <AdditionalInfoSection
@@ -1268,7 +1323,35 @@ export default function CompanyPage() {
         </section>
       )}
 
-      <section className="content-grid">
+      {/* -------- Bank & UPI Tab -------- */}
+      {!loading && activeTab === 'bank' && (
+        <section className="content-grid content-grid--single">
+          <article className="panel stack">
+            <div className="panel__header">
+              <div>
+                <p className="eyebrow">Payments</p>
+                <h2 className="nav-panel__title">Bank Accounts & UPI Settings</h2>
+              </div>
+              <Link
+                to={CASH_BANK_PATH}
+                className="button button--primary"
+                onClick={(event) => {
+                  if (!formDirty) return;
+                  event.preventDefault();
+                  setLeaveTarget(CASH_BANK_PATH);
+                }}
+              >
+                Manage Cash &amp; Bank Accounts
+              </Link>
+            </div>
+            <p className="section-copy">
+              Add your bank account details and UPI ID under Cash &amp; Bank Accounts, then control how UPI QR and Pay buttons appear on invoices under General &amp; GST.
+            </p>
+          </article>
+        </section>
+      )}
+
+      <section className="content-grid" style={activeTab === 'general' ? undefined : { display: 'none' }}>
         <article className="panel stack">
           <div className="panel__header">
             <div>
@@ -1580,11 +1663,6 @@ export default function CompanyPage() {
           ) : null}
         </article>
 
-        {/* Terms & Conditions */}
-        {!loading && companyId > 0 && (
-          <TermsAndConditionsCard companyId={companyId} />
-        )}
-
         {/* E-Way Bill Settings */}
         {!loading && (
           <EWayBillSettingsCard
@@ -1592,9 +1670,15 @@ export default function CompanyPage() {
             onChange={(patch) => setForm((current) => ({ ...current, ...patch }))}
           />
         )}
-
-        <InvoiceSeriesCard sectionRef={seriesSectionRef} savedGstin={savedGstin} />
       </section>
+
+      {/* -------- Terms & Series Tab -------- */}
+      {!loading && activeTab === 'terms' && (
+        <section className="content-grid">
+          {companyId > 0 && <TermsAndConditionsCard companyId={companyId} />}
+          <InvoiceSeriesCard sectionRef={seriesSectionRef} savedGstin={savedGstin} />
+        </section>
+      )}
     </div>
   );
 }

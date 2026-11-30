@@ -21,6 +21,10 @@ from src.api.routes import tax_withholding as tax_withholding_routes
 from src.api.routes import tds as tds_routes
 from src.api.routes import tcs_reports as tcs_reports_routes
 from src.api.routes import support as support_routes
+from src.api.routes import job_sheets as job_sheets_routes
+from src.api.routes import expenses as expenses_routes
+from src.api.routes import purchase_orders as purchase_orders_routes
+from src.api.routes import journal_entries as journal_entries_routes
 from src.services.inventory_service import InsufficientStockError
 from src.core.analytics import (
     bind_request,
@@ -137,10 +141,10 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="Simple Invoicing API",
+    title="GlyteTech-POS API",
     version="0.1.0",
     description=(
-        "API for Simple Invoicing: create and manage GST invoices, ledgers, "
+        "API for GlyteTech-POS: create and manage GST invoices, ledgers, "
         "payments, products, inventory, and related business documents. "
         "Most endpoints require authentication: sign in at "
         "POST /api/auth/login for a JWT bearer token, or use an API key. "
@@ -353,6 +357,10 @@ app.include_router(serials_routes.router, prefix="/api/serials", tags=["serials"
 app.include_router(share_routes.router, prefix="/api/share", tags=["share"])
 app.include_router(eway_bill_routes.router, prefix="/api", tags=["eway-bill"])
 app.include_router(support_routes.router, prefix="/api/support", tags=["support"])
+app.include_router(job_sheets_routes.router, prefix="/api/job-sheets", tags=["job-sheets"])
+app.include_router(expenses_routes.router, prefix="/api/expenses", tags=["expenses"])
+app.include_router(purchase_orders_routes.router, prefix="/api/purchase-orders", tags=["purchase-orders"])
+app.include_router(journal_entries_routes.router, prefix="/api/journal-entries", tags=["journal-entries"])
 
 # Public share pages. No prefix: the URL that goes into a WhatsApp message is
 # https://<tenant-host>/s/<token>, and it has to be short and typo-proof.

@@ -17,7 +17,7 @@ export default function AppearancePage() {
           <p className="eyebrow">Settings</p>
           <h1 className="page-title">Appearance</h1>
           <p className="section-copy">
-            Choose how Simple Invoicing looks. The choice is saved in this browser only.
+            Choose how GlyteTech-POS looks. The choice is saved in this browser only.
           </p>
         </div>
       </section>

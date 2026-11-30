@@ -7,7 +7,7 @@ export type PageErrorKind = 'chunk' | 'offline' | 'other';
 export const PAGE_ERROR_TEXT: Record<PageErrorKind, { title: string; text: string }> = {
   chunk: {
     title: "This page didn't load",
-    text: 'Simple Invoicing was updated while this tab was open. Reload to get the new version. Your saved bills are safe.',
+    text: 'GlyteTech-POS was updated while this tab was open. Reload to get the new version. Your saved bills are safe.',
   },
   offline: {
     title: "This page didn't load",

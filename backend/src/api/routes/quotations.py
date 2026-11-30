@@ -438,9 +438,44 @@ def download_pdf(
     # Rendered in src/services/share_documents so the owner's copy and the one a
     # customer downloads from a share link are the same document.
     quotation = require_quotation(db, active_company.id, quotation_id)
-    pdf_buffer = render_quotation_pdf(
-        db, active_company.id, quotation_id, paper=resolve_paper(paper, active_company)
-    )
+    resolved_paper = resolve_paper(paper, active_company)
+    tpl = getattr(active_company, "pdf_template", None) if active_company else None
+    if tpl in ("glytetech_innovations", "glytetech_blue", "custom"):
+        from io import BytesIO
+        from src.services.pdf_paper import render_pdf
+        from src.services.pdf_templates.glytetech_template import build_glytetech_generic_doc_html
+
+        q_items = [
+            {
+                "name": getattr(it, "product_name", None) or "Item",
+                "hsn": getattr(it, "hsn_sac", None) or "—",
+                "qty": float(getattr(it, "quantity", 1) or 1),
+                "rate": float(getattr(it, "unit_price", 0) or 0),
+                "total": float(getattr(it, "line_total", 0) or 0),
+            }
+            for it in (getattr(quotation, "items", None) or [])
+        ]
+        html = build_glytetech_generic_doc_html(
+            doc_title="ESTIMATE" if quotation.document_type == "estimate" else "QUOTATION",
+            doc_number=quotation.quotation_number,
+            doc_date=str(getattr(quotation, "quotation_date", "") or ""),
+            party_name=getattr(quotation, "ledger_name", None) or "Customer",
+            party_gst=getattr(quotation, "ledger_gst", None) or "",
+            items=q_items,
+            subtotal=float(getattr(quotation, "total_amount", 0) or 0) - float(getattr(quotation, "total_tax_amount", 0) or 0),
+            tax_amount=float(getattr(quotation, "total_tax_amount", 0) or 0),
+            total_amount=float(getattr(quotation, "total_amount", 0) or 0),
+            notes=getattr(quotation, "reference_notes", None) or "",
+            status_label=str(getattr(quotation, "status", "") or "").capitalize(),
+            active_company=active_company,
+            template_id=tpl,
+            paper=resolved_paper,
+        )
+        pdf_buffer = BytesIO(render_pdf(html, resolved_paper))
+    else:
+        pdf_buffer = render_quotation_pdf(
+            db, active_company.id, quotation_id, paper=resolved_paper
+        )
     number = quotation.quotation_number.replace("/", "_")
     track(
         "quotation_pdf_downloaded",

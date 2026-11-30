@@ -33,6 +33,15 @@ export async function updateCompany(payload: Partial<CompanyProfileWithTerms>): 
   return res.data;
 }
 
+export async function updateCompanyTemplate(payload: {
+  pdf_template: string;
+  pdf_accent_color: string;
+  pdf_custom_config?: Record<string, unknown> | null;
+}): Promise<CompanyProfileWithTerms> {
+  const res = await api.put<CompanyProfileWithTerms>('/company/template', payload);
+  return res.data;
+}
+
 export async function uploadLogo(payload: LogoUploadPayload): Promise<CompanyProfileWithTerms> {
   const res = await api.put<CompanyProfileWithTerms>('/company/logo', payload);
   return res.data;
@@ -40,6 +49,16 @@ export async function uploadLogo(payload: LogoUploadPayload): Promise<CompanyPro
 
 export async function removeLogo(): Promise<CompanyProfileWithTerms> {
   const res = await api.delete<CompanyProfileWithTerms>('/company/logo');
+  return res.data;
+}
+
+export async function uploadSignature(payload: LogoUploadPayload): Promise<CompanyProfileWithTerms> {
+  const res = await api.post<CompanyProfileWithTerms>('/company/signature', payload);
+  return res.data;
+}
+
+export async function removeSignature(): Promise<CompanyProfileWithTerms> {
+  const res = await api.delete<CompanyProfileWithTerms>('/company/signature');
   return res.data;
 }
 

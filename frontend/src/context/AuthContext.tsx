@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useShallow } from 'zustand/shallow';
-import type { AuthToken, UserProfile } from '../types/api';
+import type { AuthToken, PermissionMap, UserProfile } from '../types/api';
 import { deriveIsAdmin } from '../utils/authRole';
 import { useAuthStore } from '../store/useAuthStore';
 
@@ -13,6 +13,8 @@ type AuthContextType = {
   isAdmin: boolean;
   /** Runs the deployment itself: SMTP, backups. See require_platform_admin. */
   canManagePlatform: boolean;
+  permissions: PermissionMap;
+  hasPermission: (module: string, action: string) => boolean;
   /** /auth/me has answered; until then the role fields above are placeholders. */
   profileLoaded: boolean;
   isAuthenticated: boolean;
@@ -46,15 +48,24 @@ export function useAuth() {
     userRole: s.userRole,
     companyRole: s.companyRole,
     canManagePlatform: s.canManagePlatform,
+    permissions: s.permissions,
     profileLoaded: s.profileLoaded,
     setSession: s.setSession,
     login: s.login,
     logout: s.logout,
   })));
 
+  const isAdmin = deriveIsAdmin(state.companyRole, state.userRole);
+
   return {
     ...state,
-    isAdmin: deriveIsAdmin(state.companyRole, state.userRole),
+    isAdmin,
+    hasPermission: (module: string, action: string) => {
+      if (state.permissions && state.permissions[module] && action in state.permissions[module]) {
+        return Boolean(state.permissions[module][action]);
+      }
+      return isAdmin;
+    },
     isAuthenticated: Boolean(state.token),
   } as AuthContextType;
 }

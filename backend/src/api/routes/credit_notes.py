@@ -186,7 +186,41 @@ def download_credit_note_pdf(
     if not cn:
         raise HTTPException(status_code=404, detail="Credit note not found")
 
-    buf = render_credit_note_pdf(db, company_id, cn_id, paper=resolve_paper(paper, active_company))
+    tpl = getattr(active_company, "pdf_template", None) if active_company else None
+    resolved_paper = resolve_paper(paper, active_company)
+    if tpl in ("glytetech_innovations", "glytetech_blue", "custom"):
+        from io import BytesIO
+        from src.services.pdf_paper import render_pdf
+        from src.services.pdf_templates.glytetech_template import build_glytetech_generic_doc_html
+
+        cn_items = [
+            {
+                "name": getattr(it, "product_name", None) or "Item",
+                "hsn": getattr(it, "hsn_sac", None) or "—",
+                "qty": float(getattr(it, "quantity", 1) or 1),
+                "rate": float(getattr(it, "unit_price", 0) or 0),
+                "total": float(getattr(it, "line_total", 0) or 0),
+            }
+            for it in (getattr(cn, "items", None) or [])
+        ]
+        html = build_glytetech_generic_doc_html(
+            doc_title=credit_note_document_label(cn).upper(),
+            doc_number=cn.credit_note_number,
+            doc_date=str(getattr(cn, "credit_note_date", "") or ""),
+            party_name=getattr(cn, "ledger_name", None) or "Party",
+            party_gst=getattr(cn, "ledger_gst", None) or "",
+            items=cn_items,
+            subtotal=float(getattr(cn, "total_amount", 0) or 0) - float(getattr(cn, "total_tax_amount", 0) or 0),
+            tax_amount=float(getattr(cn, "total_tax_amount", 0) or 0),
+            total_amount=float(getattr(cn, "total_amount", 0) or 0),
+            notes=getattr(cn, "reason", None) or "",
+            active_company=active_company,
+            template_id=tpl,
+            paper=resolved_paper,
+        )
+        buf = BytesIO(render_pdf(html, resolved_paper))
+    else:
+        buf = render_credit_note_pdf(db, company_id, cn_id, paper=resolved_paper)
 
     prefix = credit_note_document_label(cn).lower().replace(" ", "_")
     filename = f"{prefix}_{cn.credit_note_number.replace('/', '_')}.pdf"
