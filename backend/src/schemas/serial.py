@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from pydantic import BaseModel, Field
 from typing import Literal, Optional
 
@@ -14,6 +14,13 @@ class SerialInvoiceRef(BaseModel):
         from_attributes = True
 
 
+class SerialRepairRef(BaseModel):
+    id: int
+    job_number: str
+    status: str
+    created_at: datetime
+
+
 class SerialOut(BaseModel):
     id: int
     serial_number: str
@@ -25,6 +32,9 @@ class SerialOut(BaseModel):
     purchase_invoice: Optional[SerialInvoiceRef] = None
     sales_invoice: Optional[SerialInvoiceRef] = None
     created_at: Optional[datetime] = None
+    warranty_start_date: date | None = None
+    warranty_expiry_date: date | None = None
+    repair_jobs: list[SerialRepairRef] = Field(default_factory=list)
 
     class Config:
         from_attributes = True

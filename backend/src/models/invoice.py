@@ -61,6 +61,14 @@ class Invoice(Base):
     place_of_supply = Column(String(2), nullable=True)
     supplier_invoice_number = Column(String, nullable=True)
     reference_notes = Column(String, nullable=True)
+    # E-invoice references returned by the external IRP; the ERP stores and prints
+    # them but does not claim to generate or validate government IRNs.
+    irn = Column(String(64), nullable=True)
+    acknowledgement_number = Column(String(32), nullable=True)
+    acknowledgement_date = Column(DateTime, nullable=True)
+    signed_qr_payload = Column(Text, nullable=True)
+    eway_bill_number = Column(String(32), nullable=True)
+    eway_bill_date = Column(DateTime, nullable=True)
     status = Column(String, nullable=False, default="active")
     cancelled_at = Column(DateTime, nullable=True)
     credit_status = Column(String, nullable=False, default="not_credited")

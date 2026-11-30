@@ -12,6 +12,55 @@ import { test, expect } from './fixtures';
  * sidebar.spec.ts which owns the rail itself.
  */
 test.describe('Settings hub', () => {
+  test('staff without user permissions cannot see or open Users & Permissions', async ({ authedPage: page }) => {
+    await page.route('**/api/auth/me', (route) => route.fulfill({ json: {
+      id: 2, email: 'staff@example.test', full_name: 'Staff', role: 'staff', company_role: 'staff',
+      active_company_id: 1, company_id: 1, company_name: 'Test Company', can_manage_platform: false,
+      permissions: { settings_users: { view: false, create: false, edit: false, delete: false } },
+      has_password: true, email_verified: true,
+    } }));
+    await page.reload();
+    await page.goto('/settings');
+    await expect(page.locator('aside.settings-nav a[href="/settings/users"]')).toHaveCount(0);
+    await page.goto('/settings/users');
+    await expect(page).not.toHaveURL('/settings/users');
+  });
+
+  test('company admin can reach Users & Permissions and see role controls', async ({ authedPage: page }) => {
+    // The checked-in E2E account is not guaranteed to have an admin membership
+    // in whichever database is configured for this run. Give this browser test
+    // the API profile of a company admin, then exercise the real navigation and
+    // role editor UI without changing a shared database account.
+    await page.route('**/api/auth/me', (route) => route.fulfill({
+      json: {
+        id: 1,
+        email: 'admin@simple.dev',
+        full_name: 'Test Admin',
+        role: 'staff',
+        company_role: 'admin',
+        active_company_id: 1,
+        company_id: 1,
+        company_name: 'Test Company',
+        can_manage_platform: false,
+        permissions: { settings_users: { view: true, create: true, edit: true, delete: true } },
+        has_password: true,
+        email_verified: true,
+      },
+    }));
+    await page.reload();
+    await page.goto('/settings');
+    const usersLink = page.locator('aside.settings-nav a[href="/settings/users"]');
+    await expect(usersLink).toBeVisible();
+    await usersLink.click();
+    await expect(page).toHaveURL('/settings/users');
+    await expect(page.locator('h1')).toContainText('Users & Permissions');
+    await page.getByRole('button', { name: 'Add user' }).click();
+    const rolePreset = page.getByLabel('Role preset');
+    await expect(rolePreset).toBeVisible();
+    await expect(rolePreset.locator('option')).toHaveCount(4);
+    await expect(page.getByRole('link', { name: 'Open the user guide' })).toHaveCount(0);
+  });
+
   test('the sidebar footer link reaches the settings overview', async ({
     authedPage: page,
   }) => {

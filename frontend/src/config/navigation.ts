@@ -6,7 +6,7 @@ import {
   Building2,
   ChartColumn,
   ClipboardList,
-  Compass,
+  Clock3,
   DatabaseBackup,
   Factory,
   FileCheck2,
@@ -19,6 +19,7 @@ import {
   Plug,
   LayoutDashboard,
   LayoutList,
+  History,
   Mail,
   MailCheck,
   Package,
@@ -27,8 +28,6 @@ import {
   Settings,
   ShieldCheck,
   ShoppingCart,
-  Store,
-  Tag,
   Truck,
   Users,
   Wallet,
@@ -196,23 +195,37 @@ export const PRIMARY_NAV: NavEntry[] = [
     ],
   },
   {
-    kind: 'link',
-    to: '/accounting',
+    kind: 'section',
+    id: 'accounting',
     label: 'Accounting',
-    title: 'Accounting & Financial Books',
     icon: Wallet,
+    children: [
+      { to: '/accounting', end: true, label: 'Overview & P&L', title: 'Accounting Overview & P&L', icon: ChartColumn },
+      { to: '/accounting/journal', label: 'Journal & Contra', title: 'Journal & Contra Entries', icon: BookOpen },
+      { to: '/accounting/trial-balance', label: 'Trial Balance', title: 'Trial Balance', icon: ClipboardList },
+      { to: '/accounting/balance-sheet', label: 'Balance Sheet', title: 'Balance Sheet', icon: FileCheck2 },
+      { to: '/accounting/cash-bank', label: 'Cash & Bank', title: 'Cash, Bank & Reconcile', icon: Wallet },
+      { to: '/accounting/expenses', label: 'Expenses', title: 'Expense & Overhead Tracker', icon: ReceiptText },
+    ],
   },
   {
-    kind: 'link',
-    to: '/job-sheets',
+    kind: 'section',
+    id: 'job-sheets',
     label: 'Job Sheets',
-    title: 'Repair Job Sheets',
     icon: Wrench,
+    children: [
+      { to: '/job-sheets', end: true, label: 'All Job Sheets', title: 'Repair Job Sheets', icon: Wrench },
+      { to: '/job-sheets/received', label: 'Received', title: 'Received Job Sheets', icon: ClipboardList },
+      { to: '/job-sheets/diagnosing', label: 'Diagnosing', title: 'Diagnosing Job Sheets', icon: Clock3 },
+      { to: '/job-sheets/waiting_parts', label: 'Waiting Parts', title: 'Waiting Parts Job Sheets', icon: Package },
+      { to: '/job-sheets/repaired', label: 'Repaired & Ready', title: 'Repaired Job Sheets', icon: FileCheck2 },
+      { to: '/job-sheets/delivered', label: 'Delivered', title: 'Delivered Job Sheets', icon: ReceiptText },
+    ],
   },
   {
     kind: 'link',
     to: '/ledgers',
-    label: 'Ledgers',
+    label: 'Customers & Suppliers',
     icon: BookUser,
     shortcutAction: 'go_ledgers',
   },
@@ -250,6 +263,13 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
         icon: Users,
         adminOnly: true,
         description: 'Add or remove team members and manage module permissions.',
+      },
+      {
+        to: '/settings/audit-log',
+        label: 'Audit History',
+        icon: History,
+        adminOnly: true,
+        description: 'Review invoice, payment, stock, product, and access changes made in this company.',
       },
     ],
   },
@@ -380,10 +400,16 @@ export function visiblePrimaryNav(isAdmin: boolean, canManagePlatform = false, t
 }
 
 /** SETTINGS_GROUPS with unauthorised items — and any group thereby emptied — dropped. */
-export function visibleSettingsGroups(isAdmin: boolean, canManagePlatform = false): SettingsGroup[] {
+export function visibleSettingsGroups(
+  isAdmin: boolean,
+  canManagePlatform = false,
+  canViewUsers = isAdmin,
+): SettingsGroup[] {
   return SETTINGS_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter((item) => isNavItemVisible(item, isAdmin, canManagePlatform)),
+    items: group.items.filter((item) => item.to === '/settings/users'
+      ? isAdmin || canViewUsers
+      : isNavItemVisible(item, isAdmin, canManagePlatform)),
   })).filter((group) => group.items.length > 0);
 }
 
@@ -432,7 +458,7 @@ const DYNAMIC_TITLES: { test: (pathname: string) => boolean; title: string }[] =
   { test: (p) => p.startsWith('/ledgers/'), title: 'View Ledger' },
 ];
 
-export const FALLBACK_TITLE = 'GlyteTech-POS';
+export const FALLBACK_TITLE = 'GlyteTech-ERP';
 
 export function resolveDocumentTitle(pathname: string): string {
   // Exact registered paths win over the patterns, so /ledgers/new titles as

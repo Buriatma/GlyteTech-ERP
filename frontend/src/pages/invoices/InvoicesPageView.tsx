@@ -70,6 +70,7 @@ import { counterpartyFor } from './counterparty';
 import { COMPOSER_PHONE_DESCRIPTION, billingAsLine, savedDocumentsLabel, savedDocumentsRoute, totalBarLabel } from './composerMobile';
 import { FieldError, useFormFieldErrors } from '../../hooks/useFormFieldErrors';
 import { createItem, type InvoiceFormItem } from './types';
+import { buildGstPreflight } from './gstPreflight';
 import { defaultPaymentAccountId } from '../../utils/cashBank';
 import {
   billDiscountProblem,
@@ -159,7 +160,9 @@ export default function InvoicesPage() {
   const [ledgers, setLedgers] = useState<Ledger[]>([]);
   const [company, setCompany] = useState<CompanyProfile | null>(null);
   const [companyAccounts, setCompanyAccounts] = useState<CompanyAccount[]>([]);
-  const [voucherType, setVoucherType] = useState<ComposerVoucherType>('sales');
+  const [voucherType, setVoucherType] = useState<ComposerVoucherType>(() =>
+    searchParams.get('type') === 'purchase' ? 'purchase' : 'sales',
+  );
   const isQuote = isQuotationVoucher(voucherType);
   const isSaleLike = isSaleLikeVoucher(voucherType);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
@@ -280,7 +283,7 @@ export default function InvoicesPage() {
   });
 
   const composerQuery = useQuery({
-    queryKey: invoiceQueryKeys.composer(invoicePage, invoicePageSize, invoiceSearch, showCancelled, financialYearId),
+    queryKey: invoiceQueryKeys.composer(invoicePage, invoicePageSize, invoiceSearch, showCancelled, financialYearId, voucherType),
     queryFn: () =>
       fetchInvoiceComposerData({
         page: invoicePage,
@@ -288,6 +291,7 @@ export default function InvoicesPage() {
         search: invoiceSearch,
         showCancelled,
         financialYearId,
+        voucherType,
       }),
   });
 
@@ -499,6 +503,18 @@ export default function InvoicesPage() {
   const composerInterstateSupply = voucherType === 'sales' && placeOfSupply
     ? isInterstatePlaceOfSupply(placeOfSupply, company?.gst)
     : isInterstateSupply(company?.gst, selectedLedger?.gst);
+  const gstPreflight = !isQuote && (voucherType === 'sales' || voucherType === 'purchase')
+    ? buildGstPreflight({
+      voucherType,
+      company,
+      ledger: selectedLedger,
+      placeOfSupply,
+      supplierInvoiceNumber,
+      items,
+      products,
+    })
+    : [];
+  const gstPreflightNeedsAttention = gstPreflight.filter((check) => check.status !== 'ready').length;
 
   const firstItem = items[0];
   const firstProduct = products.find((p) => p.id === Number(firstItem?.productId));
@@ -1896,6 +1912,28 @@ export default function InvoicesPage() {
                   onChange={(code) => setPlaceOfSupplyChoice({ ledgerId: selectedLedgerId, code })}
                   warning={placeOfSupplyWarning}
                 />
+              ) : null}
+
+              {gstPreflight.length > 0 ? (
+                <details className="gst-preflight" open={gstPreflightNeedsAttention > 0}>
+                  <summary>
+                    GST preflight
+                    <span className={gstPreflightNeedsAttention > 0 ? 'status-chip status-chip--warning' : 'status-chip status-chip--success'}>
+                      {gstPreflightNeedsAttention > 0 ? `${gstPreflightNeedsAttention} to review` : 'Checks passed'}
+                    </span>
+                  </summary>
+                  <ul className="gst-preflight__list">
+                    {gstPreflight.map((check) => (
+                      <li key={check.key}>
+                        <span className={`status-chip status-chip--${check.status === 'ready' ? 'success' : check.status === 'error' ? 'error' : 'warning'}`}>
+                          {check.status === 'ready' ? 'Ready' : check.status === 'error' ? 'Fix' : 'Review'}
+                        </span>
+                        <span><strong>{check.label}.</strong> {check.detail}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="gst-preflight__note">For period-wide checks, run <Link to="/gstr1">GSTR-1 validation</Link> before exporting the return.</p>
+                </details>
               ) : null}
 
               <div className="field">

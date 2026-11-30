@@ -107,6 +107,65 @@ def _render_roll(html: str, width_mm: int):
     return _html(html).render(stylesheets=[_roll_page(width_mm, height_mm)])
 
 
+def _find_chromium_binary() -> str | None:
+    import os
+    import shutil
+
+    candidates = [
+        "/Applications/Thorium.app/Contents/MacOS/Thorium",
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        shutil.which("chromium"),
+        shutil.which("google-chrome"),
+    ]
+    for path in candidates:
+        if path and os.path.isfile(path) and os.access(path, os.X_OK):
+            return path
+    return None
+
+
+def _render_chromium_bytes(html: str) -> bytes | None:
+    import os
+    import subprocess
+    import tempfile
+
+    chrome = _find_chromium_binary()
+    if not chrome:
+        return None
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        in_path = os.path.join(tmpdir, "doc.html")
+        out_path = os.path.join(tmpdir, "doc.pdf")
+        with open(in_path, "w", encoding="utf-8") as f:
+            f.write(html)
+        subprocess.run(
+            [
+                chrome,
+                "--headless",
+                "--disable-gpu",
+                "--no-sandbox",
+                "--disable-extensions",
+                "--disable-background-networking",
+                "--disable-sync",
+                "--disable-default-apps",
+                "--no-first-run",
+                "--disable-translate",
+                "--disable-dev-shm-usage",
+                "--metrics-recording-only",
+                "--mute-audio",
+                "--no-pdf-header-footer",
+                f"--print-to-pdf={out_path}",
+                in_path,
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=60,
+            check=True,
+        )
+        with open(out_path, "rb") as f:
+            return f.read()
+
+
 def _render_xhtml2pdf_bytes(html: str) -> bytes:
     import io
     from xhtml2pdf import pisa
@@ -116,15 +175,35 @@ def _render_xhtml2pdf_bytes(html: str) -> bytes:
     return buf.getvalue()
 
 
+def _render_single_fallback(html: str) -> bytes:
+    try:
+        pdf_bytes = _render_chromium_bytes(html)
+        if pdf_bytes:
+            return pdf_bytes
+    except Exception:
+        pass
+    return _render_xhtml2pdf_bytes(html)
+
+
+_WEASYPRINT_AVAILABLE: bool | None = None
+
+
 def _render_pdf_fallback(html: str | list[str]) -> bytes:
     if isinstance(html, str):
-        return _render_xhtml2pdf_bytes(html)
+        return _render_single_fallback(html)
     import io
+    from concurrent.futures import ThreadPoolExecutor
     from pypdf import PdfReader, PdfWriter
 
+    parts = list(html)
+    if len(parts) == 1:
+        return _render_single_fallback(parts[0])
+
+    with ThreadPoolExecutor(max_workers=min(len(parts), 3)) as pool:
+        rendered = list(pool.map(_render_single_fallback, parts))
+
     writer = PdfWriter()
-    for part in html:
-        pdf_bytes = _render_xhtml2pdf_bytes(part)
+    for pdf_bytes in rendered:
         reader = PdfReader(io.BytesIO(pdf_bytes))
         for page in reader.pages:
             writer.add_page(page)
@@ -140,18 +219,27 @@ def render_pdf(html: str | list[str], paper: Paper = DEFAULT_PAPER) -> bytes:
     it). For a thermal roll it is one HTML string per copy, and each copy comes out
     as one page of exactly the length its content needs.
     """
+    global _WEASYPRINT_AVAILABLE
+    if _WEASYPRINT_AVAILABLE is False:
+        return _render_pdf_fallback(html)
+
     try:
         if is_thermal(paper):
             htmls = [html] if isinstance(html, str) else list(html)
             width_mm = thermal_width_mm(paper)
             documents = [_render_roll(h, width_mm) for h in htmls]
             pages = [page for document in documents for page in document.pages]
+            _WEASYPRINT_AVAILABLE = True
             return documents[0].copy(pages).write_pdf()
 
         if isinstance(html, str):
-            return _html(html).write_pdf()
+            out = _html(html).write_pdf()
+            _WEASYPRINT_AVAILABLE = True
+            return out
         documents = [_html(h).render() for h in html]
         pages = [page for document in documents for page in document.pages]
+        _WEASYPRINT_AVAILABLE = True
         return documents[0].copy(pages).write_pdf()
     except OSError:
+        _WEASYPRINT_AVAILABLE = False
         return _render_pdf_fallback(html)

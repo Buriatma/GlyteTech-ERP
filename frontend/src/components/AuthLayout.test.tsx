@@ -9,6 +9,10 @@ describe('AuthLayout', () => {
     expect(html).toContain('Send on WhatsApp or email');
     expect(html).toContain('Track your stock');
     expect(html).toContain('See who owes you');
+    expect(html).toContain('GlyteTech');
+    expect(html).toContain('System online');
+    expect(html).toContain('https://glyte.tech');
+    expect(html).not.toContain('Star Simple Invoicing on GitHub');
     expect(html).not.toMatch(/JWT|Bearer|backend|frontend|API\b/);
   });
 });

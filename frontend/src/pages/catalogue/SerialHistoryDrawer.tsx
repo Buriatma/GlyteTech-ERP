@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
 import { Search, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { getApiErrorMessage } from '../../api/client';
 import ModalCloseButton from '../../components/ModalCloseButton';
 import { useEscapeClose } from '../../hooks/useEscapeClose';
 import useDebouncedValue from '../../hooks/useDebouncedValue';
-import { fetchAvailableSerials } from '../../features/serials/api';
+import { fetchAvailableSerials, updateSerialWarranty } from '../../features/serials/api';
 import type { Serial } from '../../features/serials/types';
 import type { CatalogueRow } from './types';
 import { formatDate } from '../../utils/formatting';
@@ -38,6 +40,7 @@ export default function SerialHistoryDrawer({
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [savingWarrantyId, setSavingWarrantyId] = useState<number | null>(null);
 
   const debouncedSearch = useDebouncedValue(search, 300);
 
@@ -83,6 +86,24 @@ export default function SerialHistoryDrawer({
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const titleId = 'serial-history-title';
+
+  async function saveWarranty(event: FormEvent<HTMLFormElement>, serial: Serial) {
+    event.preventDefault();
+    setSavingWarrantyId(serial.id);
+    setError('');
+    const form = new FormData(event.currentTarget);
+    try {
+      const updated = await updateSerialWarranty(serial.id, {
+        warranty_start_date: String(form.get('warranty_start_date') || '') || null,
+        warranty_expiry_date: String(form.get('warranty_expiry_date') || '') || null,
+      });
+      setSerials((current) => current.map((item) => item.id === updated.id ? updated : item));
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Unable to save warranty dates'));
+    } finally {
+      setSavingWarrantyId(null);
+    }
+  }
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -182,6 +203,23 @@ export default function SerialHistoryDrawer({
                       </div>
                     ) : null}
                   </dl>
+                  <form className="serial-history__warranty" onSubmit={(event) => void saveWarranty(event, serial)}>
+                    <label>Warranty starts<input className="input" type="date" name="warranty_start_date" defaultValue={serial.warranty_start_date ?? ''} /></label>
+                    <label>Warranty expires<input className="input" type="date" name="warranty_expiry_date" defaultValue={serial.warranty_expiry_date ?? ''} /></label>
+                    <button className="button button--secondary button--small" type="submit" disabled={savingWarrantyId === serial.id}>
+                      {savingWarrantyId === serial.id ? 'Saving…' : 'Save warranty'}
+                    </button>
+                  </form>
+                  {serial.repair_jobs?.length ? (
+                    <div className="serial-history__repairs">
+                      <strong>Repair history</strong>
+                      {serial.repair_jobs.map((job) => (
+                        <Link to="/job-sheets" key={job.id}>
+                          {job.job_number} · {job.status} · {formatDate(job.created_at)}
+                        </Link>
+                      ))}
+                    </div>
+                  ) : null}
                 </li>
               );
             })}

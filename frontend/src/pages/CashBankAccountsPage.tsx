@@ -2,7 +2,8 @@ import CompanyAccountsCard from '../components/CompanyAccountsCard';
 import { useAuth } from '../context/AuthContext';
 
 export default function CashBankAccountsPage() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, companyRole, userRole } = useAuth();
+  const canManageAccounts = isAdmin || companyRole === 'manager' || userRole === 'manager';
 
   return (
     <div className="page-grid">
@@ -15,7 +16,7 @@ export default function CashBankAccountsPage() {
       </section>
 
       <section>
-        <CompanyAccountsCard isAdmin={isAdmin} />
+        <CompanyAccountsCard isAdmin={canManageAccounts} />
       </section>
     </div>
   );

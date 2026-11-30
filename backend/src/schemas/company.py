@@ -1,7 +1,10 @@
+import re
+
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from src.core.validation import normalize_gstin, normalize_pan, normalize_tan, pan_from_gstin
 from src.services.pdf_paper import Paper
+from src.services.rich_text import sanitize_rich_text
 
 
 class CompanyTermOut(BaseModel):
@@ -20,8 +23,8 @@ class CompanyTermCreate(BaseModel):
     @field_validator("content")
     @classmethod
     def validate_content_not_blank(cls, value: str) -> str:
-        normalized = value.strip()
-        if not normalized:
+        normalized = sanitize_rich_text(value)
+        if not normalized or not re.sub(r"<[^>]*>", "", normalized).strip():
             raise ValueError("Term must not be blank")
         return normalized
 
@@ -32,8 +35,8 @@ class CompanyTermUpdate(BaseModel):
     @field_validator("content")
     @classmethod
     def validate_content_not_blank(cls, value: str) -> str:
-        normalized = value.strip()
-        if not normalized:
+        normalized = sanitize_rich_text(value)
+        if not normalized or not re.sub(r"<[^>]*>", "", normalized).strip():
             raise ValueError("Term must not be blank")
         return normalized
 

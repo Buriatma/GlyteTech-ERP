@@ -9,64 +9,65 @@ import { ShortcutsProvider } from './context/ShortcutsContext';
 import axios from 'axios';
 import api, { setSessionEndedHandler } from './api/client';
 import type { CompanyProfile } from './types/api';
+import BackupsPage from './pages/BackupsPage';
+import SmtpSettingsPage from './pages/SmtpSettingsPage';
 import { COMPANY_SETUP_PATH, isCompanyConfigured, isCompanySetupRequired, setupRouteAction, type SetupRouteMode } from './utils/companySetup';
 import { hasSignedInBefore, sanitizeNextPath, signedOutLandingPath } from './utils/nextPath';
 import { useAuthConfig } from './hooks/useAuthConfig';
-import LoginPage from './pages/LoginPage';
-import RegisterPage from './pages/RegisterPage';
-import VerifyEmailPage from './pages/VerifyEmailPage';
-import ForgotPasswordPage from './pages/ForgotPasswordPage';
-import ResetPasswordPage from './pages/ResetPasswordPage';
-import OAuthCallbackPage from './pages/OAuthCallbackPage';
-import DashboardPage from './pages/DashboardPage';
-import CataloguePage from './pages/CataloguePage';
-import ProduceItemsPage from './pages/ProduceItemsPage';
-import JobSheetsPage from './pages/JobSheetsPage';
-import AccountingPage from './pages/AccountingPage';
-import PurchaseOrdersPage from './pages/PurchaseOrdersPage';
-import PayablesPage from './pages/PayablesPage';
-import Gstr2bPage from './pages/Gstr2bPage';
-import InvoicesPage from './pages/InvoicesPage';
-import InvoiceDuesPage from './pages/InvoiceDuesPage';
-import InvoicesAdvancedView from './pages/InvoicesAdvancedView';
-import CreditNotesPage from './pages/CreditNotesPage';
-import QuotationsPage from './pages/QuotationsPage';
-import DeliveryChallansPage from './pages/DeliveryChallansPage';
-import DeliveryChallanFormPage from './pages/DeliveryChallanFormPage';
-import LedgersPage from './pages/LedgersPage';
-import LedgerCreatePage from './pages/LedgerCreatePage';
-import LedgerViewPage from './pages/LedgerViewPage';
-import DayBookPage from './pages/DayBookPage';
-import TaxLedgerPage from './pages/TaxLedgerPage';
-import Gstr1FilingPage from './pages/Gstr1FilingPage';
-import Gstr3bWorksheetPage from './pages/Gstr3bWorksheetPage';
-import TdsReportPage from './pages/TdsReportPage';
-import TcsCollectedPage from './pages/TcsCollectedPage';
-import CashBankPage from './pages/CashBankPage';
-import CashBankAccountsPage from './pages/CashBankAccountsPage';
-import CompanyPage from './pages/CompanyPage';
-import SmtpSettingsPage from './pages/SmtpSettingsPage';
-import BackupsPage from './pages/BackupsPage';
-import KeyboardShortcutsPage from './pages/KeyboardShortcutsPage';
-import AppearancePage from './pages/AppearancePage';
-import ChangePasswordPage from './pages/ChangePasswordPage';
-import ApiKeysPage from './pages/ApiKeysPage';
-import ConnectedAppsPage from './pages/settings/ConnectedAppsPage';
-import UsersPermissionsPage from './pages/settings/UsersPermissionsPage';
-import OAuthConsentPage from './pages/oauth/OAuthConsentPage';
-import EmailHistoryPage from './pages/EmailHistoryPage';
-import MyListingsPage from './pages/marketplace/MyListingsPage';
-import MarketplaceOrdersPage from './pages/marketplace/MarketplaceOrdersPage';
-import MarketplaceSettingsPage from './pages/marketplace/MarketplaceSettingsPage';
-import NotFoundPage from './pages/NotFoundPage';
-import SettingsLayout from './pages/settings/SettingsLayout';
-import SettingsOverviewPage from './pages/settings/SettingsOverviewPage';
+const LoginPage = lazy(() => import('./pages/LoginPage'));
+const RegisterPage = lazy(() => import('./pages/RegisterPage'));
+const VerifyEmailPage = lazy(() => import('./pages/VerifyEmailPage'));
+const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'));
+const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'));
+const OAuthCallbackPage = lazy(() => import('./pages/OAuthCallbackPage'));
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const CataloguePage = lazy(() => import('./pages/CataloguePage'));
+const ProduceItemsPage = lazy(() => import('./pages/ProduceItemsPage'));
+const JobSheetsPage = lazy(() => import('./pages/JobSheetsPage'));
+const AccountingPage = lazy(() => import('./pages/AccountingPage'));
+const PurchaseOrdersPage = lazy(() => import('./pages/PurchaseOrdersPage'));
+const PayablesPage = lazy(() => import('./pages/PayablesPage'));
+const Gstr2bPage = lazy(() => import('./pages/Gstr2bPage'));
+const InvoicesPage = lazy(() => import('./pages/InvoicesPage'));
+const InvoiceDuesPage = lazy(() => import('./pages/InvoiceDuesPage'));
+const InvoicesAdvancedView = lazy(() => import('./pages/InvoicesAdvancedView'));
+const CreditNotesPage = lazy(() => import('./pages/CreditNotesPage'));
+const QuotationsPage = lazy(() => import('./pages/QuotationsPage'));
+const DeliveryChallansPage = lazy(() => import('./pages/DeliveryChallansPage'));
+const DeliveryChallanFormPage = lazy(() => import('./pages/DeliveryChallanFormPage'));
+const LedgersPage = lazy(() => import('./pages/LedgersPage'));
+const LedgerCreatePage = lazy(() => import('./pages/LedgerCreatePage'));
+const LedgerViewPage = lazy(() => import('./pages/LedgerViewPage'));
+const DayBookPage = lazy(() => import('./pages/DayBookPage'));
+const TaxLedgerPage = lazy(() => import('./pages/TaxLedgerPage'));
+const Gstr1FilingPage = lazy(() => import('./pages/Gstr1FilingPage'));
+const Gstr3bWorksheetPage = lazy(() => import('./pages/Gstr3bWorksheetPage'));
+const TdsReportPage = lazy(() => import('./pages/TdsReportPage'));
+const TcsCollectedPage = lazy(() => import('./pages/TcsCollectedPage'));
+const CashBankPage = lazy(() => import('./pages/CashBankPage'));
+const CashBankAccountsPage = lazy(() => import('./pages/CashBankAccountsPage'));
+const CompanyPage = lazy(() => import('./pages/CompanyPage'));
+const KeyboardShortcutsPage = lazy(() => import('./pages/KeyboardShortcutsPage'));
+const AppearancePage = lazy(() => import('./pages/AppearancePage'));
+const ChangePasswordPage = lazy(() => import('./pages/ChangePasswordPage'));
+const ApiKeysPage = lazy(() => import('./pages/ApiKeysPage'));
+const ConnectedAppsPage = lazy(() => import('./pages/settings/ConnectedAppsPage'));
+const UsersPermissionsPage = lazy(() => import('./pages/settings/UsersPermissionsPage'));
+const OAuthConsentPage = lazy(() => import('./pages/oauth/OAuthConsentPage'));
+const EmailHistoryPage = lazy(() => import('./pages/EmailHistoryPage'));
+const MyListingsPage = lazy(() => import('./pages/marketplace/MyListingsPage'));
+const MarketplaceOrdersPage = lazy(() => import('./pages/marketplace/MarketplaceOrdersPage'));
+const MarketplaceSettingsPage = lazy(() => import('./pages/marketplace/MarketplaceSettingsPage'));
+const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
+const SettingsLayout = lazy(() => import('./pages/settings/SettingsLayout'));
+const SettingsOverviewPage = lazy(() => import('./pages/settings/SettingsOverviewPage'));
+const AuditLogsPage = lazy(() => import('./pages/settings/AuditLogsPage'));
 import { LEGACY_REDIRECTS } from './config/navigation';
 import Layout from './components/Layout';
 import SetupLayout from './components/SetupLayout';
 
-// Lazily loaded: these are the only routes that pull in recharts (~100kb gz),
-// and every other route here is imported eagerly — they shouldn't pay for it.
+// Report pages with charts are split separately so the billing workspace does
+// not download them until a user opens Reports.
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'));
 const ProductPerformancePage = lazy(() => import('./pages/analytics/ProductPerformancePage'));
 
@@ -144,6 +145,17 @@ function AdminOnly({ platform = false, children }: { platform?: boolean; childre
     return <Navigate to="/" replace />;
   }
 
+  return children;
+}
+
+function PermissionOnly({ module, action, children }: {
+  module: string;
+  action: string;
+  children: React.ReactNode;
+}) {
+  const { profileLoaded, hasPermission } = useAuth();
+  if (!profileLoaded) return <div className="empty-state">Loading…</div>;
+  if (!hasPermission(module, action)) return <Navigate to="/settings" replace />;
   return children;
 }
 
@@ -325,6 +337,7 @@ function SessionEndedBridge() {
 
 function AppRoutes() {
   return (
+    <Suspense fallback={<div className="route-loading" role="status">Loading your workspace...</div>}>
     <Routes>
       <Route
         path="/login"
@@ -356,7 +369,9 @@ function AppRoutes() {
       <Route path="/products-inventory" element={<LegacyRedirect to="/catalogue" />} />
       <Route path="/produce-items" element={<Protected><CompanyRequired><Layout><ProduceItemsPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/job-sheets" element={<Protected><CompanyRequired><Layout><JobSheetsPage /></Layout></CompanyRequired></Protected>} />
+      <Route path="/job-sheets/*" element={<Protected><CompanyRequired><Layout><JobSheetsPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/accounting" element={<Protected><CompanyRequired><Layout><AccountingPage /></Layout></CompanyRequired></Protected>} />
+      <Route path="/accounting/*" element={<Protected><CompanyRequired><Layout><AccountingPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/purchase-orders" element={<Protected><CompanyRequired><Layout><PurchaseOrdersPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/payables" element={<Protected><CompanyRequired><Layout><PayablesPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/gstr2b" element={<Protected><CompanyRequired><Layout><Gstr2bPage /></Layout></CompanyRequired></Protected>} />
@@ -388,7 +403,8 @@ function AppRoutes() {
       {/* ── Settings ───────────────────────────────────────────────── */}
       <Route path="/settings" element={<SettingsRoute requireCompany={false} setup="redirect"><SettingsOverviewPage /></SettingsRoute>} />
       <Route path="/settings/company" element={<SettingsRoute requireCompany={false} setup="frame"><CompanyPage /></SettingsRoute>} />
-      <Route path="/settings/users" element={<SettingsRoute admin><UsersPermissionsPage /></SettingsRoute>} />
+      <Route path="/settings/users" element={<SettingsRoute><PermissionOnly module="settings_users" action="view"><UsersPermissionsPage /></PermissionOnly></SettingsRoute>} />
+      <Route path="/settings/audit-log" element={<SettingsRoute admin><AuditLogsPage /></SettingsRoute>} />
       <Route path="/settings/marketplace" element={<SettingsRoute admin><MarketplaceSettingsPage /></SettingsRoute>} />
       <Route path="/settings/email" element={<SettingsRoute platform><SmtpSettingsPage /></SettingsRoute>} />
       <Route path="/settings/email-history" element={<SettingsRoute admin><EmailHistoryPage /></SettingsRoute>} />
@@ -411,6 +427,7 @@ function AppRoutes() {
 
       <Route path="*" element={<Protected><CompanyRequired><Layout><NotFoundPage /></Layout></CompanyRequired></Protected>} />
     </Routes>
+    </Suspense>
   );
 }
 

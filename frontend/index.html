@@ -2,9 +2,14 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#08111f" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="GlyteTech-ERP" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <script>
       // Resolve the theme before any stylesheet or module loads so the first
       // paint is already right. Keep in step with src/store/useThemeStore.ts.
@@ -29,11 +34,13 @@
         if (meta) meta.setAttribute('content', theme === 'light' ? '#f4f7fb' : '#08111f');
       })();
     </script>
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <title>GlyteTech-POS: GST Billing &amp; Accounting | Sign In</title>
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="shortcut icon" href="/favicon.ico" />
+    <link rel="apple-touch-icon" href="/logo.webp" />
+    <title>GlyteTech-ERP: GST Billing &amp; Accounting | Sign In</title>
     <meta
       name="description"
-      content="Sign in to GlyteTech-POS, the GST billing and accounting app for businesses: GST invoices, GSTR-1, stock and payments."
+      content="Sign in to GlyteTech-ERP, the GST billing and accounting app for businesses: GST invoices, GSTR-1, stock and payments."
     />
   </head>
   <body>

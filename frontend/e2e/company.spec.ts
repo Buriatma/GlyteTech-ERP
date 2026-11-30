@@ -1,6 +1,26 @@
 import { test, expect, expectSuccess, uniqueGstin } from './fixtures';
 
 test.describe('Company Profile', () => {
+  test('company switch sends the selected company id and stores the active context', async ({ authedPage: page }) => {
+    await page.route('**/api/company/companies', (route) => route.fulfill({ json: [
+      { id: 1, name: 'Company One', gst: '', currency_code: 'INR', is_active: true },
+      { id: 2, name: 'Company Two', gst: '', currency_code: 'INR', is_active: false },
+    ] }));
+    await page.route('**/api/company/companies/capability', (route) => route.fulfill({ json: {
+      max_companies: 2, current_companies: 2, can_create_company: false,
+    } }));
+    let selectedPath = '';
+    await page.route('**/api/company/select/2', async (route) => {
+      selectedPath = new URL(route.request().url()).pathname;
+      await route.fulfill({ json: { active_company_id: 2 } });
+    });
+    await page.goto('/settings/company');
+    await page.getByTestId('company-switcher').click();
+    await page.getByRole('option', { name: 'Company Two' }).click();
+    await expect.poll(() => selectedPath).toBe('/api/company/select/2');
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('active_company_id'))).toBe('2');
+  });
+
   // Company left the main rail in the sidebar redesign — the only way to it in
   // the UI is now Settings -> Company. This is the one test that walks that
   // path; the rest go straight to the URL, since their subject is the form.

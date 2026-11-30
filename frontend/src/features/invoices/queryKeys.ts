@@ -5,8 +5,9 @@ export const invoiceQueryKeys = {
     pageSize: number,
     search: string,
     showCancelled: boolean,
-    financialYearId?: number
-  ) => ['invoices', 'composer', page, pageSize, search, showCancelled, financialYearId ?? 'all'] as const,
+    financialYearId?: number,
+    voucherType?: string,
+  ) => ['invoices', 'composer', page, pageSize, search, showCancelled, financialYearId ?? 'all', voucherType ?? 'all'] as const,
   list: (
     page: number,
     pageSize: number,

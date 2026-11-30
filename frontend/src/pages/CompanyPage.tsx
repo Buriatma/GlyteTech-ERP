@@ -25,6 +25,8 @@ import { purchaseTdsSetting } from '../utils/tds';
 import { companyIdentityErrors, firstIdentityErrorField, type CompanyIdentityErrors } from '../utils/companyFieldErrors';
 import { GSTIN_LENGTH, gstinError, normalizeGstinInput } from '../utils/gstin';
 import FirstBusinessSetup from '../components/FirstBusinessSetup';
+import RichTextEditor from '../components/RichTextEditor';
+import { sanitizeRichHtml } from '../utils/richText';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -340,22 +342,14 @@ function TermsAndConditionsCard({ companyId }: { companyId: number }) {
       {success && <p style={{ color: 'var(--color-success)', fontSize: '0.875rem', marginBottom: '8px' }}>{success}</p>}
 
       {/* Add new term */}
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
-        <input
-          className="input"
-          aria-label="New invoice term"
-          value={newTermContent}
-          onChange={(e) => setNewTermContent(e.target.value)}
-          placeholder="Add a new term..."
-          style={{ flex: 1 }}
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void handleAddTerm(); } }}
-        />
+      <div className="invoice-terms-editor">
+        <RichTextEditor value={newTermContent} onChange={setNewTermContent} label="New invoice term" />
         <button
           className="button button--primary"
           disabled={saving || !newTermContent.trim()}
           onClick={handleAddTerm}
         >
-          Add
+          Add term
         </button>
       </div>
 
@@ -368,14 +362,7 @@ function TermsAndConditionsCard({ companyId }: { companyId: number }) {
             <div key={term.id} style={{ border: '1px solid var(--line-neutral)', borderRadius: '6px', padding: '10px 12px' }}>
               {editingId === term.id ? (
                 <div>
-                  <textarea
-                    className="textarea"
-                    aria-label={`Edit term ${term.serial_number}`}
-                    value={editContent}
-                    onChange={(e) => setEditContent(e.target.value)}
-                    rows={2}
-                    style={{ width: '100%', marginBottom: '8px', resize: 'vertical' }}
-                  />
+                  <RichTextEditor value={editContent} onChange={setEditContent} label={`Edit term ${term.serial_number}`} />
                   <div style={{ display: 'flex', gap: '8px' }}>
                     <button className="button button--primary" style={{ padding: '4px 12px', fontSize: '0.85rem' }} disabled={saving} onClick={() => void handleUpdateTerm(term.id)}>
                       Save
@@ -389,7 +376,7 @@ function TermsAndConditionsCard({ companyId }: { companyId: number }) {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
                   <div style={{ flex: 1 }}>
                     <span style={{ fontWeight: 600, fontSize: '0.875rem', marginRight: '8px' }}>{term.serial_number}.</span>
-                    <span style={{ fontSize: '0.875rem' }}>{term.content}</span>
+                    <div className="invoice-term-preview" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(term.content) }} />
                   </div>
                   <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
                     <button className="button button--secondary" style={{ padding: '2px 10px', fontSize: '0.8rem' }} onClick={() => startEdit(term)}>

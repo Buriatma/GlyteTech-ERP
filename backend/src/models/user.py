@@ -1,5 +1,5 @@
 import enum
-from sqlalchemy import Boolean, Column, DateTime, Integer, JSON, String, Enum, ForeignKey, func, text
+from sqlalchemy import Boolean, Column, Date, DateTime, Integer, JSON, String, Enum, ForeignKey, Text, func, text
 from src.db.base import Base
 
 
@@ -7,6 +7,7 @@ class UserRole(str, enum.Enum):
     admin = "admin"
     manager = "manager"
     staff = "staff"
+    viewer = "viewer"
 
 
 class User(Base):
@@ -15,6 +16,10 @@ class User(Base):
     id = Column(Integer, primary_key=True, index=True)
     email = Column(String, unique=True, index=True, nullable=False)
     full_name = Column(String, nullable=False)
+    phone_number = Column(String(40), nullable=True)
+    birthday = Column(Date, nullable=True)
+    address = Column(Text, nullable=True)
+    avatar_data = Column(Text, nullable=True)
     # Nullable for accounts that only ever signed in with Google.
     hashed_password = Column(String, nullable=True)
     role = Column(Enum(UserRole), default=UserRole.staff, nullable=False)

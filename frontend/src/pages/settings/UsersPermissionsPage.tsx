@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Plus, Shield, Trash2, UserCheck, UserX } from 'lucide-react';
 import api from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import { fetchCompanyProfile } from '../../features/invoices/api';
 import type {
   PermissionMap,
   PermissionModuleSpec,
@@ -10,7 +11,7 @@ import type {
   UserProfile,
 } from '../../types/api';
 
-type UserRole = 'admin' | 'manager' | 'staff';
+type UserRole = 'admin' | 'manager' | 'staff' | 'viewer';
 
 type UserFormState = {
   full_name: string;
@@ -82,6 +83,12 @@ export default function UsersPermissionsPage() {
     queryFn: async () => (await api.get<UserProfile[]>('/users/')).data,
   });
 
+  const companyQuery = useQuery({
+    queryKey: ['company', 'profile'],
+    queryFn: fetchCompanyProfile,
+    staleTime: 60_000,
+  });
+
   const schemaQuery = useQuery({
     queryKey: ['users-permissions-schema'],
     queryFn: async () => (await api.get<PermissionsSchemaResponse>('/users/permissions-schema')).data,
@@ -102,7 +109,7 @@ export default function UsersPermissionsPage() {
     mutationFn: async (payload: {
       full_name: string;
       email: string;
-      password: string;
+      password?: string;
       role: UserRole;
       permissions: PermissionMap;
     }) => (await api.post<UserProfile>('/users/', payload)).data,
@@ -223,7 +230,7 @@ export default function UsersPermissionsPage() {
       createMutation.mutate({
         full_name: form.full_name.trim(),
         email: form.email.trim(),
-        password: form.password,
+        ...(form.password.trim() ? { password: form.password } : {}),
         role: form.role,
         permissions: form.permissions,
       });
@@ -251,7 +258,7 @@ export default function UsersPermissionsPage() {
           <p className="eyebrow">Settings · Access control</p>
           <h1 className="page-title">Users &amp; Permissions</h1>
           <p className="section-copy">
-            Add team members, remove access, and control module permissions across GlyteTech-POS.
+            Manage access for {companyQuery.data?.name || 'the selected company'}. Users you add here are assigned to this company; switch companies to manage another team.
           </p>
         </div>
         {canCreate && (
@@ -293,6 +300,7 @@ export default function UsersPermissionsPage() {
               <thead>
                 <tr>
                   <th scope="col">User</th>
+                  <th scope="col">Company access</th>
                   <th scope="col">Role</th>
                   <th scope="col">Status</th>
                   <th scope="col">Permissions</th>
@@ -312,6 +320,7 @@ export default function UsersPermissionsPage() {
                           <div className="muted-text">{u.email}</div>
                         </div>
                       </td>
+                      <td>{u.company_name ? `${u.company_name} (#${u.company_id})` : 'All companies'}</td>
                       <td>
                         <span className={`pill pill--role-${u.role}`}>{u.role}</span>
                       </td>
@@ -392,12 +401,17 @@ export default function UsersPermissionsPage() {
             </div>
 
             <form onSubmit={handleSubmit} className="stack">
+              {modalMode === 'create' ? (
+                <p className="muted-text">
+                  The user will be added to {companyQuery.data?.name || 'the selected company'}. If this email already has an account, its existing name and password are kept.
+                </p>
+              ) : null}
               <div className="field-grid">
                 <label className="field">
-                  <span className="field__label">Full name</span>
+                  <span className="field__label">Full name{modalMode === 'create' ? ' (new account)' : ''}</span>
                   <input
                     type="text"
-                    required
+                    required={modalMode === 'edit'}
                     value={form.full_name}
                     onChange={(e) => setForm((p) => ({ ...p, full_name: e.target.value }))}
                     placeholder="e.g. Priya Sharma"
@@ -418,11 +432,11 @@ export default function UsersPermissionsPage() {
 
                 <label className="field">
                   <span className="field__label">
-                    {modalMode === 'create' ? 'Password' : 'New password (optional)'}
+                    {modalMode === 'create' ? 'Password (new account)' : 'New password (optional)'}
                   </span>
                   <input
                     type="password"
-                    required={modalMode === 'create'}
+                    required={false}
                     minLength={8}
                     value={form.password}
                     onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))}
@@ -437,6 +451,7 @@ export default function UsersPermissionsPage() {
                     onChange={(e) => handleRoleChange(e.target.value as UserRole)}
                   >
                     <option value="staff">Staff (Billing &amp; View)</option>
+                    <option value="viewer">Viewer (Read Only)</option>
                     <option value="manager">Manager (Operations)</option>
                     <option value="admin">Admin (Full Access)</option>
                   </select>
@@ -541,7 +556,7 @@ export default function UsersPermissionsPage() {
             <h2 id="delete-user-title" className="nav-panel__title">Remove user</h2>
             <p className="section-copy">
               Are you sure you want to remove <strong>{deleteTarget.full_name}</strong> ({deleteTarget.email})?
-              They will immediately lose access to GlyteTech-POS.
+              They will immediately lose access to GlyteTech-ERP.
             </p>
             <div className="modal-actions">
               <button

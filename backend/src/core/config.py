@@ -75,28 +75,27 @@ class Settings(BaseSettings):
     # this feature and keeps working without touching its secret.
     SHARE_LINKS_ENABLED: bool = True
     SHARE_AD_ENABLED: bool = True
-    SHARE_AD_BRAND_NAME: str = "GlyteTech-POS"
+    SHARE_AD_BRAND_NAME: str = "GlyteTech-ERP"
     # Deliberately contextual: the reader has just looked at a clean invoice, so
     # the pitch is that document, not a generic feature list.
-    SHARE_AD_HEADLINE: str = "Invoices this clean, in two minutes."
+    SHARE_AD_HEADLINE: str = "Smart GST Billing & Full ERP for Your Business."
     SHARE_AD_TAGLINE: str = (
-        "GST-ready invoicing, inventory and ledgers \u2014 built for small "
-        "businesses and freelancers."
+        "Invoicing, Inventory, Repairs, Purchases & Accounting \u2014 "
+        "powered by GlyteTech-ERP."
     )
-    SHARE_AD_WEBSITE: str = "https://gstbill.in"
+    SHARE_AD_WEBSITE: str = "https://glyte.tech"
     # Comma-separated trust chips; blank hides the row.
-    SHARE_AD_CHIPS: str = "Free hosted plan,No credit card,GST-ready"
+    SHARE_AD_CHIPS: str = "GST-Ready,Job Sheets & Repairs,Full Accounting"
     SHARE_AD_CTA_LABEL: str = "Chat on WhatsApp"
-    SHARE_AD_FOOTNOTE: str = "Free to use"
+    SHARE_AD_FOOTNOTE: str = "Powered by GlyteTech-ERP"
     # The price, split so the panel can typeset the amount large and the period
     # small beside it. Blank the amount and the whole price line goes.
-    SHARE_AD_PRICE: str = "Free"
+    SHARE_AD_PRICE: str = ""
     SHARE_AD_PRICE_PERIOD: str = ""
     SHARE_AD_PRICE_PREFIX: str = ""
-    # Both published on gstbill.in. Each line renders only when set,
-    # so blanking either one degrades cleanly rather than leaving dead UI.
-    SHARE_AD_PHONE: str = "+91 98710 52105"
-    SHARE_AD_WHATSAPP: str = "919871052105"
+    # GlyteTech-ERP contact details for public share pages.
+    SHARE_AD_PHONE: str = "+91 88799839393"
+    SHARE_AD_WHATSAPP: str = "9188799839393"
 
     # --- Automatic backups ---
     # A nightly pg_dump written to BACKUP_DIR by an in-process scheduler. Defaults
@@ -122,6 +121,9 @@ class Settings(BaseSettings):
     # so 15 MB here lands near 20 MB on the wire, under the usual 25 MB cap. Past
     # this the mail still goes out, just without the attachment.
     AUTO_BACKUP_EMAIL_MAX_MB: int = 15
+    # Optional disposable PostgreSQL database used for destructive restore drills.
+    # Never point this at DATABASE_URL or MIGRATION_DATABASE_URL.
+    BACKUP_DRILL_DATABASE_URL: str | None = None
 
     # --- UPI ---
     # Kill switch for the pay-by-UPI block on public share pages. Kept separate from
@@ -156,8 +158,8 @@ class Settings(BaseSettings):
     PLATFORM_SMTP_PORT: int = 587
     PLATFORM_SMTP_USERNAME: str | None = None
     PLATFORM_SMTP_PASSWORD: str | None = None
-    PLATFORM_SMTP_FROM_EMAIL: str | None = None
-    PLATFORM_SMTP_FROM_NAME: str = "GlyteTech-POS"
+    PLATFORM_SMTP_FROM_EMAIL: str | None = "info@glyte.tech"
+    PLATFORM_SMTP_FROM_NAME: str = "GlyteTech-ERP"
     PLATFORM_SMTP_USE_STARTTLS: bool = True
     # Shared hosting only: emails one company may send in 24 hours. Every tenant
     # spends the same relay allowance and sender reputation.
@@ -166,6 +168,9 @@ class Settings(BaseSettings):
     # Sign in with Google. Both must be set for the provider to be offered.
     OAUTH_GOOGLE_CLIENT_ID: str | None = None
     OAUTH_GOOGLE_CLIENT_SECRET: str | None = None
+
+    # Optional GSTINCheck API key for live GST portal legal name & address lookup.
+    GSTINCHECK_API_KEY: str | None = None
 
     # Shared hosting only: how many companies one user may create. Single-tenant
     # deployments keep the global cap in global_settings.max_companies.

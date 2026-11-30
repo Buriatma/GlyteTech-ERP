@@ -1,4 +1,4 @@
-"""company_access answers differently per deployment mode; these pin both answers."""
+"""Company access and role resolution through membership rows."""
 
 import pytest
 
@@ -44,22 +44,22 @@ def _company(db, name: str) -> CompanyProfile:
     return company
 
 
-def test_single_tenant_reaches_every_company_with_global_role(db_session, single_tenant):
+def test_single_tenant_reaches_only_companies_with_membership_role(db_session, single_tenant):
     user = _user(db_session, "a@example.com", UserRole.manager)
     company = _company(db_session, "Acme")
+    add_membership(db_session, user, company, UserRole.manager)
 
-    assert accessible_company_ids(db_session, user) is None
+    assert accessible_company_ids(db_session, user) == {company.id}
     assert can_access_company(db_session, user, company.id) is True
     assert company_role(db_session, user, company.id) == UserRole.manager
 
 
-def test_single_tenant_ignores_membership_role(db_session, single_tenant):
+def test_single_tenant_uses_membership_role(db_session, single_tenant):
     user = _user(db_session, "a@example.com", UserRole.staff)
     company = _company(db_session, "Acme")
     add_membership(db_session, user, company, UserRole.admin)
 
-    # Global role still decides: memberships only count in shared hosting.
-    assert company_role(db_session, user, company.id) == UserRole.staff
+    assert company_role(db_session, user, company.id) == UserRole.admin
 
 
 def test_shared_hosting_without_membership_reaches_nothing(db_session, shared_hosting):

@@ -4,9 +4,9 @@ import { describe, expect, it } from 'vitest';
 import LedgerCreatePage from './LedgerCreatePage';
 
 /* No DOM here, so the form is read back from server-rendered markup. */
-function render() {
+function render(path = '/ledgers/new') {
   return renderToStaticMarkup(
-    <MemoryRouter initialEntries={['/ledgers/new']}>
+    <MemoryRouter initialEntries={[path]}>
       <LedgerCreatePage />
     </MemoryRouter>,
   );
@@ -25,5 +25,12 @@ describe('LedgerCreatePage (issue 955)', () => {
     expect(tagFor(html, 'ledger-phone')).not.toContain('required');
     expect(tagFor(html, 'ledger-address')).not.toContain('required');
     expect(html).toContain('<strong>* Required:</strong> ledger name.');
+  });
+
+  it('offers customer and supplier accounts and preselects suppliers from the supplier route', () => {
+    const html = render('/ledgers/new?type=supplier');
+    expect(html).toContain('Vendor / Supplier');
+    expect(html).toContain('Customer and Supplier');
+    expect(html).toContain('<option value="supplier" selected="">Vendor / Supplier</option>');
   });
 });

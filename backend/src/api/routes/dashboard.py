@@ -24,6 +24,7 @@ from src.schemas.dashboard import (
     ReceivablesMetrics,
     SalesMetrics,
     TopProduct,
+    TopCustomer,
 )
 from src.services.analytics_reports import apportioned_invoice_rows, month_label, month_window
 from src.services.invoice_payments import outstanding_due_invoices
@@ -127,6 +128,20 @@ def get_dashboard_metrics(
                 ),
                 0,
             ),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            (Invoice.voucher_type == "sales")
+                            & (Invoice.invoice_date >= today)
+                            & (Invoice.invoice_date < date.fromordinal(today.toordinal() + 1)),
+                            Invoice.total_amount,
+                        ),
+                        else_=0,
+                    )
+                ),
+                0,
+            ),
         )
         .filter(Invoice.company_id == company_id, Invoice.status == "active")
         .one()
@@ -139,6 +154,7 @@ def get_dashboard_metrics(
         total_sales=float(total_sales),
         total_purchases=float(Decimal(str(sales_row[3] or 0))),
         this_month_sales=float(Decimal(str(sales_row[4] or 0))),
+        today_sales=float(Decimal(str(sales_row[5] or 0))),
         average_invoice_value=float(total_sales / sales_count) if sales_count else 0.0,
     )
 
@@ -296,6 +312,29 @@ def get_dashboard_metrics(
         for product_id, (name, quantity, revenue) in ranked[:5]
     ]
 
+    customer_rows = (
+        db.query(
+            Invoice.ledger_id,
+            Invoice.ledger_name,
+            func.count(Invoice.id),
+            func.sum(Invoice.total_amount),
+        )
+        .filter(
+            Invoice.company_id == company_id,
+            Invoice.status == "active",
+            Invoice.voucher_type == "sales",
+        )
+        .group_by(Invoice.ledger_id, Invoice.ledger_name)
+        .all()
+    )
+    top_customers = [
+        TopCustomer(
+            ledger_id=row[0], name=row[1] or "Walk-in customer",
+            invoice_count=int(row[2] or 0), revenue=float(row[3] or 0),
+        )
+        for row in sorted(customer_rows, key=lambda row: (-Decimal(str(row[3] or 0)), row[0] or 0))[:5]
+    ]
+
     result = DashboardMetrics(
         currency_code=active_company.currency_code or "INR",
         catalog=catalog,
@@ -303,7 +342,7 @@ def get_dashboard_metrics(
         sales=sales,
         receivables=receivables,
         payments=payments,
-        charts=DashboardCharts(monthly=monthly, top_products=top_products),
+        charts=DashboardCharts(monthly=monthly, top_products=top_products, top_customers=top_customers),
     )
     _METRICS_CACHE[company_id] = (time.monotonic(), result)
     return result

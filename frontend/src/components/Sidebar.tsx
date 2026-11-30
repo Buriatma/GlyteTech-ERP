@@ -23,7 +23,7 @@ function linkClass(isActive: boolean, extra = '') {
 }
 
 export default function Sidebar({ isOpen = false, onClose, onOpen }: SidebarProps) {
-  const { isAdmin, canManagePlatform, userEmail, logout } = useAuth();
+  const { isAdmin, canManagePlatform, userEmail, logout, hasPermission } = useAuth();
   const { collapsed, toggleCollapsed, openSection, toggleSection, openSectionFor } = useSidebarStore();
   const location = useLocation();
   const currentSection = sectionIdForPath(location.pathname);
@@ -112,7 +112,7 @@ export default function Sidebar({ isOpen = false, onClose, onOpen }: SidebarProp
         <Link to="/" className="sidebar__brand" onClick={() => onClose?.()}>
           <BrandMark size={28} />
           <div>
-            <span className="sidebar__brand-name">GlyteTech-POS</span>
+            <span className="sidebar__brand-name">GlyteTech-ERP</span>
             <span className="sidebar__brand-tagline">Stock &amp; billing</span>
           </div>
         </Link>
@@ -212,7 +212,7 @@ export default function Sidebar({ isOpen = false, onClose, onOpen }: SidebarProp
       />
 
       <div className="sidebar__footer">
-        {isAdmin && renderLeaf({ to: '/settings/users', label: 'Users & Permissions', icon: Users }, ' sidebar__link--settings')}
+        {hasPermission('settings_users', 'view') && renderLeaf({ to: '/settings/users', label: 'Users & Permissions', icon: Users }, ' sidebar__link--settings')}
         {renderLeaf(SETTINGS_ENTRY, ' sidebar__link--settings')}
 
         <div className="sidebar__user">

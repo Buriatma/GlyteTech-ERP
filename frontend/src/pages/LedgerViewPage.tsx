@@ -142,6 +142,7 @@ export default function LedgerViewPage() {
   const [showPublicLinksDialog, setShowPublicLinksDialog] = useState(false);
   const [showInvoiceModal, setShowInvoiceModal] = useState(false);
   const [showEmailModal, setShowEmailModal] = useState(false);
+  const [showStatementEmailModal, setShowStatementEmailModal] = useState(false);
   const [showActionsDropdown, setShowActionsDropdown] = useState(false);
   const actionsDropdownRef = useRef<HTMLDivElement>(null);
   const [editingPayment, setEditingPayment] = useState<Payment | null>(null);
@@ -918,17 +919,30 @@ export default function LedgerViewPage() {
               <h2 className="nav-panel__title">Period view</h2>
             </div>
             {statement && statement.entries.length > 0 ? (
-              <button
-                type="button"
-                className="button button--secondary"
-                onClick={() => setShowStatementPreview(true)}
-                title="Preview statement PDF"
-                aria-label="Preview statement PDF"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-              >
-                <FileText size={15} />
-                Preview / PDF
-              </button>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  onClick={() => setShowStatementEmailModal(true)}
+                  title="Email ledger statement PDF"
+                  aria-label="Email ledger statement PDF"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <Mail size={15} />
+                  Email Ledger
+                </button>
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  onClick={() => setShowStatementPreview(true)}
+                  title="Preview statement PDF"
+                  aria-label="Preview statement PDF"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <FileText size={15} />
+                  Preview / PDF
+                </button>
+              </div>
             ) : null}
           </div>
 
@@ -1331,10 +1345,28 @@ export default function LedgerViewPage() {
           defaultTo={ledger?.email || ''}
           defaultSubject={`Payment Reminder from ${company?.name || 'Company'}`}
           onClose={() => setShowEmailModal(false)}
-          onSuccess={() => {
+          onSuccess={(msg) => {
             setShowEmailModal(false);
             setError('');
-            // Could show success message here
+            setSuccess(msg);
+          }}
+          onError={(message) => setError(message)}
+        />
+      )}
+
+      {showStatementEmailModal && (
+        <SendEmailModal
+          type="statement"
+          entityId={ledgerId}
+          fromDate={period.fromDate}
+          toDate={period.toDate}
+          defaultTo={ledger?.email || ''}
+          defaultSubject={`Account Statement (${formatDate(period.fromDate)} to ${formatDate(period.toDate)}) from ${company?.name || 'Company'}`}
+          onClose={() => setShowStatementEmailModal(false)}
+          onSuccess={(msg) => {
+            setShowStatementEmailModal(false);
+            setError('');
+            setSuccess(msg);
           }}
           onError={(message) => setError(message)}
         />

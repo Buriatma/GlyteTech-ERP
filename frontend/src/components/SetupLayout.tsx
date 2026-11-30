@@ -23,7 +23,7 @@ export function SetupFrame({ onSignOut, children }: { onSignOut: () => void; chi
         <div className="setup-header__brand">
           <BrandMark size={28} />
           <div>
-            <span className="setup-header__name">GlyteTech-POS</span>
+            <span className="setup-header__name">GlyteTech-ERP</span>
             <span className="setup-header__tagline">Stock &amp; billing</span>
           </div>
         </div>
@@ -52,7 +52,7 @@ export default function SetupLayout({ children }: { children: React.ReactNode })
   const { logout } = useAuth();
 
   useEffect(() => {
-    document.title = 'Add your business | GlyteTech-POS';
+    document.title = 'Add your business | GlyteTech-ERP';
   }, []);
 
   return (

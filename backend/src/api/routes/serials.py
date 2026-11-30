@@ -5,7 +5,9 @@ raw code to a unit first and to a product SKU second, so phones and accessories
 can be scanned in one uninterrupted rhythm.
 """
 
+from datetime import date
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from typing import Literal
@@ -17,6 +19,7 @@ from src.models.company import CompanyProfile
 from src.models.invoice import Invoice
 from src.models.product import Product
 from src.models.product_serial import STATUS_VOID, ProductSerial
+from src.models.job_sheet import JobSheet
 from src.models.user import User
 from src.schemas.serial import (
     PaginatedSerialOut,
@@ -30,6 +33,11 @@ from src.services.serial_service import SerialManager
 from src.services.company_access import company_scope
 
 router = APIRouter()
+
+
+class WarrantyUpdate(BaseModel):
+    warranty_start_date: date | None = None
+    warranty_expiry_date: date | None = None
 
 
 def _build_serial_outs(
@@ -74,6 +82,16 @@ def _build_serial_outs(
         else {}
     )
 
+    serial_codes = {serial.serial_number.lower() for serial in serials}
+    repair_jobs_by_serial: dict[str, list] = {}
+    if serial_codes:
+        repair_jobs = db.query(JobSheet).filter(
+            JobSheet.company_id == active_company_id,
+            func.lower(JobSheet.serial_number).in_(serial_codes),
+        ).order_by(JobSheet.created_at.asc()).all()
+        for job in repair_jobs:
+            repair_jobs_by_serial.setdefault((job.serial_number or '').lower(), []).append(job)
+
     def _ref(invoice_id: int | None) -> SerialInvoiceRef | None:
         invoice = invoices.get(invoice_id) if invoice_id is not None else None
         if invoice is None:
@@ -99,9 +117,40 @@ def _build_serial_outs(
                 purchase_invoice=_ref(serial.purchase_invoice_id),
                 sales_invoice=_ref(serial.sales_invoice_id),
                 created_at=serial.created_at,
+                warranty_start_date=serial.warranty_start_date,
+                warranty_expiry_date=serial.warranty_expiry_date,
+                repair_jobs=[
+                    {"id": job.id, "job_number": job.job_number, "status": job.status, "created_at": job.created_at}
+                    for job in repair_jobs_by_serial.get(serial.serial_number.lower(), [])
+                ],
             )
         )
     return results
+
+
+@router.patch("/{serial_id}/warranty", response_model=SerialOut)
+def update_serial_warranty(
+    serial_id: int,
+    payload: WarrantyUpdate,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    serial = db.query(ProductSerial).filter(
+        ProductSerial.id == serial_id,
+        ProductSerial.company_id == active_company.id,
+        ProductSerial.status != STATUS_VOID,
+    ).first()
+    if serial is None:
+        raise HTTPException(status_code=404, detail="Serial number not found")
+    if (payload.warranty_start_date and payload.warranty_expiry_date
+            and payload.warranty_expiry_date < payload.warranty_start_date):
+        raise HTTPException(status_code=400, detail="Warranty expiry cannot be before its start date")
+    serial.warranty_start_date = payload.warranty_start_date
+    serial.warranty_expiry_date = payload.warranty_expiry_date
+    db.commit()
+    db.refresh(serial)
+    return _build_serial_outs([serial], db, active_company.id)[0]
 
 
 @router.get("/scan", response_model=SerialScanOut, summary="Scan a serial or SKU code")

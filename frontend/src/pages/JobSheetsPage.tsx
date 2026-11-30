@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { FileText, MessageCircle, Pencil, Plus, Printer, Search, Trash2, Wrench } from 'lucide-react';
 import api, { getApiErrorMessage } from '../api/client';
 import StatusToasts from '../components/StatusToasts';
@@ -74,14 +74,25 @@ function normalizeList<T>(data: T[] | { items?: T[] } | unknown): T[] {
   return [];
 }
 
+function statusFromPath(pathname: string): string {
+  const seg = pathname.replace(/\/+$/, '').split('/')[2];
+  if (seg && STATUS_OPTIONS.some((o) => o.value === seg)) return seg;
+  return 'all';
+}
+
 export default function JobSheetsPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [jobs, setJobs] = useState<JobSheet[]>([]);
   const [ledgers, setLedgers] = useState<Ledger[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [company, setCompany] = useState<CompanyProfile | null>(null);
   const [loading, setLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<string>(() => statusFromPath(location.pathname));
+
+  useEffect(() => {
+    setStatusFilter(statusFromPath(location.pathname));
+  }, [location.pathname]);
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -341,7 +352,10 @@ export default function JobSheetsPage() {
                 key={opt.value}
                 type="button"
                 className={`company-tab${statusFilter === opt.value ? ' company-tab--active' : ''}`}
-                onClick={() => setStatusFilter(opt.value)}
+                onClick={() => {
+                  setStatusFilter(opt.value);
+                  navigate(opt.value === 'all' ? '/job-sheets' : `/job-sheets/${opt.value}`);
+                }}
               >
                 {opt.label}
               </button>
@@ -611,7 +625,7 @@ export default function JobSheetsPage() {
         <div className="job-print-only" aria-hidden="true">
           <div className="job-print-sheet__header">
             <div>
-              <h2 style={{ margin: 0 }}>{company?.name || 'GlyteTech-POS Service Center'}</h2>
+              <h2 style={{ margin: 0 }}>{company?.name || 'GlyteTech-ERP Service Center'}</h2>
               {company?.address && <div>{company.address}</div>}
               {company?.phone_number && <div>Phone: {company.phone_number}</div>}
               {company?.gst && <div>GSTIN: {company.gst}</div>}

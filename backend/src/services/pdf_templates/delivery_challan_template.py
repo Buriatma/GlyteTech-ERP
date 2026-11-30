@@ -16,6 +16,7 @@ from src.core.validation import GST_STATE_NAMES
 from src.models.delivery_challan import STATUS_CANCELLED
 from src.models.product import Product
 from src.services.gst_tax_service import to_india_date
+from src.services.rich_text import terms_html as render_terms_html
 
 from .builders import (
     _address_html,
@@ -123,11 +124,7 @@ def _build_delivery_challan_html(
 
     terms_html = ""
     if challan.terms_text:
-        terms_items = "".join(
-            f'<div class="sheet__terms-item">{_e(line)}</div>'
-            for line in challan.terms_text.split("\n")
-            if line.strip()
-        )
+        terms_items = render_terms_html(challan.terms_text, "sheet__terms-item")
         if terms_items:
             terms_html = f"""
   <section class="sheet__terms">

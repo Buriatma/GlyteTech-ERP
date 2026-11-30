@@ -49,6 +49,12 @@ def create_invoice_record(
         created_by=created_by,
         company_id=company.id,
         discount_mode=discount_mode,
+        irn=payload.irn,
+        acknowledgement_number=payload.acknowledgement_number,
+        acknowledgement_date=payload.acknowledgement_date,
+        signed_qr_payload=payload.signed_qr_payload,
+        eway_bill_number=payload.eway_bill_number,
+        eway_bill_date=payload.eway_bill_date,
     )
     db.add(invoice)
     db.flush()

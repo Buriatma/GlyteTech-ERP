@@ -827,7 +827,7 @@ def test_ad_block_degrades_field_by_field(client, db_session, monkeypatch):
     assert "Simple Invoicing" in body
     assert "gstbill.in" in body
     # The published number renders as a tel: link, not as plain text.
-    assert 'href="tel:+919871052105"' in body
+    assert 'href="tel:+9188799839393"' in body
     # The WhatsApp button goes through this app so the press can be counted --
     # the page runs no JavaScript -- and comes out at the configured chat.
     assert f'href="/s/{token}/whatsapp"' in body

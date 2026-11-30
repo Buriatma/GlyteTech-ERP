@@ -19,6 +19,8 @@ class LedgerCreate(BaseModel):
     gst: str | None = None
     pan: str | None = None
     party_type: str | None = None
+    account_type: str = "both"
+    customer_segment: str | None = None
     # s.394(2) declaration from the buyer: suggest no TCS on sales to them (#769).
     # None (left out) is false on create and unchanged on update.
     tcs_declaration_received: bool | None = None
@@ -49,6 +51,13 @@ class LedgerCreate(BaseModel):
     def validate_party_type(cls, value: str | None) -> str | None:
         if value is not None and value not in {"individual", "huf", "company", "firm", "other"}:
             raise ValueError("Party type must be individual, huf, company, firm or other")
+        return value
+
+    @field_validator("account_type")
+    @classmethod
+    def validate_account_type(cls, value: str) -> str:
+        if value not in {"customer", "supplier", "both"}:
+            raise ValueError("Account type must be customer, supplier or both")
         return value
 
     @model_validator(mode="after")
@@ -83,6 +92,8 @@ class LedgerOut(BaseModel):
     gst: str = ""
     pan: str | None = None
     party_type: str | None = None
+    account_type: str = "both"
+    customer_segment: str | None = None
     tcs_declaration_received: bool = False
     opening_balance: float | None = None
     # Closing balance to date (debit - credit); only populated where the caller
@@ -409,5 +420,18 @@ class Gstr1JsonExport(BaseModel):
     b2cl: list[dict] = []
     b2cs: list[dict] = []
     cdnr: list[dict] = []
+
+
+class GstinLookupOut(BaseModel):
+    gstin: str
+    valid: bool
+    pan: str | None = None
+    state_code: str | None = None
+    state_name: str | None = None
+    party_type: str | None = None
+    legal_name: str | None = None
+    trade_name: str | None = None
+    address: str | None = None
+    source: str = "checksum"
     hsn: dict = {}
     doc_issue: dict = {}

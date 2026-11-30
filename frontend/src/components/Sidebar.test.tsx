@@ -8,7 +8,7 @@ vi.hoisted(() => {
 });
 
 vi.mock('../context/AuthContext', () => ({
-  useAuth: () => ({ isAdmin: true, canManagePlatform: false, userEmail: 'a@b.co', logout: vi.fn() }),
+  useAuth: () => ({ isAdmin: true, canManagePlatform: false, userEmail: 'a@b.co', logout: vi.fn(), hasPermission: () => true }),
 }));
 vi.mock('./SidebarFYSwitcher', () => ({ default: () => null }));
 

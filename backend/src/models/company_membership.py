@@ -6,7 +6,7 @@ role, exactly as before memberships existed; its rows are backfilled anyway so
 that switching a database over to shared hosting changes nobody's access.
 """
 
-from sqlalchemy import Column, DateTime, Enum, ForeignKey, Integer, UniqueConstraint, func
+from sqlalchemy import Boolean, Column, DateTime, Enum, ForeignKey, Integer, JSON, UniqueConstraint, func, text
 from sqlalchemy.orm import relationship
 
 from src.db.base import Base
@@ -24,6 +24,8 @@ class CompanyMembership(Base):
     company_id = Column(Integer, ForeignKey("company_profiles.id", ondelete="CASCADE"), nullable=False, index=True)
     # Same Postgres enum type as users.role.
     role = Column(Enum(UserRole), nullable=False, default=UserRole.staff)
+    permissions = Column(JSON, nullable=True)
+    is_active = Column(Boolean, nullable=False, default=True, server_default=text("true"))
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
     # One-way on purpose: a backref on User/CompanyProfile would make the ORM try

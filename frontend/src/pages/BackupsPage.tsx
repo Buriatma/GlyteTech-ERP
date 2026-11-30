@@ -290,6 +290,16 @@ export default function BackupsPage() {
                     <p className="muted-text">No automatic backup has run yet on this server.</p>
                   )}
                   {schedule.last_error ? <p className="muted-text">{schedule.last_error}</p> : null}
+                  <div className="backup-drill-status">
+                    <strong>Restore drill</strong>
+                    {schedule.last_drill_at ? (
+                      <p className="muted-text">
+                        {schedule.last_drill_status === 'restored' ? 'Full restore passed' : schedule.last_drill_status === 'failed' ? 'Restore drill failed' : 'Archive preflight passed'}
+                        {' · '}{formatDateTime(schedule.last_drill_at)}
+                      </p>
+                    ) : <p className="muted-text">Runs after the next scheduled backup.</p>}
+                    {schedule.last_drill_detail ? <p className="muted-text">{schedule.last_drill_detail}</p> : null}
+                  </div>
                   {schedule.email_enabled ? (
                     schedule.last_email_status ? (
                       <p className="muted-text" style={{ marginTop: '10px' }}>

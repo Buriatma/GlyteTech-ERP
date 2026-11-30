@@ -33,7 +33,7 @@ from src.models.delivery_challan import DeliveryChallan
 from src.models.user import User, UserRole
 from src.schemas.invoice import OutstandingInvoiceOut
 from src.schemas.ledger import LedgerDeletePreviewOut, LedgerDeleteWithEntriesOut, LedgerEntryCountsOut
-from src.schemas.ledger import DayBookEntry, DayBookOut, Gstr1B2BInvoice, Gstr1CategorySummary, Gstr1DocSummary, Gstr1HsnSummaryItem, Gstr1JsonExport, Gstr1Summary, Gstr1ValidationError, Gstr1ValidationResult, LedgerCreate, LedgerOut, LedgerStatementEntry, LedgerStatementInvoiceAllocation, LedgerStatementOut, PaginatedLedgerOut, TaxLedgerEntry, TaxLedgerOut, TaxLedgerTotals, TaxLiability, TaxLiabilityBucket
+from src.schemas.ledger import DayBookEntry, DayBookOut, GstinLookupOut, Gstr1B2BInvoice, Gstr1CategorySummary, Gstr1DocSummary, Gstr1HsnSummaryItem, Gstr1JsonExport, Gstr1Summary, Gstr1ValidationError, Gstr1ValidationResult, LedgerCreate, LedgerOut, LedgerStatementEntry, LedgerStatementInvoiceAllocation, LedgerStatementOut, PaginatedLedgerOut, TaxLedgerEntry, TaxLedgerOut, TaxLedgerTotals, TaxLiability, TaxLiabilityBucket
 from src.schemas.ledger_address import LedgerAddressCreate, LedgerAddressOut, LedgerAddressUpdate
 from src.services.credit_note_reporting import get_credit_note_ledger_summary
 from src.services.ledger_deletion import delete_ledger_with_entries, ledger_has_documents, preview_ledger_deletion
@@ -125,6 +125,8 @@ def _serialize_ledger(db: Session, ledger: Ledger, company_id: int | None = None
     gst=ledger.gst,
     pan=ledger.pan,
     party_type=ledger.party_type,
+    account_type=ledger.account_type or "both",
+    customer_segment=getattr(ledger, "customer_segment", None),
     tcs_declaration_received=bool(ledger.tcs_declaration_received),
     opening_balance=float(opening_balance_payment.amount) if opening_balance_payment else None,
     phone_number=ledger.phone_number,
@@ -700,6 +702,8 @@ def create_ledger(
     gst=gst,
     pan=payload.pan,
     party_type=payload.party_type,
+    account_type=payload.account_type,
+    customer_segment=payload.customer_segment.strip() if payload.customer_segment else None,
     tcs_declaration_received=bool(payload.tcs_declaration_received),
     phone_number=payload.phone_number.strip(),
     email=payload.email.strip() if payload.email else None,
@@ -754,6 +758,8 @@ def list_ledgers(
     page: int = Query(1, ge=1, le=MAX_PAGE),
     page_size: int = Query(20, ge=1, le=500),
     search: str = Query(""),
+    account_type: str | None = Query(None, pattern="^(customer|supplier|both)$"),
+    customer_segment: str | None = Query(None),
     sort: str = Query("name", pattern="^(name|-name|newest|balance_desc)$"),
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
@@ -763,6 +769,14 @@ def list_ledgers(
     # Every ledger picker and search reads this list, so a deleted ledger (#1050)
     # drops out of all of them here.
     query = db.query(Ledger).filter(Ledger.deleted_at.is_(None))
+    if account_type == "customer":
+        query = query.filter(Ledger.account_type.in_(("customer", "both")))
+    elif account_type == "supplier":
+        query = query.filter(Ledger.account_type.in_(("supplier", "both")))
+    elif account_type == "both":
+        query = query.filter(Ledger.account_type == "both")
+    if customer_segment and customer_segment.strip():
+        query = query.filter(Ledger.customer_segment == customer_segment.strip())
     if company_id is not None:
       query = query.filter(company_scope(Ledger.company_id, company_id))
     if search.strip():
@@ -1175,6 +1189,114 @@ def get_tax_ledger(
     )
 
 
+_PAN_ENTITY_TO_PARTY_TYPE = {
+    "P": "individual",
+    "C": "company",
+    "H": "huf",
+    "F": "firm",
+}
+
+
+@router.get("/gstin-lookup/{gstin}", response_model=GstinLookupOut)
+def lookup_gstin(
+    gstin: str,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """Decode PAN, state, party type, and optionally fetch legal/trade name & address from GSTIN."""
+    import httpx
+    from src.core.config import settings
+    from src.core.validation import normalize_gstin, pan_from_gstin
+    from src.services.eway_bill_service import STATE_CODES
+
+    try:
+        normalized = normalize_gstin(gstin)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not normalized:
+        raise HTTPException(status_code=400, detail="Enter a 15-character GSTIN")
+
+    pan = pan_from_gstin(normalized)
+    state_code = normalized[:2]
+    state_name = STATE_CODES.get(state_code)
+    party_type = _PAN_ENTITY_TO_PARTY_TYPE.get(pan[3], "other") if pan and len(pan) >= 4 else None
+
+    # 1. Check if this company already has a ledger with this GSTIN
+    company_id = getattr(active_company, "id", None)
+    existing_query = db.query(Ledger).filter(Ledger.gst == normalized, Ledger.deleted_at.is_(None))
+    if company_id is not None:
+        existing_query = existing_query.filter(company_scope(Ledger.company_id, company_id))
+    existing = existing_query.first()
+    if existing is not None:
+        return GstinLookupOut(
+            gstin=normalized,
+            valid=True,
+            pan=pan,
+            state_code=state_code,
+            state_name=state_name,
+            party_type=existing.party_type or party_type,
+            legal_name=existing.name,
+            trade_name=existing.name,
+            address=existing.address or None,
+            source="company_ledger",
+        )
+
+    # 2. If GSTINCHECK_API_KEY is configured, fetch live legal name & registered address
+    api_key = (getattr(settings, "GSTINCHECK_API_KEY", None) or "").strip()
+    if api_key:
+        try:
+            resp = httpx.get(
+                f"https://sheet.gstincheck.co.in/check/{api_key}/{normalized}",
+                timeout=6.0,
+            )
+            if resp.status_code == 200:
+                payload = resp.json()
+                data = payload.get("data") or {}
+                if payload.get("flag") and isinstance(data, dict):
+                    pradr = data.get("pradr") or {}
+                    addr_obj = pradr.get("addr") or {}
+                    addr_parts = [
+                        addr_obj.get("bno"),
+                        addr_obj.get("flno"),
+                        addr_obj.get("bnm"),
+                        addr_obj.get("st"),
+                        addr_obj.get("loc"),
+                        addr_obj.get("dst"),
+                        addr_obj.get("stcd"),
+                        addr_obj.get("pncd"),
+                    ]
+                    formatted_addr = ", ".join(str(p).strip() for p in addr_parts if p and str(p).strip())
+                    if not formatted_addr and isinstance(pradr.get("adr"), str):
+                        formatted_addr = pradr["adr"].strip()
+                    trade_name = (data.get("tradeNam") or "").strip() or None
+                    legal_name = (data.get("lgnm") or "").strip() or None
+                    return GstinLookupOut(
+                        gstin=normalized,
+                        valid=True,
+                        pan=pan,
+                        state_code=state_code,
+                        state_name=state_name,
+                        party_type=party_type,
+                        legal_name=legal_name,
+                        trade_name=trade_name or legal_name,
+                        address=formatted_addr or None,
+                        source="gst_portal",
+                    )
+        except Exception:
+            pass
+
+    return GstinLookupOut(
+        gstin=normalized,
+        valid=True,
+        pan=pan,
+        state_code=state_code,
+        state_name=state_name,
+        party_type=party_type,
+        source="checksum",
+    )
+
+
 @router.get("/{ledger_id}", response_model=LedgerOut)
 def get_ledger(
     ledger_id: int,
@@ -1258,6 +1380,10 @@ def update_ledger(
     ledger.gst = gst
     ledger.pan = payload.pan
     ledger.party_type = payload.party_type
+    if "account_type" in payload.model_fields_set:
+        ledger.account_type = payload.account_type
+    if "customer_segment" in payload.model_fields_set:
+        ledger.customer_segment = payload.customer_segment.strip() if payload.customer_segment else None
     if payload.tcs_declaration_received is not None:
         ledger.tcs_declaration_received = payload.tcs_declaration_received
     if "phone_number" in payload.model_fields_set:

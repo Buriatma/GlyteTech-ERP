@@ -20,6 +20,7 @@ class SalesMetrics(BaseModel):
     total_sales: float
     total_purchases: float
     this_month_sales: float
+    today_sales: float
     average_invoice_value: float
 
 
@@ -53,9 +54,17 @@ class TopProduct(BaseModel):
     revenue: float
 
 
+class TopCustomer(BaseModel):
+    ledger_id: int | None
+    name: str
+    invoice_count: int
+    revenue: float
+
+
 class DashboardCharts(BaseModel):
     monthly: list[MonthlyPoint]
     top_products: list[TopProduct]
+    top_customers: list[TopCustomer]
 
 
 class DashboardMetrics(BaseModel):

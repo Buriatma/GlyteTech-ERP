@@ -4,7 +4,7 @@ import type { LedgerCreate } from '../types/api';
 import { findLedgerByGstin, hasLedgerDetails, isDuplicateGstinError } from './ledgerQuickCreate';
 
 const empty: LedgerCreate = {
-  name: 'Ramesh', phone_number: '9876543210', gst: '', pan: '', party_type: null,
+  name: 'Ramesh', phone_number: '9876543210', gst: '', pan: '', party_type: null, account_type: 'customer',
   opening_balance: null, address: '', email: '', website: '', bank_name: '',
   branch_name: '', account_name: '', account_number: '', ifsc_code: '',
 };

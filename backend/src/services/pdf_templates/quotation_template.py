@@ -19,6 +19,7 @@ from src.models.company_account import CompanyAccount
 from src.models.product import Product
 from src.models.quotation import DOCUMENT_PROFORMA, STATUS_CANCELLED, Quotation
 from src.services.gst_tax_service import india_today, to_india_date
+from src.services.rich_text import terms_html as render_terms_html
 
 from .builders import (
     _address_html,
@@ -188,11 +189,7 @@ def _build_quotation_html(
 
     terms_html = ""
     if quotation.company_terms_text:
-        terms_items = "".join(
-            f'<div class="sheet__terms-item">{_e(line)}</div>'
-            for line in quotation.company_terms_text.split("\n")
-            if line.strip()
-        )
+        terms_items = render_terms_html(quotation.company_terms_text, "sheet__terms-item")
         if terms_items:
             terms_html = f"""
   <section class="sheet__terms">

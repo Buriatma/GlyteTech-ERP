@@ -21,6 +21,11 @@ after a restart is the cheaper failure.
 
 import asyncio
 import logging
+import os
+import subprocess
+import zipfile
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -28,6 +33,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from src.core.config import settings
 from src.services.backup import AUTO_BACKUP_PREFIX, BACKUP_DIR, create_backup_archive, ensure_backup_dir
 from src.services.backup_email import email_backup_archive
+from src.db.session import engine as app_engine, migration_engine
+from sqlalchemy.engine import make_url
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +62,9 @@ class SchedulerStatus:
     last_error: str | None = None
     last_email_status: str | None = None
     last_email_detail: str | None = None
+    last_drill_at: datetime | None = None
+    last_drill_status: str | None = None
+    last_drill_detail: str | None = None
 
 
 status = SchedulerStatus()
@@ -130,6 +140,39 @@ def run_auto_backup() -> dict:
     return result
 
 
+def run_restore_drill(archive_path: Path) -> tuple[str, str]:
+    """Restore to an explicitly configured disposable DB; otherwise verify archive integrity."""
+    drill_url = settings.BACKUP_DRILL_DATABASE_URL
+    with TemporaryDirectory() as temp:
+        root = Path(temp)
+        decrypted = root / "backup.zip"
+        decrypted.write_bytes(__import__("src.services.backup", fromlist=["_decrypt_bytes"])._decrypt_bytes(archive_path.read_bytes()))
+        with zipfile.ZipFile(decrypted) as archive:
+            archive.extract("database.dump", root)
+            archive.extract("manifest.json", root)
+        dump_path = root / "database.dump"
+        from src.services.backup import _sha256
+        manifest = __import__("json").loads((root / "manifest.json").read_text())
+        if manifest.get("dump_sha256") and _sha256(dump_path) != manifest["dump_sha256"]:
+            raise ValueError("Backup checksum validation failed")
+        if not drill_url:
+            subprocess.run(["pg_restore", "--list", str(dump_path)], check=True, capture_output=True, text=True)
+            return "preflight_only", "Archive checksum and PostgreSQL restore listing passed. Configure BACKUP_DRILL_DATABASE_URL for a full isolated restore."
+
+        target = make_url(drill_url)
+        protected = [app_engine.url, migration_engine.url]
+        if any((target.host, target.port, target.database) == (url.host, url.port, url.database) for url in protected):
+            raise ValueError("Restore drill target matches the live application database; refusing destructive restore")
+        env = os.environ.copy()
+        if target.password:
+            env["PGPASSWORD"] = target.password
+        subprocess.run([
+            "pg_restore", "--clean", "--if-exists", "--no-owner", "--no-privileges",
+            "--exit-on-error", "--single-transaction", "--dbname", target.set(password=None).render_as_string(hide_password=False), str(dump_path),
+        ], check=True, capture_output=True, text=True, env=env)
+        return "restored", f"Full restore succeeded in isolated database {target.database}."
+
+
 async def _run_once(tz: tzinfo) -> None:
     try:
         result = await asyncio.to_thread(run_auto_backup)
@@ -158,6 +201,14 @@ async def _run_once(tz: tzinfo) -> None:
         status.last_email_status = "skipped"
         status.last_email_detail = "The archive was no longer on disk when the email was prepared."
         return
+
+    status.last_drill_at = datetime.now(timezone.utc)
+    try:
+        status.last_drill_status, status.last_drill_detail = await asyncio.to_thread(run_restore_drill, archive_path)
+    except Exception as exc:  # noqa: BLE001
+        status.last_drill_status = "failed"
+        status.last_drill_detail = str(exc)
+        logger.exception("Scheduled backup restore drill failed")
 
     outcome = await email_backup_archive(
         archive_path=archive_path,

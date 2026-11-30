@@ -97,6 +97,9 @@ def get_backup_schedule(
         last_error=scheduler_status.last_error,
         last_email_status=scheduler_status.last_email_status,
         last_email_detail=scheduler_status.last_email_detail,
+        last_drill_at=scheduler_status.last_drill_at,
+        last_drill_status=scheduler_status.last_drill_status,
+        last_drill_detail=scheduler_status.last_drill_detail,
     )
 
 

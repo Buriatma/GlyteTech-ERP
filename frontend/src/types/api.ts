@@ -94,6 +94,19 @@ export type LedgerAddressCreate = {
   is_default?: boolean;
 };
 
+export type GstinLookupResult = {
+  gstin: string;
+  valid: boolean;
+  pan: string | null;
+  state_code: string | null;
+  state_name: string | null;
+  party_type: string | null;
+  legal_name: string | null;
+  trade_name: string | null;
+  address: string | null;
+  source: 'gst_portal' | 'company_ledger' | 'checksum';
+};
+
 export type LedgerAddressUpdate = {
   label?: string;
   address?: string;
@@ -107,6 +120,8 @@ export type Ledger = {
   gst: string;
   pan: string | null;
   party_type: string | null;
+  account_type?: 'customer' | 'supplier' | 'both';
+  customer_segment?: string | null;
   /** s.394(2) declaration received: suggest no TCS on Sl. No. 1 to 5 goods. */
   tcs_declaration_received?: boolean;
   opening_balance: number | null;
@@ -128,6 +143,8 @@ export type LedgerCreate = {
   gst: string;
   pan: string;
   party_type: string | null;
+  account_type: 'customer' | 'supplier' | 'both';
+  customer_segment?: string | null;
   tcs_declaration_received?: boolean;
   opening_balance: number | null;
   phone_number: string;
@@ -428,6 +445,12 @@ export type Invoice = {
   discount_mode?: DiscountMode;
   supplier_invoice_number?: string | null;
   reference_notes?: string | null;
+  irn?: string | null;
+  acknowledgement_number?: string | null;
+  acknowledgement_date?: string | null;
+  signed_qr_payload?: string | null;
+  eway_bill_number?: string | null;
+  eway_bill_date?: string | null;
   ledger: Ledger | null;
   taxable_amount: number;
   total_tax_amount: number;
@@ -1158,21 +1181,27 @@ export type PermissionModuleSpec = {
 
 export type PermissionsSchemaResponse = {
   modules: PermissionModuleSpec[];
-  presets: Record<'admin' | 'manager' | 'staff', PermissionMap>;
+  presets: Record<'admin' | 'manager' | 'staff' | 'viewer', PermissionMap>;
 };
 
 export type UserProfile = {
   id: number;
   email: string;
   full_name: string;
-  role: 'admin' | 'manager' | 'staff';
+  phone_number?: string | null;
+  birthday?: string | null;
+  address?: string | null;
+  avatar_data?: string | null;
+  role: 'admin' | 'manager' | 'staff' | 'viewer';
   is_active?: boolean;
   created_at?: string | null;
   active_company_id: number | null;
+  company_id?: number | null;
+  company_name?: string | null;
   has_password: boolean;
   email_verified: boolean;
   /** Role in the active company; `role` is the global one. */
-  company_role?: 'admin' | 'manager' | 'staff' | null;
+  company_role?: 'admin' | 'manager' | 'staff' | 'viewer' | null;
   can_manage_platform?: boolean;
   permissions?: PermissionMap;
   /** Null until the user answers the first-invoice walkthrough. */
@@ -1339,6 +1368,9 @@ export type BackupScheduleResponse = {
   last_error: string | null;
   last_email_status: 'sent' | 'skipped' | 'failed' | null;
   last_email_detail: string | null;
+  last_drill_at: string | null;
+  last_drill_status: 'restored' | 'preflight_only' | 'failed' | null;
+  last_drill_detail: string | null;
 };
 
 // BOM (Bill of Materials) types
@@ -1437,6 +1469,13 @@ export type DashboardTopProduct = {
   revenue: number;
 };
 
+export type DashboardTopCustomer = {
+  ledger_id: number | null;
+  name: string;
+  invoice_count: number;
+  revenue: number;
+};
+
 export type DashboardMetrics = {
   currency_code: string;
   catalog: {
@@ -1456,6 +1495,7 @@ export type DashboardMetrics = {
     total_sales: number;
     total_purchases: number;
     this_month_sales: number;
+    today_sales: number;
     average_invoice_value: number;
   };
   receivables: {
@@ -1474,6 +1514,7 @@ export type DashboardMetrics = {
   charts: {
     monthly: DashboardMonthlyPoint[];
     top_products: DashboardTopProduct[];
+    top_customers: DashboardTopCustomer[];
   };
 };
 

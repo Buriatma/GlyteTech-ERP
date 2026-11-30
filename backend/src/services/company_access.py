@@ -1,15 +1,4 @@
-"""Who may reach which company, and with what role.
-
-The one place that knows the difference between the two deployment modes:
-
-- single_tenant: every user reaches every company with their global
-  ``User.role`` -- the behaviour from before memberships existed.
-- shared_hosting: a user reaches only the companies they hold a
-  ``CompanyMembership`` for, and the membership role is the one that counts.
-
-Callers should ask these helpers rather than check ``settings.DEPLOYMENT_MODE``
-themselves, so the rule stays in one file.
-"""
+"""Company access and role resolution through per-company memberships."""
 
 from sqlalchemy import false, or_
 from sqlalchemy.orm import Session
@@ -20,13 +9,11 @@ from src.models.company_membership import CompanyMembership
 from src.models.user import User, UserRole
 
 
-def accessible_company_ids(db: Session, user: User) -> set[int] | None:
-    """The ids of the companies ``user`` may reach, or ``None`` for "all of them"."""
-    if not settings.is_shared_hosting:
-        return None
+def accessible_company_ids(db: Session, user: User) -> set[int]:
+    """The ids of the companies ``user`` may reach."""
     rows = (
         db.query(CompanyMembership.company_id)
-        .filter(CompanyMembership.user_id == user.id)
+        .filter(CompanyMembership.user_id == user.id, CompanyMembership.is_active.is_(True))
         .all()
     )
     return {company_id for (company_id,) in rows}
@@ -35,24 +22,20 @@ def accessible_company_ids(db: Session, user: User) -> set[int] | None:
 def can_access_company(db: Session, user: User, company_id: int) -> bool:
     """Whether ``user`` may reach ``company_id``.
 
-    In single tenant this is always True; whether the company exists at all is
-    left to the caller, which already 404s on an unknown id.
+    Membership is scoped in both shared and single tenant deployments.
     """
-    if not settings.is_shared_hosting:
-        return True
-    return _membership(db, user, company_id) is not None
+    membership = _membership(db, user, company_id)
+    return membership is not None and membership.is_active
 
 
 def company_role(db: Session, user: User, company_id: int) -> UserRole | None:
     """The role ``user`` acts with inside ``company_id``; ``None`` means no access."""
-    if not settings.is_shared_hosting:
-        return user.role
     membership = _membership(db, user, company_id)
-    return membership.role if membership else None
+    return membership.role if membership and membership.is_active else None
 
 
 def first_accessible_company(db: Session, user: User) -> CompanyProfile | None:
-    """The company a shared-hosting user lands in when none is selected.
+    """The oldest active company membership, used when no selection is stored.
 
     Their oldest membership, so the answer is stable across logins. Never "the
     first company in the database" -- that is someone else's company.
@@ -60,14 +43,14 @@ def first_accessible_company(db: Session, user: User) -> CompanyProfile | None:
     return (
         db.query(CompanyProfile)
         .join(CompanyMembership, CompanyMembership.company_id == CompanyProfile.id)
-        .filter(CompanyMembership.user_id == user.id)
+        .filter(CompanyMembership.user_id == user.id, CompanyMembership.is_active.is_(True))
         .order_by(CompanyMembership.id.asc())
         .first()
     )
 
 
 def legacy_default_company(db: Session) -> CompanyProfile | None:
-    """"The" company, for single-tenant callers that were handed none.
+    """"The" company, for single-tenant setup callers that were handed none.
 
     A single-tenant database is one customer's, so its lowest-id company is a
     safe default. In shared hosting it is a stranger's: return None and let the
@@ -85,6 +68,7 @@ def admin_company_count(db: Session, user: User) -> int:
         .filter(
             CompanyMembership.user_id == user.id,
             CompanyMembership.role == UserRole.admin,
+            CompanyMembership.is_active.is_(True),
         )
         .count()
     )
@@ -137,6 +121,7 @@ def add_membership(
         db.add(membership)
     else:
         membership.role = role
+        membership.is_active = True
     db.flush()
     return membership
 

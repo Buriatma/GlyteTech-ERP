@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Download, FileText, Plus, Upload } from 'lucide-react';
 import api, { getApiErrorMessage } from '../api/client';
 import StatusToasts from '../components/StatusToasts';
@@ -396,6 +396,9 @@ export default function CataloguePage() {
             >
               {lowStockCount} low on this page
             </button>
+          ) : null}
+          {view === 'low' && total > 0 ? (
+            <Link to="/purchase-orders?reorder=low" className="button button--ghost">Create reorder PO</Link>
           ) : null}
           <button
             type="button"

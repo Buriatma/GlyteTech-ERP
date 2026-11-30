@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ClipboardList, LoaderCircle, ScanLine, Volume2, VolumeX } from 'lucide-react';
+import { Camera, ClipboardList, LoaderCircle, ScanLine, Volume2, VolumeX } from 'lucide-react';
 import { getApiErrorMessage } from '../api/client';
 import { scanCode } from '../features/serials/api';
 import { freshCadence, noteScanInput, type ScanCadence } from '../features/serials/scanCadence';
@@ -87,6 +87,10 @@ export default function ScanBar({ mode, onResolve, target = null, inputRef, disa
   const [pasteText, setPasteText] = useState('');
   const [pasteResults, setPasteResults] = useState<BulkResult[]>([]);
   const [pasteRunning, setPasteRunning] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraError, setCameraError] = useState('');
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
 
   /* The scan loop reads these from refs rather than from state: a scanner can
      fire two codes inside one React render, and a stale closure would drop the
@@ -133,6 +137,7 @@ export default function ScanBar({ mode, onResolve, target = null, inputRef, disa
     if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
     if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
     void audioRef.current?.close();
+    cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
   }, []);
 
   /* Two tones, far enough apart to tell without looking: a short high blip for
@@ -255,6 +260,59 @@ export default function ScanBar({ mode, onResolve, target = null, inputRef, disa
     [disabled, runScan],
   );
 
+  useEffect(() => {
+    if (!cameraOpen) {
+      cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+      cameraStreamRef.current = null;
+      return;
+    }
+    let cancelled = false;
+    let frame = 0;
+    const start = async () => {
+      const Detector = (window as unknown as { BarcodeDetector?: new (options?: { formats: string[] }) => { detect: (source: HTMLVideoElement) => Promise<Array<{ rawValue?: string }>> } }).BarcodeDetector;
+      if (!Detector || !navigator.mediaDevices?.getUserMedia) {
+        setCameraError('Camera scanning is not supported in this browser. Use a handheld scanner or type the code.');
+        setCameraOpen(false);
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+        if (cancelled) { stream.getTracks().forEach((track) => track.stop()); return; }
+        cameraStreamRef.current = stream;
+        const video = videoRef.current;
+        if (!video) return;
+        video.srcObject = stream;
+        await video.play();
+        const detector = new Detector({ formats: ['qr_code', 'code_128', 'ean_13', 'ean_8', 'upc_a', 'upc_e'] });
+        const scanFrame = async () => {
+          if (cancelled || !videoRef.current) return;
+          try {
+            const found = await detector.detect(videoRef.current);
+            const value = found[0]?.rawValue?.trim();
+            if (value) {
+              setCameraOpen(false);
+              submit(value);
+              return;
+            }
+          } catch { /* Keep the live view running while the camera adjusts. */ }
+          frame = requestAnimationFrame(() => { void scanFrame(); });
+        };
+        void scanFrame();
+      } catch {
+        setCameraError('Could not open the camera. Check browser camera permission and try again.');
+        setCameraOpen(false);
+      }
+    };
+    setCameraError('');
+    void start();
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frame);
+      cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+      cameraStreamRef.current = null;
+    };
+  }, [cameraOpen, submit]);
+
   function handleChange(event: React.ChangeEvent<HTMLInputElement>) {
     const value = event.target.value;
     cadenceRef.current = noteScanInput(cadenceRef.current, code.length, value.length, Date.now());
@@ -374,6 +432,17 @@ export default function ScanBar({ mode, onResolve, target = null, inputRef, disa
         </div>
 
         <div className="scan-bar__actions">
+          <button
+            type="button"
+            className="scan-bar__toggle"
+            aria-pressed={cameraOpen}
+            aria-label={cameraOpen ? 'Stop camera scanner' : 'Scan with camera'}
+            title={cameraOpen ? 'Stop camera scanner' : 'Scan barcode with camera'}
+            onClick={() => setCameraOpen((open) => !open)}
+            disabled={disabled}
+          >
+            <Camera size={16} aria-hidden="true" />
+          </button>
           {focused ? <span className="scan-bar__pill">Scan mode</span> : null}
           {queuedCount > 0 ? (
             <span className="scan-bar__pill scan-bar__pill--queue">{queuedCount} queued</span>
@@ -405,6 +474,14 @@ export default function ScanBar({ mode, onResolve, target = null, inputRef, disa
           ) : null}
         </div>
       </div>
+
+      {cameraOpen ? (
+        <div className="scan-bar__camera">
+          <video ref={videoRef} playsInline muted aria-label="Camera barcode preview" />
+          <p className="scan-bar__hint">Hold the barcode steady inside the camera view.</p>
+        </div>
+      ) : null}
+      {cameraError ? <p className="scan-bar__hint" role="alert">{cameraError}</p> : null}
 
       <p className="scan-bar__hint" id={hintId}>
         {isPurchase

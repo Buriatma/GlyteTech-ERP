@@ -2,10 +2,9 @@
 Create company_memberships and give every existing user a membership in every
 existing company, with the role they already hold.
 
-Until now every user could reach every company with one global role. Shared
-hosting decides access by membership instead, so backfilling the full
-user x company grid with the current role means no existing user gains or
-loses anything, whichever mode the deployment runs in.
+Until now every user could reach every company with one global role. Backfilling
+the full user x company grid preserves existing access while allowing each
+membership to be managed independently in all deployment modes.
 
 The role column reuses the userrole enum type that users.role already created.
 """

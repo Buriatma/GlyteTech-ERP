@@ -539,6 +539,12 @@ class InvoiceProcessor:
             invoice.place_of_supply = default_place_of_supply(invoice.company_gst, invoice.ledger_gst)
         invoice.supplier_invoice_number = payload.supplier_invoice_number
         invoice.reference_notes = payload.reference_notes
+        invoice.irn = payload.irn
+        invoice.acknowledgement_number = payload.acknowledgement_number
+        invoice.acknowledgement_date = payload.acknowledgement_date
+        invoice.signed_qr_payload = payload.signed_qr_payload
+        invoice.eway_bill_number = payload.eway_bill_number
+        invoice.eway_bill_date = payload.eway_bill_date
 
         # Snapshot shipping address
         self._apply_shipping_address(invoice, payload, ledger.id, company_id)

@@ -15,6 +15,10 @@ class Buyer(Base):
     gst = Column(String, nullable=True, index=True)
     pan = Column(String(10), nullable=True, index=True)
     party_type = Column(String(20), nullable=True)
+    # Commercial role is separate from party_type (legal constitution).
+    # Existing records remain usable in both customer and supplier workflows.
+    account_type = Column(String(20), nullable=False, default="both", server_default="both")
+    customer_segment = Column(String(50), nullable=True, index=True)
     # The buyer gave a s.394(2) declaration (Sl. No. 1 to 5 goods bought for
     # manufacturing), so no TCS is suggested on sales to them.
     tcs_declaration_received = Column(Boolean, nullable=False, default=False, server_default=text("false"))

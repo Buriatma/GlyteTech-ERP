@@ -105,6 +105,12 @@ api.interceptors.request.use((config) => {
   if (sessionId) {
     config.headers['X-PostHog-Session-Id'] = sessionId;
   }
+  if (
+    config.responseType === 'blob' ||
+    (config.url && (config.url.includes('/pdf') || config.url.includes('/export') || config.url.includes('/backup')))
+  ) {
+    config.timeout = Math.max(config.timeout ?? 0, 120000);
+  }
   return config;
 });
 

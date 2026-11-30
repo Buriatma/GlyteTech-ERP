@@ -202,10 +202,16 @@ export async function fetchInvoiceComposerData(input: {
   search: string;
   showCancelled: boolean;
   financialYearId?: number;
+  voucherType?: string;
 }) {
   const [productsRes, ledgersRes, invoicesRes, companyRes] = await Promise.all([
     api.get<{ items: Product[] }>('/products/', { params: { page_size: 500 } }),
-    api.get<{ items: Ledger[] }>('/ledgers/', { params: { page_size: 500 } }),
+    api.get<{ items: Ledger[] }>('/ledgers/', {
+      params: {
+        page_size: 500,
+        account_type: input.voucherType === 'purchase' ? 'supplier' : input.voucherType === 'sales' ? 'customer' : undefined,
+      },
+    }),
     fetchInvoicePage({
       page: input.page,
       pageSize: input.pageSize,

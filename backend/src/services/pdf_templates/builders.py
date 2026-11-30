@@ -412,6 +412,46 @@ def _build_pdf_tax_breakup_rows(invoice: Invoice, currency: str) -> str:
     )
 
 
+def _build_pdf_hsn_tax_summary(invoice: Invoice, currency: str, products: dict[int, object] | None = None) -> str:
+    """Render the CA-ready HSN/SAC and GST slab summary for this invoice."""
+    grouped: dict[tuple[str, Decimal], dict[str, Decimal]] = {}
+    for item in invoice.items or []:
+        product = (products or {}).get(item.product_id)
+        hsn = (item.hsn_sac or getattr(product, "hsn_sac", None) or "N/A").strip() or "N/A"
+        rate = Decimal(str(item.gst_rate or 0))
+        key = (hsn, rate)
+        row = grouped.setdefault(key, {
+            "taxable": Decimal("0"), "cgst": Decimal("0"),
+            "sgst": Decimal("0"), "igst": Decimal("0"),
+        })
+        row["taxable"] += Decimal(str(item.taxable_amount or 0))
+        row["cgst"] += Decimal(str(item.cgst_amount or 0))
+        row["sgst"] += Decimal(str(item.sgst_amount or 0))
+        row["igst"] += Decimal(str(item.igst_amount or 0))
+    if not grouped:
+        return ""
+    rows = []
+    for (hsn, rate), values in sorted(grouped.items(), key=lambda pair: (pair[0][0], pair[0][1])):
+        tax = values["igst"] or values["cgst"] + values["sgst"]
+        rows.append(
+            "<tr>"
+            f"<td>{_e(hsn)}</td><td class=\"right\">{_fmt_rate(float(rate))}%</td>"
+            f"<td class=\"right\">{_fmt_currency(float(values['taxable']), currency)}</td>"
+            f"<td class=\"right\">{_fmt_currency(float(values['cgst']), currency)}</td>"
+            f"<td class=\"right\">{_fmt_currency(float(values['sgst']), currency)}</td>"
+            f"<td class=\"right\">{_fmt_currency(float(values['igst']), currency)}</td>"
+            f"<td class=\"right\">{_fmt_currency(float(tax), currency)}</td></tr>"
+        )
+    return (
+        '<section class="invoice-sheet__hsn-summary"><p class="eyebrow">HSN/SAC tax summary</p>'
+        '<table><thead><tr><th>HSN/SAC</th><th class="right">Rate</th>'
+        '<th class="right">Taxable value</th><th class="right">CGST</th>'
+        '<th class="right">SGST</th><th class="right">IGST</th>'
+        '<th class="right">Tax total</th></tr></thead><tbody>'
+        + "".join(rows) + "</tbody></table></section>"
+    )
+
+
 def _build_pdf_pay_qr_card_html(share_url: str, qr_data_uri: str) -> str:
     """The "Pay online" card: a QR of this document's own share page.
 

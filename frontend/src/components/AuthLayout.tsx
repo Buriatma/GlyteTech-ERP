@@ -1,6 +1,5 @@
 import { useEffect } from 'react';
 import { motion } from 'framer-motion';
-import GitHubStarButton from './GitHubStarButton';
 
 type AuthLayoutProps = {
   /** Browser tab title, without the app name. */
@@ -11,7 +10,7 @@ type AuthLayoutProps = {
 /** The two-column frame shared by the login, sign-up and password recovery pages. */
 export default function AuthLayout({ title, children }: AuthLayoutProps) {
   useEffect(() => {
-    document.title = `${title} | GlyteTech-POS`;
+    document.title = `${title} | GlyteTech-ERP`;
   }, [title]);
 
   return (
@@ -23,11 +22,21 @@ export default function AuthLayout({ title, children }: AuthLayoutProps) {
         transition={{ duration: 0.35, ease: 'easeOut' }}
       >
         <section className="login-hero">
-          <p className="eyebrow">GST billing for your business</p>
-          <h1 className="login-hero__title">Bills, stock and payments in one place.</h1>
+          <div className="login-hero__topline">
+            <a className="login-brand" href="https://glyte.tech" target="_blank" rel="noreferrer" aria-label="GlyteTech home">
+              <img className="login-brand__mark" src="/favicon.svg" alt="" />
+              <span className="login-brand__copy">
+                <strong>GlyteTech</strong>
+                <span>BUSINESS SYSTEMS</span>
+              </span>
+            </a>
+            <span className="login-hero__status"><i aria-hidden="true" /> System online</span>
+          </div>
+          <p className="eyebrow login-hero__eyebrow">Premium business systems · Navi Mumbai</p>
+          <h1 className="login-hero__title">Your business, in sync.</h1>
           <p className="section-copy">
-            Make GST invoices, send them to your customers, and always know what is in stock and who
-            still owes you money.
+            GST billing, inventory, repairs, and accounts in one secure workspace, engineered for
+            the way your team works.
           </p>
 
           <div className="login-hero__grid">
@@ -52,6 +61,9 @@ export default function AuthLayout({ title, children }: AuthLayoutProps) {
               <p className="muted-text">Track unpaid and overdue invoices, and remind customers on WhatsApp.</p>
             </div>
           </div>
+          <a className="login-hero__site-link" href="https://glyte.tech" target="_blank" rel="noreferrer">
+            Engineered by GlyteTech <span aria-hidden="true">↗</span>
+          </a>
         </section>
 
         <motion.div
@@ -61,7 +73,6 @@ export default function AuthLayout({ title, children }: AuthLayoutProps) {
           className="login-card stack"
         >
           {children}
-          <GitHubStarButton className="login-card__github" />
         </motion.div>
       </motion.div>
     </div>

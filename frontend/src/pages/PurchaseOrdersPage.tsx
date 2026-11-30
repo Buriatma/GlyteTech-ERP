@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, FileText, Plus, Trash2 } from 'lucide-react';
 import api, { getApiErrorMessage } from '../api/client';
 import StatusToasts from '../components/StatusToasts';
-import type { Ledger, Product } from '../types/api';
+import type { InventoryRow, Ledger, Product } from '../types/api';
 
 interface POItem {
   product_id: number | null;
@@ -35,6 +35,7 @@ function normalizeList<T>(data: T[] | { items?: T[] } | unknown): T[] {
 
 export default function PurchaseOrdersPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [orders, setOrders] = useState<PurchaseOrder[]>([]);
   const [ledgers, setLedgers] = useState<Ledger[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -57,14 +58,32 @@ export default function PurchaseOrdersPage() {
   const loadAll = async () => {
     setLoading(true);
     try {
+      const reorderMode = searchParams.get('reorder') === 'low';
       const [poRes, ledRes, prodRes] = await Promise.all([
         api.get<PurchaseOrder[]>('/purchase-orders/'),
-        api.get('/ledgers/', { params: { page_size: 500 } }),
+        api.get('/ledgers/', { params: { page_size: 500, account_type: 'supplier' } }),
         api.get('/products/', { params: { page_size: 500 } }),
       ]);
       setOrders(Array.isArray(poRes.data) ? poRes.data : []);
       setLedgers(normalizeList<Ledger>(ledRes.data));
       setProducts(normalizeList<Product>(prodRes.data));
+      if (reorderMode) {
+        const stockRes = await api.get('/inventory/', { params: { page_size: 500 } });
+        const stockRows: InventoryRow[] = normalizeList<InventoryRow>(stockRes.data);
+        const lowRows = stockRows.filter((row) => row.reorder_level && Number(row.quantity) <= Number(row.reorder_level));
+        const byId = new Map(normalizeList<Product>(prodRes.data).map((product) => [product.id, product]));
+        setForm((prev) => ({
+          ...prev,
+          notes: 'Reorder draft created from low-stock inventory.',
+          items: lowRows.flatMap((row) => {
+            const product = byId.get(row.product_id);
+            if (!product) return [];
+            return [{ product_id: product.id, name: product.name, qty: Math.max(1, Number(row.reorder_level) - Number(row.quantity)), rate: Number(product.price || 0) }];
+          }),
+        }));
+        setModalOpen(true);
+        setSearchParams((params) => { params.delete('reorder'); return params; }, { replace: true });
+      }
     } catch (err) {
       setError(getApiErrorMessage(err, 'Unable to load purchase orders'));
     } finally {
@@ -175,7 +194,7 @@ export default function PurchaseOrdersPage() {
           </p>
         </div>
         <div className="button-row">
-          <Link to="/ledgers" className="button button--ghost">Vendors / Suppliers</Link>
+          <Link to="/ledgers?type=supplier" className="button button--ghost">Vendors / Suppliers</Link>
           <button type="button" className="button button--primary" onClick={() => setModalOpen(true)}>
             <Plus size={16} /> New Purchase Order
           </button>

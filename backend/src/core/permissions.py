@@ -1,4 +1,4 @@
-"""Granular module/action permissions and role presets for GlyteTech-POS."""
+"""Granular module/action permissions and role presets for GlyteTech-ERP."""
 
 from __future__ import annotations
 
@@ -112,10 +112,21 @@ def _preset_staff() -> dict[str, dict[str, bool]]:
     return perms
 
 
+def _preset_viewer() -> dict[str, dict[str, bool]]:
+    perms = _build_full_permissions(False)
+    for module in PERMISSION_MODULES:
+        key = module["key"]
+        perms[key] = {action: action == "view" for action in module["actions"]}
+    for restricted in ("settings_users", "settings_email", "settings_backups", "settings_api_keys"):
+        perms[restricted] = {action: False for action in _MODULE_ACTIONS[restricted]}
+    return perms
+
+
 ROLE_PERMISSION_PRESETS: dict[UserRole, dict[str, dict[str, bool]]] = {
     UserRole.admin: _build_full_permissions(True),
     UserRole.manager: _preset_manager(),
     UserRole.staff: _preset_staff(),
+    UserRole.viewer: _preset_viewer(),
 }
 
 
@@ -169,5 +180,9 @@ def user_has_permission(
     action: str,
 ) -> bool:
     """Check whether a user has ``action`` on ``module``."""
+    # Company admins are the authority for membership and access management.
+    # A stale/custom map must never lock the company owner out of Users & Permissions.
+    if role == UserRole.admin:
+        return True
     resolved = resolve_permissions(role, custom_permissions)
     return bool(resolved.get(module, {}).get(action, False))

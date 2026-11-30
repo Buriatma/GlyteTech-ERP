@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/client';
 import GstinInput from '../components/GstinInput';
 import StatusToasts from '../components/StatusToasts';
-import type { CompanyProfile, Ledger, LedgerCreate } from '../types/api';
+import type { CompanyProfile, GstinLookupResult, Ledger, LedgerAddress, LedgerCreate } from '../types/api';
 import { GSTIN_LENGTH, describeGstin, gstinError, normalizeGstinInput } from '../utils/gstin';
 import {
   applyOpeningBalanceSide,
@@ -16,6 +16,7 @@ import {
 export default function   LedgerCreatePage() {
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
   const editingLedgerId = id ? Number(id) : null;
 
   const [submitting, setSubmitting] = useState(false);
@@ -25,6 +26,13 @@ export default function   LedgerCreatePage() {
   // A half-typed GSTIN is not wrong yet, so the error waits for all 15
   // characters or for the user to leave the field.
   const [gstTouched, setGstTouched] = useState(false);
+  const [gstLookupLoading, setGstLookupLoading] = useState(false);
+  const [gstLookupNote, setGstLookupNote] = useState('');
+  const [lastLookedUpGstin, setLastLookedUpGstin] = useState('');
+  const [shippingSameAsBilling, setShippingSameAsBilling] = useState(true);
+  const [shippingAddressId, setShippingAddressId] = useState<number | null>(null);
+  const [shippingLabel, setShippingLabel] = useState('Shipping Address');
+  const [shippingAddress, setShippingAddress] = useState('');
   // The TCS declaration only matters to a company that collects TCS (#769).
   const [companyCollectsTcs, setCompanyCollectsTcs] = useState(false);
   useEffect(() => {
@@ -40,6 +48,8 @@ export default function   LedgerCreatePage() {
     gst: '',
     pan: '',
     party_type: null,
+    account_type: searchParams.get('type') === 'supplier' ? 'supplier' : 'customer',
+    customer_segment: null,
     tcs_declaration_received: false,
     opening_balance: null,
     phone_number: '',
@@ -58,7 +68,10 @@ export default function   LedgerCreatePage() {
     (async () => {
       try {
         setLoading(true);
-        const res = await api.get<Ledger>(`/ledgers/${editingLedgerId}`);
+        const [res, addrRes] = await Promise.all([
+          api.get<Ledger>(`/ledgers/${editingLedgerId}`),
+          api.get<LedgerAddress[]>(`/ledgers/${editingLedgerId}/addresses/`).catch(() => ({ data: [] as LedgerAddress[] })),
+        ]);
         if (cancelled) return;
         const l = res.data;
         setOpeningBalanceSide(openingBalanceSideFromValue(l.opening_balance));
@@ -68,6 +81,8 @@ export default function   LedgerCreatePage() {
           gst: l.gst || '',
           pan: l.pan || (l.gst ? l.gst.slice(2, 12) : ''),
           party_type: l.party_type || null,
+          account_type: l.account_type || 'both',
+          customer_segment: l.customer_segment || null,
           tcs_declaration_received: Boolean(l.tcs_declaration_received),
           opening_balance: l.opening_balance,
           phone_number: l.phone_number || '',
@@ -79,6 +94,13 @@ export default function   LedgerCreatePage() {
           account_number: l.account_number || '',
           ifsc_code: l.ifsc_code || '',
         });
+        const defaultShip = addrRes.data.find((a) => a.is_default) || addrRes.data[0];
+        if (defaultShip) {
+          setShippingSameAsBilling(false);
+          setShippingAddressId(defaultShip.id);
+          setShippingLabel(defaultShip.label || 'Shipping Address');
+          setShippingAddress(defaultShip.address || '');
+        }
       } catch (err) {
         if (!cancelled) setError(getApiErrorMessage(err, 'Unable to load ledger'));
       } finally {
@@ -87,6 +109,46 @@ export default function   LedgerCreatePage() {
     })();
     return () => { cancelled = true; };
   }, [editingLedgerId]);
+
+  async function lookupGstinDetails(rawGstin: string, overwriteNameAndAddress = false) {
+    const normalized = normalizeGstinInput(rawGstin);
+    if (!normalized || normalized.length !== GSTIN_LENGTH || gstinError(normalized)) return;
+    if (!overwriteNameAndAddress && normalized === lastLookedUpGstin) return;
+    try {
+      setGstLookupLoading(true);
+      setGstLookupNote('');
+      const res = await api.get<GstinLookupResult>(`/ledgers/gstin-lookup/${encodeURIComponent(normalized)}`);
+      const info = res.data;
+      setLastLookedUpGstin(normalized);
+      setForm((prev) => ({
+        ...prev,
+        pan: prev.pan || info.pan || '',
+        party_type: prev.party_type || info.party_type || null,
+        name: (overwriteNameAndAddress || !prev.name.trim()) && (info.trade_name || info.legal_name)
+          ? (info.trade_name || info.legal_name || prev.name)
+          : prev.name,
+        address: (overwriteNameAndAddress || !prev.address.trim()) && info.address
+          ? info.address
+          : prev.address,
+      }));
+      if (info.source === 'gst_portal' || info.source === 'company_ledger') {
+        setGstLookupNote(`Fetched details for ${info.trade_name || info.legal_name || normalized} (${info.state_name || info.state_code || ''}).`);
+      } else {
+        setGstLookupNote(`Valid GSTIN · ${info.state_name || `State ${info.state_code}`} · PAN ${info.pan} auto-filled.`);
+      }
+    } catch {
+      setGstLookupNote('');
+    } finally {
+      setGstLookupLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    const normalized = normalizeGstinInput(form.gst);
+    if (!editingLedgerId && normalized.length === GSTIN_LENGTH && !gstinError(normalized) && normalized !== lastLookedUpGstin) {
+      void lookupGstinDetails(normalized, false);
+    }
+  }, [form.gst, editingLedgerId, lastLookedUpGstin]);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -105,6 +167,8 @@ export default function   LedgerCreatePage() {
         gst: normalizeGstinInput(form.gst),
         pan: form.pan.trim().toUpperCase(),
         party_type: form.party_type || null,
+        account_type: form.account_type,
+        customer_segment: form.customer_segment || null,
         tcs_declaration_received: Boolean(form.tcs_declaration_received),
         opening_balance: form.opening_balance,
         phone_number: form.phone_number.trim(),
@@ -117,13 +181,30 @@ export default function   LedgerCreatePage() {
         ifsc_code: form.ifsc_code.trim().toUpperCase(),
       };
 
+      let savedLedgerId = editingLedgerId;
       if (editingLedgerId) {
         await api.put<Ledger>(`/ledgers/${editingLedgerId}`, payload);
-        navigate('/ledgers', { state: { success: 'Ledger updated successfully.' } });
       } else {
-        await api.post<Ledger>('/ledgers/', payload);
-        navigate('/ledgers', { state: { success: 'Ledger created successfully.' } });
+        const created = await api.post<Ledger>('/ledgers/', payload);
+        savedLedgerId = created.data.id;
       }
+
+      if (savedLedgerId && !shippingSameAsBilling && shippingAddress.trim()) {
+        const addrPayload = {
+          label: shippingLabel.trim() || 'Shipping Address',
+          address: shippingAddress.trim(),
+          is_default: true,
+        };
+        if (shippingAddressId) {
+          await api.put(`/ledgers/${savedLedgerId}/addresses/${shippingAddressId}`, addrPayload);
+        } else {
+          await api.post(`/ledgers/${savedLedgerId}/addresses/`, addrPayload);
+        }
+      }
+
+      navigate('/ledgers', {
+        state: { success: editingLedgerId ? 'Ledger updated successfully.' : 'Ledger created successfully.' },
+      });
     } catch (err) {
       setError(getApiErrorMessage(err, editingLedgerId ? 'Unable to update ledger' : 'Unable to create ledger'));
     } finally {
@@ -181,6 +262,20 @@ export default function   LedgerCreatePage() {
               </div>
               <div className="field-grid">
                 <div className="field">
+                  <label htmlFor="ledger-account-type">Account type *</label>
+                  <select
+                    id="ledger-account-type"
+                    className="select"
+                    value={form.account_type}
+                    onChange={(e) => setForm((c) => ({ ...c, account_type: e.target.value as LedgerCreate['account_type'] }))}
+                  >
+                    <option value="customer">Customer</option>
+                    <option value="supplier">Vendor / Supplier</option>
+                    <option value="both">Customer and Supplier</option>
+                  </select>
+                  <small className="field-hint">This controls where the contact appears in customer and purchase workflows.</small>
+                </div>
+                <div className="field">
                   <label htmlFor="ledger-name">Ledger name *</label>
                   <input
                     id="ledger-name"
@@ -204,20 +299,34 @@ export default function   LedgerCreatePage() {
                 </div>
                 <div className="field">
                   <label htmlFor="ledger-gst">GSTIN</label>
-                  <GstinInput
-                    id="ledger-gst"
-                    className="input"
-                    value={form.gst}
-                    onValueChange={(gst) => setForm((c) => ({ ...c, gst }))}
-                    onBlur={() => setGstTouched(true)}
-                    placeholder="27ABCDE1234F1Z0"
-                    aria-invalid={gstError ? true : undefined}
-                    aria-describedby={gstError ? 'ledger-gst-hint ledger-gst-error' : 'ledger-gst-hint'}
-                  />
+                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                    <GstinInput
+                      id="ledger-gst"
+                      className="input"
+                      value={form.gst}
+                      onValueChange={(gst) => setForm((c) => ({ ...c, gst }))}
+                      onBlur={() => setGstTouched(true)}
+                      placeholder="27ABCDE1234F1Z0"
+                      aria-invalid={gstError ? true : undefined}
+                      aria-describedby={gstError ? 'ledger-gst-hint ledger-gst-error' : 'ledger-gst-hint'}
+                    />
+                    <button
+                      type="button"
+                      className="button button--secondary"
+                      disabled={gstLookupLoading || form.gst.trim().length !== GSTIN_LENGTH || Boolean(gstinError(form.gst))}
+                      onClick={() => void lookupGstinDetails(form.gst, true)}
+                      title="Auto-fill name, address, PAN & party type from GSTIN"
+                      style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                    >
+                      {gstLookupLoading ? 'Fetching...' : 'Fetch'}
+                    </button>
+                  </div>
                   <small id="ledger-gst-hint" className="field-hint">
-                    {gstDetails
-                      ? `PAN ${gstDetails.pan} · State code ${gstDetails.stateCode}`
-                      : 'Optional. If entered, format must be 27ABCDE1234F1Z0.'}
+                    {gstLookupNote
+                      ? gstLookupNote
+                      : gstDetails
+                        ? `PAN ${gstDetails.pan} · State code ${gstDetails.stateCode}`
+                        : 'Optional. Enter 15-char GSTIN to auto-fill PAN, state, and business details.'}
                   </small>
                   {gstError ? (
                     <small id="ledger-gst-error" className="field-error" role="alert">
@@ -252,6 +361,26 @@ export default function   LedgerCreatePage() {
                     <option value="firm">Firm</option>
                     <option value="other">Other</option>
                   </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="ledger-customer-segment">Customer / Vendor segment</label>
+                  <select
+                    id="ledger-customer-segment"
+                    className="select"
+                    value={form.customer_segment || ''}
+                    onChange={(e) => setForm((c) => ({ ...c, customer_segment: e.target.value || null }))}
+                  >
+                    <option value="">Unassigned</option>
+                    <option value="Retail">Retail</option>
+                    <option value="Wholesale">Wholesale</option>
+                    <option value="Enterprise">Enterprise / B2B</option>
+                    <option value="Dealer">Dealer / Distributor</option>
+                    <option value="VIP">VIP / Priority</option>
+                    <option value="Walk-in">Walk-in</option>
+                    <option value="Government">Government / PSU</option>
+                    <option value="Export">Export / International</option>
+                  </select>
+                  <small className="field-hint">Segregate customers &amp; vendors for filtering and targeted pricing.</small>
                 </div>
                 {companyCollectsTcs || form.tcs_declaration_received ? (
                   <div className="field field--full">
@@ -303,7 +432,7 @@ export default function   LedgerCreatePage() {
                   <small className="field-hint">Enter the amount only. Choose debit or credit separately. Leave blank for none.</small>
                 </div>
                 <div className="field field--full">
-                  <label htmlFor="ledger-address">Address</label>
+                  <label htmlFor="ledger-address">Billing address</label>
                   <textarea
                     id="ledger-address"
                     className="textarea"
@@ -312,6 +441,43 @@ export default function   LedgerCreatePage() {
                     placeholder="12 MG Road, Pune, Maharashtra 411001"
                   />
                 </div>
+                <div className="field field--full">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <input
+                      id="ledger-shipping-same"
+                      type="checkbox"
+                      checked={shippingSameAsBilling}
+                      onChange={(e) => setShippingSameAsBilling(e.target.checked)}
+                    />
+                    <label htmlFor="ledger-shipping-same" style={{ marginBottom: 0, cursor: 'pointer' }}>
+                      Shipping address same as billing address
+                    </label>
+                  </div>
+                </div>
+                {!shippingSameAsBilling ? (
+                  <>
+                    <div className="field">
+                      <label htmlFor="ledger-shipping-label">Shipping address label</label>
+                      <input
+                        id="ledger-shipping-label"
+                        className="input"
+                        value={shippingLabel}
+                        onChange={(e) => setShippingLabel(e.target.value)}
+                        placeholder="Warehouse / Site / Branch"
+                      />
+                    </div>
+                    <div className="field field--full">
+                      <label htmlFor="ledger-shipping-address">Shipping address</label>
+                      <textarea
+                        id="ledger-shipping-address"
+                        className="textarea"
+                        value={shippingAddress}
+                        onChange={(e) => setShippingAddress(e.target.value)}
+                        placeholder="Plot 42, MIDC Industrial Area, Navi Mumbai 400705"
+                      />
+                    </div>
+                  </>
+                ) : null}
               </div>
             </section>
 

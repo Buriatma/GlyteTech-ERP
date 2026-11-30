@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   BookOpen,
   BookUser,
@@ -104,14 +104,38 @@ function downloadCsv(filename: string, rows: string[][]) {
 
 type AccountingTab = 'overview' | 'journal' | 'trial_balance' | 'balance_sheet' | 'cash_bank' | 'expenses';
 
+const TAB_ROUTES: Record<AccountingTab, string> = {
+  overview: '/accounting',
+  journal: '/accounting/journal',
+  trial_balance: '/accounting/trial-balance',
+  balance_sheet: '/accounting/balance-sheet',
+  cash_bank: '/accounting/cash-bank',
+  expenses: '/accounting/expenses',
+};
+
+function tabFromPath(pathname: string): AccountingTab {
+  if (pathname.startsWith('/accounting/journal')) return 'journal';
+  if (pathname.startsWith('/accounting/trial-balance')) return 'trial_balance';
+  if (pathname.startsWith('/accounting/balance-sheet')) return 'balance_sheet';
+  if (pathname.startsWith('/accounting/cash-bank')) return 'cash_bank';
+  if (pathname.startsWith('/accounting/expenses')) return 'expenses';
+  return 'overview';
+}
+
 export default function AccountingPage() {
-  const cached = _accountingCache && Date.now() - _accountingCache.ts < 120_000 ? _accountingCache : null;
+  const location = useLocation();
+  const navigate = useNavigate();
+  const cached = _accountingCache;
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(cached?.metrics ?? null);
   const [accounts, setAccounts] = useState<CompanyAccount[]>(cached?.accounts ?? []);
   const [expenses, setExpenses] = useState<Expense[]>(cached?.expenses ?? []);
   const [journals, setJournals] = useState<JournalEntry[]>(cached?.journals ?? []);
   const [bankRows, setBankRows] = useState<BankCsvRow[]>([]);
-  const [activeTab, setActiveTab] = useState<AccountingTab>('overview');
+  const [activeTab, setActiveTab] = useState<AccountingTab>(() => tabFromPath(location.pathname));
+
+  useEffect(() => {
+    setActiveTab(tabFromPath(location.pathname));
+  }, [location.pathname]);
   const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -152,7 +176,7 @@ export default function AccountingPage() {
 
   const loadData = async (force = false) => {
     try {
-      if (!force && !_accountingCache) setLoading(true);
+      if (!force && (!_accountingCache || Date.now() - _accountingCache.ts >= 120_000)) setLoading(true);
       const [mRes, aRes, eRes, jRes] = await Promise.all([
         api.get<DashboardMetrics>('/dashboard/metrics'),
         api.get<CompanyAccount[]>('/company-accounts/'),
@@ -464,7 +488,10 @@ export default function AccountingPage() {
             role="tab"
             aria-selected={activeTab === tab.id}
             className={`company-tab${activeTab === tab.id ? ' company-tab--active' : ''}`}
-            onClick={() => setActiveTab(tab.id)}
+            onClick={() => {
+              setActiveTab(tab.id);
+              navigate(TAB_ROUTES[tab.id]);
+            }}
           >
             {tab.label}
           </button>

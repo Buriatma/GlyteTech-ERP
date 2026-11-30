@@ -18,6 +18,9 @@ export type Serial = {
   purchase_invoice: SerialInvoiceRef | null;
   sales_invoice: SerialInvoiceRef | null;
   created_at: string;
+  warranty_start_date: string | null;
+  warranty_expiry_date: string | null;
+  repair_jobs: { id: number; job_number: string; status: string; created_at: string }[];
 };
 
 /**

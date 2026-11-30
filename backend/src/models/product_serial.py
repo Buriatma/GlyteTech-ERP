@@ -22,6 +22,7 @@ silently make the index fully unique and refuse to re-register a voided serial.
 from sqlalchemy import (
     Column,
     DateTime,
+    Date,
     ForeignKey,
     Index,
     Integer,
@@ -64,6 +65,8 @@ class ProductSerial(Base):
         onupdate=func.now(),
         nullable=False,
     )
+    warranty_start_date = Column(Date, nullable=True)
+    warranty_expiry_date = Column(Date, nullable=True)
 
     product = relationship("Product")
 

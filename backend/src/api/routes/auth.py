@@ -18,6 +18,7 @@ from src.core.utm import clean_utm, utm_event_properties
 from src.db.session import get_db
 from src.models.oauth_login_code import OAuthLoginCode
 from src.models.user import User, UserRole
+from src.models.company_membership import CompanyMembership
 from src.models.user_identity import UserIdentity
 from src.schemas.auth import (
     AuthConfigOut,
@@ -36,7 +37,7 @@ from src.schemas.auth import (
     VerifyEmailRequest,
     VerifyEmailResponse,
 )
-from src.schemas.user import FirstInvoiceTourOut, FirstInvoiceTourUpdate, UserOut
+from src.schemas.user import AuthMeOut, FirstInvoiceTourOut, FirstInvoiceTourUpdate, UserSelfProfileUpdate
 from src.core.config import settings
 from src.services.company_access import company_role, first_accessible_company, is_platform_admin
 from src.core.rate_limit import TokenBucket, client_ip
@@ -526,28 +527,51 @@ def refresh_token(payload: RefreshRequest, db: Session = Depends(get_db)):
     return _issue_tokens(user)
 
 
-@router.get("/me", response_model=UserOut)
+@router.get("/me", response_model=AuthMeOut)
 def get_me(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    out = UserOut.model_validate(current_user)
-    if settings.is_shared_hosting:
-        role = None
-        if current_user.active_company_id is not None:
-            role = company_role(db, current_user, current_user.active_company_id)
-        if role is None:
-            # The same fallback get_active_company takes, so this reports the role
-            # in the company the next request will actually act on.
-            first = first_accessible_company(db, current_user)
-            if first is not None:
-                out.active_company_id = first.id
-                role = company_role(db, current_user, first.id)
-        out.company_role = role
-        out.can_manage_platform = is_platform_admin(current_user)
-    else:
-        out.company_role = current_user.role
-        out.can_manage_platform = current_user.role == UserRole.admin
+    out = AuthMeOut.model_validate(current_user)
+    role = None
+    if current_user.active_company_id is not None:
+        role = company_role(db, current_user, current_user.active_company_id)
+    if role is None:
+        # The same fallback get_active_company takes, so this reports the role
+        # in the company the next request will actually act on.
+        first = first_accessible_company(db, current_user)
+        if first is not None:
+            out.active_company_id = first.id
+            role = company_role(db, current_user, first.id)
+    out.company_role = role
+    membership = db.query(CompanyMembership).filter(
+        CompanyMembership.user_id == current_user.id,
+        CompanyMembership.company_id == out.active_company_id,
+    ).first() if out.active_company_id is not None else None
+    effective_permissions = membership.permissions if membership else None
+    out.can_manage_platform = (
+        is_platform_admin(current_user)
+        if settings.is_shared_hosting
+        else current_user.role == UserRole.admin
+    )
     from src.core.permissions import resolve_permissions
-    out.permissions = resolve_permissions(out.company_role, current_user.permissions)
+    out.permissions = resolve_permissions(out.company_role, effective_permissions)
     return out
+
+
+@router.put("/me/profile", response_model=AuthMeOut)
+def update_my_profile(
+    payload: UserSelfProfileUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_session_user),
+):
+    """Update personal profile details without changing company membership."""
+    current_user.full_name = payload.full_name.strip()
+    current_user.phone_number = payload.phone_number.strip() if payload.phone_number else None
+    current_user.birthday = payload.birthday
+    current_user.address = payload.address.strip() if payload.address else None
+    current_user.avatar_data = payload.avatar_data
+    db.add(current_user)
+    db.commit()
+    db.refresh(current_user)
+    return get_me(current_user, db)
 
 
 @router.put("/me/first-invoice-tour", response_model=FirstInvoiceTourOut, include_in_schema=False)

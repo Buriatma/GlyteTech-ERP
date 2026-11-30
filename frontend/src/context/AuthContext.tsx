@@ -61,6 +61,7 @@ export function useAuth() {
     ...state,
     isAdmin,
     hasPermission: (module: string, action: string) => {
+      if (isAdmin) return true;
       if (state.permissions && state.permissions[module] && action in state.permissions[module]) {
         return Boolean(state.permissions[module][action]);
       }

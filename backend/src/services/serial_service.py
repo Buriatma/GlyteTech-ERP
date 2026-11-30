@@ -346,6 +346,10 @@ class SerialManager:
             )
             row.status = STATUS_SOLD
             row.sales_invoice_id = invoice_id
+            if row.warranty_start_date is None and invoice_id is not None:
+                invoice = self.db.get(Invoice, invoice_id)
+                if invoice is not None and invoice.invoice_date is not None:
+                    row.warranty_start_date = invoice.invoice_date.date()
         self.db.flush()
         logger.debug(
             "serials: consumed %s unit(s) of product_id=%s on invoice_id=%s",

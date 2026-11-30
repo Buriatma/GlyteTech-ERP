@@ -25,6 +25,7 @@ from src.api.routes import job_sheets as job_sheets_routes
 from src.api.routes import expenses as expenses_routes
 from src.api.routes import purchase_orders as purchase_orders_routes
 from src.api.routes import journal_entries as journal_entries_routes
+from src.api.routes import audit_logs as audit_logs_routes
 from src.services.inventory_service import InsufficientStockError
 from src.core.analytics import (
     bind_request,
@@ -41,6 +42,9 @@ from src.db.rls import check_app_role_or_raise, ensure_row_level_security
 from src.db.session import engine, migration_engine
 # Import all models to register them with declarative_base
 import src.models  # noqa: F401
+from src.services.audit_log import install_audit_listeners
+
+install_audit_listeners()
 
 # DDL runs as the owner (MIGRATION_DATABASE_URL, else DATABASE_URL). In shared
 # hosting the app's own role cannot create tables, and must not own them: an
@@ -141,10 +145,10 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="GlyteTech-POS API",
+    title="GlyteTech-ERP API",
     version="0.1.0",
     description=(
-        "API for GlyteTech-POS: create and manage GST invoices, ledgers, "
+        "API for GlyteTech-ERP: create and manage GST invoices, ledgers, "
         "payments, products, inventory, and related business documents. "
         "Most endpoints require authentication: sign in at "
         "POST /api/auth/login for a JWT bearer token, or use an API key. "
@@ -348,6 +352,7 @@ app.include_router(credit_notes_routes.router, prefix="/api/credit-notes", tags=
 app.include_router(quotations_routes.router, prefix="/api/quotations", tags=["quotations"])
 app.include_router(delivery_challans_routes.router, prefix="/api/delivery-challans", tags=["delivery-challans"])
 app.include_router(backups_routes.router, prefix="/api/backups", tags=["backups"])
+app.include_router(audit_logs_routes.router, prefix="/api/audit-logs", tags=["audit logs"])
 app.include_router(email_logs_routes.router, prefix="/api/email-logs", tags=["email-logs"])
 app.include_router(api_keys_routes.router, prefix="/api/api-keys", tags=["api-keys"])
 app.include_router(dashboard_routes.router, prefix="/api/dashboard", tags=["dashboard"])

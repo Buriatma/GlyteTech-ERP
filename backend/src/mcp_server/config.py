@@ -21,7 +21,7 @@ LATEST_PROTOCOL_VERSION = SUPPORTED_PROTOCOL_VERSIONS[0]
 FALLBACK_PROTOCOL_VERSION = "2025-06-18"
 
 SERVER_NAME = "glytetech-books"
-SERVER_TITLE = "GlyteTech-POS"
+SERVER_TITLE = "GlyteTech-ERP"
 SERVER_VERSION = "1.0.0"
 
 # --- scopes ---------------------------------------------------------------

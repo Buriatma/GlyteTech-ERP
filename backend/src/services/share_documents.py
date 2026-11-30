@@ -503,6 +503,39 @@ def build_invoice_html(
             paper,
         )
 
+    tpl = getattr(company, "pdf_template", None) if company else None
+    if tpl in ("glytetech_innovations", "glytetech_blue", "custom"):
+        from src.services.pdf_templates.glytetech_template import build_glytetech_invoice_html
+
+        purchase = invoice.voucher_type == "purchase"
+        num_copies = 1 if purchase else max(1, copies)
+        if num_copies == 1:
+            return build_glytetech_invoice_html(
+                invoice,
+                products,
+                accounts,
+                active_company=company,
+                template_id=tpl,
+                copy_label="" if purchase else _copy_label(1),
+                settlement=settlement,
+                paper=paper,
+                serials=serials,
+            )
+        return [
+            build_glytetech_invoice_html(
+                invoice,
+                products,
+                accounts,
+                active_company=company,
+                template_id=tpl,
+                copy_label=_copy_label(n),
+                settlement=settlement,
+                paper=paper,
+                serials=serials,
+            )
+            for n in range(1, num_copies + 1)
+        ]
+
     return _build_multi_copy_invoice_html(
         invoice,
         products,
@@ -639,6 +672,46 @@ def build_credit_note_html(db: Session, company_id: int, credit_note_id: int, *,
         return build_thermal_copies(
             [thermal_credit_note_doc(credit_note, invoices, products, company, credit_note.ledger)], paper
         )
+    tpl = getattr(company, "pdf_template", None) if company else None
+    if tpl in ("glytetech_innovations", "glytetech_blue", "custom"):
+        from src.services.pdf_templates.glytetech_template import build_glytetech_generic_doc_html
+
+        prod_map = {p.id: p for p in products}
+        cn_items = [
+            {
+                "name": (prod_map[it.product_id].name if it.product_id in prod_map else None) or getattr(it, "description", None) or "Item",
+                "description": getattr(it, "description", "") or "",
+                "hsn": (getattr(prod_map[it.product_id], "hsn_sac", None) or getattr(prod_map[it.product_id], "hsn_code", None) if it.product_id in prod_map else None) or "—",
+                "qty": float(getattr(it, "quantity", 0) or 0),
+                "uom": (prod_map[it.product_id].unit if it.product_id in prod_map else None) or "Nos",
+                "rate": float(getattr(it, "rate", getattr(it, "price", 0)) or 0),
+                "amount": float(getattr(it, "total", getattr(it, "amount", 0)) or 0),
+            }
+            for it in (credit_note.items or [])
+        ]
+        subtotal = sum(x["qty"] * x["rate"] for x in cn_items)
+        tax_amt = float(getattr(credit_note, "tax_amount", 0) or 0)
+        total_amt = float(getattr(credit_note, "total_amount", 0) or (subtotal + tax_amt))
+        return build_glytetech_generic_doc_html(
+            doc_title="CREDIT NOTE",
+            doc_number=getattr(credit_note, "credit_note_number", None) or f"CN-{credit_note.id}",
+            doc_date=str(getattr(credit_note, "credit_note_date", ""))[:10],
+            party_label="BILL TO",
+            party_name=(credit_note.ledger.name if credit_note.ledger else "") or "Customer",
+            party_address=(credit_note.ledger.address if credit_note.ledger else "") or "",
+            party_phone=(credit_note.ledger.phone if credit_note.ledger else "") or "",
+            party_gst=(credit_note.ledger.gst if credit_note.ledger else "") or "",
+            items=cn_items,
+            subtotal=subtotal,
+            tax_amount=tax_amt,
+            total_amount=total_amt,
+            notes=getattr(credit_note, "notes", "") or getattr(credit_note, "reason", "") or "",
+            status_label=(getattr(credit_note, "status", "issued") or "issued").title(),
+            active_company=company,
+            template_id=tpl,
+            currency=(company.currency_code if company and company.currency_code else "INR"),
+            paper=paper,
+        )
     return _build_credit_note_html(
         credit_note,
         invoices,
@@ -666,6 +739,51 @@ def build_quotation_html(db: Session, company_id: int, quotation_id: int, *, pap
     accounts = invoice_bank_accounts(db, company_id) if quotation.document_type == DOCUMENT_PROFORMA else []
     if is_thermal(paper):
         return build_thermal_copies([thermal_quotation_doc(quotation, products, accounts)], paper)
+    tpl = getattr(company, "pdf_template", None) if company else None
+    if tpl in ("glytetech_innovations", "glytetech_blue", "custom"):
+        from src.services.pdf_templates.glytetech_template import build_glytetech_generic_doc_html
+
+        prod_map = {p.id: p for p in products}
+        q_items = [
+            {
+                "name": (prod_map[it.product_id].name if it.product_id in prod_map else None) or getattr(it, "description", None) or "Item",
+                "description": getattr(it, "description", "") or "",
+                "hsn": getattr(it, "hsn_code", None) or getattr(it, "hsn_sac", None) or (getattr(prod_map[it.product_id], "hsn_sac", None) or getattr(prod_map[it.product_id], "hsn_code", None) if it.product_id in prod_map else None) or "—",
+                "qty": float(getattr(it, "quantity", 0) or 0),
+                "uom": getattr(it, "unit", None) or (prod_map[it.product_id].unit if it.product_id in prod_map else None) or "Nos",
+                "rate": float(getattr(it, "price", 0) or 0),
+                "amount": float(getattr(it, "total", 0) or 0),
+            }
+            for it in (quotation.items or [])
+        ]
+        subtotal = sum(x["qty"] * x["rate"] for x in q_items)
+        tax_amt = float(getattr(quotation, "tax_amount", 0) or 0)
+        discount_amt = float(getattr(quotation, "discount_amount", 0) or 0)
+        total_amt = float(getattr(quotation, "total_amount", 0) or (subtotal - discount_amt + tax_amt))
+        doc_title = "PROFORMA INVOICE" if quotation.document_type == DOCUMENT_PROFORMA else "ESTIMATE / QUOTATION"
+        return build_glytetech_generic_doc_html(
+            doc_title=doc_title,
+            doc_number=getattr(quotation, "quotation_number", None) or f"QTN-{quotation.id}",
+            doc_date=str(getattr(quotation, "quotation_date", ""))[:10],
+            due_date=str(getattr(quotation, "valid_until", ""))[:10] if getattr(quotation, "valid_until", None) else "",
+            due_label="Valid Till",
+            party_label="ESTIMATE FOR" if quotation.document_type != DOCUMENT_PROFORMA else "BILL TO",
+            party_name=getattr(quotation, "customer_name", "") or "Customer",
+            party_address=getattr(quotation, "customer_address", "") or "",
+            party_phone=getattr(quotation, "customer_phone", "") or "",
+            party_gst=getattr(quotation, "customer_gst", "") or "",
+            items=q_items,
+            subtotal=subtotal,
+            discount_amount=discount_amt,
+            tax_amount=tax_amt,
+            total_amount=total_amt,
+            notes=getattr(quotation, "notes", "") or "",
+            status_label=(getattr(quotation, "status", "draft") or "draft").title(),
+            active_company=company,
+            template_id=tpl,
+            currency=getattr(quotation, "currency_code", None) or "INR",
+            paper=paper,
+        )
     return _build_quotation_html(
         quotation,
         products,

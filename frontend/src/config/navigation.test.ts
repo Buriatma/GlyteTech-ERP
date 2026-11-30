@@ -41,7 +41,8 @@ describe('resolveDocumentTitle', () => {
   it('titles the purchase, accounting, and job sheets routes', () => {
     expect(resolveDocumentTitle('/purchase-orders')).toBe('Purchase Orders');
     expect(resolveDocumentTitle('/payables')).toBe('Supplier Payables');
-    expect(resolveDocumentTitle('/accounting')).toBe('Accounting & Financial Books');
+    expect(resolveDocumentTitle('/accounting')).toBe('Accounting Overview & P&L');
+    expect(resolveDocumentTitle('/accounting/journal')).toBe('Journal & Contra Entries');
     expect(resolveDocumentTitle('/job-sheets')).toBe('Repair Job Sheets');
     expect(resolveDocumentTitle('/gstr2b')).toBe('GSTR-2B / ITC Reconciliation');
   });
@@ -72,7 +73,7 @@ describe('resolveDocumentTitle', () => {
 
   it('prefers an exact match over the dynamic ledger patterns', () => {
     expect(resolveDocumentTitle('/ledgers/new')).toBe('New Ledger');
-    expect(resolveDocumentTitle('/ledgers')).toBe('Ledgers');
+    expect(resolveDocumentTitle('/ledgers')).toBe('Customers & Suppliers');
   });
 
   it('falls back for unknown paths', () => {
@@ -109,14 +110,6 @@ describe('PRIMARY_NAV', () => {
   it('registers no path twice', () => {
     const paths = NAV_ITEMS.map((item) => item.to);
     expect(new Set(paths).size).toBe(paths.length);
-  });
-
-  it('marks /marketplace as an exact NavLink match', () => {
-    // Without `end` the Browse link stays highlighted on every child route.
-    const marketplace = PRIMARY_NAV.find(
-      (entry) => entry.kind === 'section' && entry.id === 'marketplace',
-    );
-    expect(marketplace?.kind === 'section' && marketplace.children[0].end).toBe(true);
   });
 
   it('never surfaces hidden routes', () => {
@@ -185,6 +178,17 @@ describe('visibleSettingsGroups', () => {
     expect(paths).toContain('/settings/email-history');
     expect(paths).not.toContain('/settings/email');
     expect(paths).not.toContain('/settings/backups');
+  });
+
+  it('keeps Users & Permissions visible to an admin even with a stale deny flag', () => {
+    const paths = visibleSettingsGroups(true, false, false).flatMap((g) => g.items.map((item) => item.to));
+    expect(paths).toContain('/settings/users');
+  });
+
+  it('shows Users & Permissions to a non-admin who has the view permission', () => {
+    const paths = visibleSettingsGroups(false, false, true).flatMap((g) => g.items.map((item) => item.to));
+    expect(paths).toContain('/settings/users');
+    expect(paths).not.toContain('/settings/api-keys');
   });
 
   it.each([true, false])('shows platform pages with the platform capability (company admin: %s)', (isAdmin) => {
@@ -311,7 +315,6 @@ describe('LEGACY_REDIRECTS', () => {
   it('rehomes every path the settings move vacated', () => {
     expect(LEGACY_REDIRECTS['/company']).toBe('/settings/company');
     expect(LEGACY_REDIRECTS['/smtp-settings']).toBe('/settings/email');
-    expect(LEGACY_REDIRECTS['/marketplace/settings']).toBe('/settings/marketplace');
   });
 
   it('points every redirect at a route that exists', () => {

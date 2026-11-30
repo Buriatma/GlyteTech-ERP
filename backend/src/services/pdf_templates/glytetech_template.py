@@ -1,8 +1,9 @@
-"""GlyteTech Inovations (Green) & GlyteTech (Blue) sales invoice PDF templates."""
+"""GlyteTech Inovations (Green) & GlyteTech (Blue) ERPNext-exact PDF templates."""
 
 from __future__ import annotations
 
 import html as html_lib
+import re
 from typing import Any
 
 from src.core.currency import resolve_currency_code
@@ -11,7 +12,13 @@ from src.models.company_account import CompanyAccount
 from src.models.invoice import Invoice
 from src.models.product import Product
 
-from .builders import _amount_in_words_indian, _fmt_currency, _pdf_display_quantity, _pdf_display_unit, _pdf_unit_price
+from .builders import (
+    _amount_in_words_indian,
+    _fmt_currency,
+    _pdf_display_quantity,
+    _pdf_display_unit,
+    _pdf_unit_price,
+)
 
 
 def _e(value: Any) -> str:
@@ -19,52 +26,779 @@ def _e(value: Any) -> str:
 
 
 def _safe_rich_html(value: Any) -> str:
-    import re
-
     raw = str(value or "").strip()
     if not raw:
         return ""
     if "<" not in raw:
-        return _e(raw)
-    cleaned = re.sub(r"<\s*(script|iframe|object|embed|style)[^>]*>.*?<\s*/\s*\1\s*>", "", raw, flags=re.I | re.S)
+        return _e(raw).replace("\n", "<br>")
+    cleaned = re.sub(
+        r"<\s*(script|iframe|object|embed|style)[^>]*>.*?<\s*/\s*\1\s*>",
+        "",
+        raw,
+        flags=re.I | re.S,
+    )
     cleaned = re.sub(r"\son\w+\s*=\s*(['\"]).*?\1", "", cleaned, flags=re.I | re.S)
     cleaned = re.sub(r"javascript:", "", cleaned, flags=re.I)
     return cleaned
 
 
-def _theme_tokens(template_id: str) -> dict[str, str]:
+def _theme_tokens(template_id: str, accent_override: str | None = None) -> dict[str, str]:
     if template_id == "glytetech_blue":
         return {
             "primary": "#2563eb",
             "primary_dark": "#1d4ed8",
+            "header_grad": "linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)",
+            "table_grad": "linear-gradient(135deg, #2563eb 0%, #1e40af 100%)",
+            "mark_grad": "linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%)",
             "soft_bg": "#eff6ff",
             "soft_bg_2": "#dbeafe",
             "soft_border": "#93c5fd",
             "dark_text": "#1e40af",
+            "qr_shadow": "rgba(37,99,235,0.15)",
+        }
+    if template_id == "custom" and accent_override:
+        c = accent_override.strip()
+        return {
+            "primary": c,
+            "primary_dark": c,
+            "header_grad": f"linear-gradient(135deg, {c} 0%, {c} 100%)",
+            "table_grad": f"linear-gradient(135deg, {c} 0%, {c} 100%)",
+            "mark_grad": f"linear-gradient(180deg, {c} 0%, {c} 100%)",
+            "soft_bg": "#f8fafc",
+            "soft_bg_2": "#e2e8f0",
+            "soft_border": "#cbd5e1",
+            "dark_text": c,
+            "qr_shadow": "rgba(15,23,42,0.15)",
         }
     return {
         "primary": "#10b981",
         "primary_dark": "#059669",
+        "header_grad": "linear-gradient(135deg, #10b981 0%, #059669 100%)",
+        "table_grad": "linear-gradient(135deg, #10b981 0%, #3b82f6 100%)",
+        "mark_grad": "linear-gradient(180deg, #10b981 0%, #3b82f6 100%)",
         "soft_bg": "#ecfdf5",
         "soft_bg_2": "#d1fae5",
         "soft_border": "#a7f3d0",
         "dark_text": "#047857",
+        "qr_shadow": "rgba(16,185,129,0.15)",
     }
 
 
 def _qr_data_uri(upi_link: str) -> str:
     try:
+        import base64
         import io
         import segno
 
         qr = segno.make(upi_link)
         buf = io.BytesIO()
         qr.save(buf, kind="png", scale=4, border=1)
-        import base64
-
         return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
     except Exception:
         return ""
+
+
+def _fmt_date(val: Any) -> str:
+    if not val:
+        return ""
+    if hasattr(val, "strftime"):
+        return val.strftime("%d-%m-%Y")
+    return str(val)[:10]
+
+
+def _currency_symbol(currency: str) -> str:
+    symbols = {"INR": "₹", "USD": "$", "EUR": "€", "GBP": "£", "AED": "AED "}
+    return symbols.get(currency.upper(), f"{currency} ")
+
+
+def _shared_css(t: dict[str, str], paper: str = "a4") -> str:
+    page_size = "A5" if paper == "a5" else "A4"
+    return f"""
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Audiowide&family=Inter:wght@400;500;600;700;800;900&display=swap">
+<style>
+@page {{
+    margin: 3mm 0 0 0 !important;
+    padding: 0 !important;
+    size: {page_size};
+}}
+@page:first {{
+    margin-top: 0mm !important;
+}}
+* {{
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    color-adjust: exact !important;
+}}
+html, body {{
+    margin: 0mm !important;
+    padding: 0mm !important;
+    background: #ffffff !important;
+    font-family: "Inter", "Helvetica Neue", Arial, sans-serif !important;
+    font-size: 9px !important;
+    line-height: 1.5 !important;
+    color: #0f172a !important;
+}}
+.invoice-container {{
+    width: 100%;
+    min-height: 1020px;
+    margin: 0 auto;
+    background: #ffffff;
+    position: relative;
+    overflow: hidden;
+    padding-bottom: 92px;
+}}
+.header-section {{
+    padding: 16px 28px;
+    position: relative;
+    overflow: hidden;
+    background-color: {t["primary_dark"]} !important;
+    background: {t["header_grad"]} !important;
+    color: #ffffff !important;
+}}
+.header-bg-circle {{
+    position: absolute;
+    top: -60px;
+    right: -60px;
+    width: 200px;
+    height: 200px;
+    background: rgba(255,255,255,0.08);
+    border-radius: 50%;
+}}
+.header-content {{
+    position: relative;
+    z-index: 1;
+    display: table;
+    width: 100%;
+}}
+.company-section {{
+    display: table-cell;
+    width: 68%;
+    vertical-align: middle;
+}}
+.doc-section {{
+    display: table-cell;
+    width: 32%;
+    vertical-align: middle;
+    text-align: right;
+    color: #ffffff !important;
+}}
+.company-row {{
+    display: table;
+    width: 100%;
+}}
+.logo-cell {{
+    display: table-cell;
+    width: 70px;
+    vertical-align: middle;
+}}
+.logo-box {{
+    background-color: #ffffff !important;
+    width: 55px;
+    height: 55px;
+    border-radius: 8px;
+    display: table;
+    text-align: center;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.12);
+    overflow: hidden;
+}}
+.logo-box-inner {{
+    display: table-cell;
+    vertical-align: middle;
+    padding: 6px;
+}}
+.logo-box img {{
+    max-width: 43px;
+    max-height: 43px;
+    display: inline-block;
+}}
+.company-info {{
+    display: table-cell;
+    vertical-align: middle;
+    color: #ffffff !important;
+    max-width: 390px;
+}}
+.company-name {{
+    font-family: "Audiowide", "Helvetica Neue", Arial, sans-serif !important;
+    font-size: 20px;
+    font-weight: 400;
+    margin-bottom: 5px;
+    color: #ffffff !important;
+    letter-spacing: 1.5px;
+    line-height: 1.1;
+}}
+.company-address {{
+    font-size: 7.5px;
+    line-height: 1.6;
+    color: #ffffff !important;
+    opacity: 0.95;
+}}
+.company-address div {{
+    color: #ffffff !important;
+    margin: 1px 0;
+}}
+.doc-type {{
+    font-family: "Audiowide", "Helvetica Neue", Arial, sans-serif !important;
+    font-size: 22px;
+    font-weight: 400;
+    letter-spacing: 1.3px;
+    margin-bottom: 4px;
+    color: #ffffff !important;
+    text-transform: uppercase;
+    line-height: 1.1;
+}}
+.doc-number {{
+    font-size: 10px;
+    opacity: 0.95;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    color: #ffffff !important;
+}}
+.company-gstin {{
+    margin-top: 5px;
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    color: #ffffff !important;
+    opacity: 0.95;
+}}
+.copy-badge {{
+    display: inline-block;
+    margin-top: 4px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.2);
+    font-size: 7px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+    color: #ffffff !important;
+}}
+.content {{
+    padding: 16px 28px 10px 28px;
+    background: #ffffff;
+}}
+.top-info, .summary, .bottom {{
+    display: table;
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    margin-bottom: 18px;
+}}
+.bill-to-card, .dates-card, .payment-card, .totals-card, .terms-card, .qr-card {{
+    border-radius: 10px;
+}}
+.bill-to-card {{
+    display: table-cell;
+    width: 64%;
+    background: #ffffff;
+    border: 2px solid #e2e8f0;
+    padding: 13px;
+    position: relative;
+    vertical-align: top;
+    border-left: 4px solid {t["primary"]};
+}}
+.bill-split {{
+    display: table;
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 0;
+}}
+.bill-pane {{
+    display: table-cell;
+    width: 50%;
+    vertical-align: top;
+    padding-right: 14px;
+}}
+.ship-pane {{
+    display: table-cell;
+    width: 50%;
+    vertical-align: top;
+    padding-left: 14px;
+    border-left: 1px solid #e2e8f0;
+}}
+.top-gap, .summary-gap, .bottom-gap {{
+    display: table-cell;
+    width: 22px;
+    min-width: 22px;
+}}
+.dates-card {{
+    display: table-cell;
+    width: 36%;
+    background: #f8fafc;
+    border: 2px solid #e2e8f0;
+    padding: 13px;
+    vertical-align: top;
+}}
+.card-title {{
+    font-size: 9px;
+    font-weight: 800;
+    color: {t["primary"]};
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    margin-bottom: 10px;
+}}
+.bill-to-content {{
+    font-size: 8px;
+    line-height: 1.7;
+    color: #475569;
+}}
+.bill-to-content strong {{
+    color: #0f172a;
+    font-weight: 700;
+    display: block;
+    font-size: 9px;
+    margin-bottom: 3px;
+}}
+.date-row {{
+    display: table;
+    width: 100%;
+    padding: 4px 0;
+    font-size: 7.5px;
+    border-bottom: 1px solid #e2e8f0;
+}}
+.date-row:last-child {{
+    border-bottom: none;
+}}
+.date-label {{
+    display: table-cell;
+    color: #64748b;
+    font-weight: 600;
+    width: 45%;
+}}
+.date-value {{
+    display: table-cell;
+    color: #0f172a;
+    font-weight: 700;
+    text-align: right;
+    width: 55%;
+    word-break: break-word;
+}}
+.section-header {{
+    font-size: 10px;
+    font-weight: 800;
+    color: #0f172a;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 8px;
+    display: table;
+    width: 100%;
+}}
+.section-header-mark {{
+    display: table-cell;
+    width: 10px;
+    vertical-align: middle;
+}}
+.section-header-mark span {{
+    display: inline-block;
+    width: 3px;
+    height: 14px;
+    background-color: {t["primary"]};
+    background: {t["mark_grad"]};
+    border-radius: 2px;
+}}
+.section-header-text {{
+    display: table-cell;
+    vertical-align: middle;
+    padding-left: 6px;
+}}
+.items-section {{
+    margin-bottom: 18px;
+}}
+.table-wrapper {{
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+    border: 1px solid #e2e8f0;
+    page-break-inside: auto;
+}}
+.items-table {{
+    width: 100%;
+    border-collapse: collapse;
+    background: #ffffff;
+}}
+.items-table thead {{
+    background-color: {t["primary_dark"]} !important;
+    background: {t["table_grad"]} !important;
+    display: table-header-group;
+}}
+.items-table thead th {{
+    padding: 10px 9px;
+    font-size: 8px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: #ffffff !important;
+    text-align: left;
+    background: transparent !important;
+}}
+.items-table tbody tr {{
+    border-bottom: 1px solid #e2e8f0;
+    page-break-inside: avoid;
+}}
+.items-table tbody tr:nth-child(even) {{
+    background: #f8fafc;
+}}
+.serial-line {{
+    margin-top: 4px;
+    font-size: 7px;
+    color: #475569;
+    font-weight: 600;
+}}
+.items-table tbody tr:last-child {{
+    border-bottom: none;
+}}
+.items-table tbody td {{
+    padding: 10px 9px;
+    font-size: 8px;
+    color: #475569;
+    vertical-align: top;
+}}
+.item-num {{
+    font-weight: 800;
+    color: {t["primary"]};
+    font-size: 9px;
+}}
+.item-name {{
+    font-weight: 700;
+    color: #0f172a;
+    font-size: 9px;
+    margin-bottom: 2px;
+}}
+.item-description {{
+    position: relative;
+    margin-top: 8px;
+    margin-left: 0;
+    padding: 6px 0 6px 18px;
+    font-size: 8px;
+    line-height: 1.55;
+    color: #111827;
+    font-weight: 400;
+    background: transparent;
+}}
+.item-description:before {{
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 4px;
+    bottom: 4px;
+    width: 4px;
+    background: #e6f1f2;
+    border-radius: 999px;
+}}
+.item-description p {{ margin: 0 0 4px 0; }}
+.item-description p:last-child {{ margin-bottom: 0; }}
+.item-description ul, .item-description ol {{ margin: 4px 0 4px 14px; padding-left: 8px; }}
+.item-description li {{ margin-bottom: 2px; }}
+.text-right {{ text-align: right !important; font-weight: 600; }}
+.text-center {{ text-align: center !important; }}
+.qty-inline {{ white-space: nowrap; text-align: right !important; font-weight: 600; }}
+.qty-uom {{ font-size: 7px; color: #64748b; margin-left: 3px; }}
+.amount-val {{ font-weight: 800; color: #0f172a; font-size: 9px; }}
+.hsn-box {{
+    display: inline-block;
+    background: #f8fafc;
+    color: #1f2937;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 4px;
+    border: 1px solid #e2e8f0;
+    font-size: 7.5px;
+}}
+.payment-card, .totals-card {{
+    display: table-cell;
+    width: 50%;
+    background: #ffffff;
+    border: 2px solid #e2e8f0;
+    padding: 13px;
+    vertical-align: top;
+}}
+.summary-title {{
+    font-size: 10px;
+    font-weight: 800;
+    color: {t["primary"]};
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    margin-bottom: 12px;
+    padding-bottom: 8px;
+    border-bottom: 2px solid {t["soft_bg_2"]};
+}}
+.bank-box {{
+    padding: 12px;
+    background-color: {t["soft_bg_2"]};
+    background: linear-gradient(135deg, {t["soft_bg"]} 0%, {t["soft_bg_2"]} 100%);
+    border-radius: 8px;
+    border: 2px solid {t["soft_border"]};
+}}
+.bank-title {{
+    font-size: 8px;
+    font-weight: 800;
+    color: {t["dark_text"]};
+    margin-bottom: 8px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}}
+.bank-row {{
+    display: table;
+    width: 100%;
+    padding: 3px 0;
+    font-size: 7.5px;
+}}
+.bank-label {{
+    display: table-cell;
+    width: 42%;
+    color: #64748b;
+    font-weight: 600;
+}}
+.bank-value {{
+    display: table-cell;
+    width: 58%;
+    text-align: right;
+    color: #0f172a;
+    font-weight: 800;
+    word-break: break-word;
+}}
+.total-line {{
+    display: table;
+    width: 100%;
+    padding: 7px 0;
+    font-size: 8px;
+    border-bottom: 1px solid #e2e8f0;
+}}
+.total-line:last-child {{ border-bottom: none; }}
+.total-label {{
+    display: table-cell;
+    width: 60%;
+    color: #475569;
+    font-weight: 600;
+}}
+.total-value {{
+    display: table-cell;
+    width: 40%;
+    text-align: right;
+    font-weight: 700;
+    color: #0f172a;
+}}
+.subtotal-highlight {{
+    background: #f1f5f9;
+    margin: 0 -13px;
+    padding: 8px 13px;
+    font-weight: 700;
+}}
+.additional-discount-highlight, .after-discount-highlight {{
+    background: {t["soft_bg"]};
+    margin: 0 -13px;
+    padding: 8px 13px;
+    border-left: 3px solid {t["primary"]};
+}}
+.after-discount-highlight {{ margin: 0 -13px 4px -13px; }}
+.additional-discount-highlight .total-label,
+.additional-discount-highlight .total-value,
+.after-discount-highlight .total-label,
+.after-discount-highlight .total-value {{
+    font-weight: 800;
+    color: {t["dark_text"]};
+}}
+.tax-highlight {{
+    background: #fff7ed;
+    margin: 0 -13px;
+    padding: 8px 13px;
+    border-left: 3px solid #f97316;
+}}
+.tax-highlight .total-label, .tax-highlight .total-value {{
+    font-weight: 800;
+    color: #c2410c;
+}}
+.invoice-total-highlight {{
+    background: #f0fdf4;
+    margin: 0 -13px 4px -13px;
+    padding: 9px 13px;
+    border-left: 3px solid #16a34a;
+    border-top: 1px solid #bbf7d0;
+}}
+.invoice-total-highlight .total-label, .invoice-total-highlight .total-value {{
+    font-weight: 900;
+    color: #166534;
+}}
+.advance-highlight {{
+    background: #e0f2fe;
+    margin: 0 -13px;
+    padding: 8px 13px;
+    border-left: 3px solid #0ea5e9;
+}}
+.advance-highlight .total-label, .advance-highlight .total-value {{
+    font-weight: 800;
+    color: #0369a1;
+}}
+.balance-line {{
+    background-color: #fde68a;
+    background: linear-gradient(135deg, #fef3c7 0%, #fde68a 100%);
+    padding: 10px 12px;
+    border-radius: 8px;
+    margin-top: 8px;
+    font-size: 10px;
+    font-weight: 900;
+    border: 2px solid #fbbf24;
+}}
+.balance-line .total-label {{ font-weight: 900; color: #0f172a; }}
+.balance-line .total-value {{ font-size: 14px; font-weight: 900; color: #0f172a; }}
+.payment-status-paid {{
+    display: table;
+    width: 100%;
+    margin-top: 10px;
+    padding: 11px 12px;
+    background-color: #dcfce7 !important;
+    background: linear-gradient(135deg, #ecfdf5 0%, #bbf7d0 100%) !important;
+    border: 2px solid #22c55e;
+    border-radius: 8px;
+    page-break-inside: avoid;
+}}
+.payment-status-label {{
+    display: table-cell;
+    width: 60%;
+    vertical-align: middle;
+    font-size: 9px;
+    font-weight: 800;
+    color: #14532d;
+}}
+.payment-status-value {{
+    display: table-cell;
+    width: 40%;
+    vertical-align: middle;
+    text-align: right;
+    font-size: 15px;
+    line-height: 1;
+    font-weight: 900;
+    letter-spacing: 0.8px;
+    color: #15803d;
+}}
+.amount-words {{
+    margin-top: 10px;
+    padding: 8px 10px;
+    background: #fef3c7;
+    border-left: 3px solid #f59e0b;
+    border-radius: 6px;
+    font-size: 7.5px;
+    font-style: italic;
+    color: #475569;
+}}
+.terms-card {{
+    display: table-cell;
+    background-color: #fef3c7;
+    background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+    border: 2px solid #fde68a;
+    padding: 11px;
+    vertical-align: top;
+}}
+.terms-card.has-qr {{ width: 66%; }}
+.terms-card.full-width {{ width: 100%; }}
+.qr-card {{
+    display: table-cell;
+    width: 34%;
+    background: #ffffff;
+    border: 2px solid #e2e8f0;
+    padding: 11px;
+    text-align: center;
+    vertical-align: top;
+}}
+.terms-body {{
+    font-size: 7.5px;
+    line-height: 1.65;
+    color: #475569;
+}}
+.terms-body p {{ margin: 0 0 5px 0; }}
+.terms-body ul, .terms-body ol {{ margin: 4px 0 4px 16px; padding-left: 10px; }}
+.terms-body li {{ margin-bottom: 3px; }}
+.no-terms {{ font-size: 7.5px; color: #94a3b8; font-style: italic; }}
+.qr-title {{
+    font-size: 8px;
+    font-weight: 800;
+    color: {t["primary"]};
+    margin-bottom: 6px;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+}}
+.qr-box {{
+    display: inline-block;
+    padding: 8px;
+    background: #ffffff;
+    border: 2px solid {t["primary"]};
+    border-radius: 8px;
+    box-shadow: 0 2px 8px {t["qr_shadow"]};
+}}
+.qr-box img {{ display: block; width: 72px; height: 72px; }}
+.qr-info {{ margin-top: 6px; font-size: 7px; color: #475569; }}
+.qr-amount {{ font-weight: 900; color: #0f172a; font-size: 8.5px; margin: 4px 0; }}
+.thank-you {{
+    text-align: center;
+    padding: 12px;
+    background-color: {t["soft_bg_2"]};
+    background: linear-gradient(135deg, {t["soft_bg"]} 0%, {t["soft_bg_2"]} 100%);
+    border-radius: 8px;
+    margin-bottom: 14px;
+    border: 2px solid {t["soft_border"]};
+}}
+.thank-text {{
+    font-size: 10px;
+    font-weight: 800;
+    color: {t["primary"]};
+    letter-spacing: 0.5px;
+    margin-bottom: 3px;
+}}
+.thank-sub {{ font-size: 7px; color: #475569; }}
+.footer {{
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: table;
+    width: 100%;
+    padding: 12px 28px 14px 28px;
+    background: #f8fafc;
+    border-top: 2px solid #e2e8f0;
+    font-size: 7.5px;
+    color: #64748b;
+    min-height: 70px;
+}}
+.footer-left {{
+    display: table-cell;
+    width: 68%;
+    vertical-align: middle;
+}}
+.footer-left strong {{ color: #0f172a; }}
+.footer-right {{
+    display: table-cell;
+    width: 32%;
+    vertical-align: bottom;
+    text-align: center;
+    border-left: 1px solid #e2e8f0;
+    padding-left: 16px;
+}}
+.sig-img {{
+    max-height: 28px;
+    max-width: 120px;
+    display: block;
+    margin: 0 auto 4px auto;
+}}
+.authorized-line {{
+    width: 150px;
+    border-top: 2px solid #0f172a;
+    margin: 24px auto 0 auto;
+    padding-top: 6px;
+    font-size: 7px;
+    font-weight: 800;
+    color: #475569;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}}
+.authorized-line.with-sig {{ margin-top: 4px; }}
+.page-break-avoid {{ page-break-inside: avoid; }}
+.summary, .bottom, .thank-you {{ page-break-inside: avoid; }}
+</style>
+"""
 
 
 def build_glytetech_invoice_html(
@@ -76,9 +810,12 @@ def build_glytetech_invoice_html(
     copy_label: str = "Original",
     settlement: dict[str, float] | None = None,
     paper: str = "a4",
+    serials: dict[int, list[str]] | None = None,
 ) -> str:
-    t = _theme_tokens(template_id)
+    accent = getattr(active_company, "pdf_accent_color", None) if active_company else None
+    t = _theme_tokens(template_id, accent)
     currency = resolve_currency_code(getattr(invoice, "currency_code", None))
+    cur_sym = _currency_symbol(currency)
     product_map = {p.id: p for p in products}
 
     company_name = getattr(invoice, "company_name", None) or (active_company.name if active_company else "GlyteTech")
@@ -96,350 +833,365 @@ def build_glytetech_invoice_html(
     sig_mime = active_company.signature_mime_type if active_company else None
     sig_uri = f"data:{sig_mime};base64,{sig_data}" if sig_data and sig_mime else ""
 
-    doc_title = "PURCHASE BILL" if getattr(invoice, "voucher_type", "sales") == "purchase" else ("TAX INVOICE" if company_gstin else "INVOICE")
-    if template_id == "custom" and active_company:
-        custom_cfg = getattr(active_company, "pdf_custom_config", None) or {}
-        if custom_cfg.get("customTitle"):
-            doc_title = str(custom_cfg["customTitle"])
-        if getattr(active_company, "pdf_accent_color", None):
-            t["primary"] = active_company.pdf_accent_color
-            t["primary_dark"] = active_company.pdf_accent_color
-    invoice_no = getattr(invoice, "invoice_number", "") or ""
-    inv_date = str(getattr(invoice, "invoice_date", "") or "")
-    due_date = str(getattr(invoice, "due_date", "") or "")
-    status_label = str(getattr(invoice, "status", "issued") or "issued").capitalize()
-    place_of_supply = getattr(invoice, "place_of_supply", "") or ""
+    voucher_type = getattr(invoice, "voucher_type", "sales") or "sales"
+    if voucher_type == "purchase":
+        doc_title = "PURCHASE BILL"
+    elif company_gstin:
+        doc_title = "TAX INVOICE"
+    else:
+        doc_title = "INVOICE"
 
-    buyer_name = getattr(invoice, "buyer_name", "") or "Customer"
-    buyer_address = getattr(invoice, "buyer_address", "") or ""
-    buyer_phone = getattr(invoice, "buyer_phone", "") or ""
-    buyer_email = getattr(invoice, "buyer_email", "") or ""
-    buyer_gst = getattr(invoice, "buyer_gst", "") or ""
-    shipping_address = getattr(invoice, "shipping_address", "") or ""
+    if template_id == "custom" and active_company and isinstance(getattr(active_company, "pdf_custom_config", None), dict):
+        custom_title = active_company.pdf_custom_config.get("title")
+        if custom_title:
+            doc_title = str(custom_title).upper()
 
-    # Bank & UPI details
-    bank_acct = next((a for a in (invoice_bank_accounts or []) if a.account_type == "bank"), None)
-    bank_name = (bank_acct.bank_name if bank_acct else None) or (active_company.bank_name if active_company else "") or ""
-    bank_acc_no = (bank_acct.account_number if bank_acct else None) or (active_company.account_number if active_company else "") or ""
-    bank_ifsc = (bank_acct.ifsc_code if bank_acct else None) or (active_company.ifsc_code if active_company else "") or ""
-    bank_holder = (bank_acct.account_name if bank_acct else None) or (active_company.account_name if active_company else "") or company_name
-    upi_id = (bank_acct.upi_vpa if bank_acct else None) or ""
-    if not upi_id and invoice_bank_accounts:
-        upi_id = next((a.upi_vpa for a in invoice_bank_accounts if a.upi_vpa), "") or ""
+    invoice_no = getattr(invoice, "invoice_number", None) or f"INV-{invoice.id}"
+    posting_date = _fmt_date(getattr(invoice, "invoice_date", None))
+    due_date = _fmt_date(getattr(invoice, "due_date", None))
+    place_of_supply = getattr(invoice, "place_of_supply", None) or ""
+    party_label = "SUPPLIER" if voucher_type == "purchase" else "BILL TO"
+    party_name = getattr(invoice, "customer_name", None) or "Walk-in Customer"
+    party_address = getattr(invoice, "customer_address", None) or ""
+    party_phone = getattr(invoice, "customer_phone", None) or ""
+    party_email = getattr(invoice, "customer_email", None) or ""
+    party_gstin = getattr(invoice, "customer_gst", None) or ""
 
-    # Items & Totals
-    items_rows_html = []
+    ship_name = getattr(invoice, "shipping_name", None) or ""
+    ship_address = getattr(invoice, "shipping_address", None) or ""
+    ship_phone = getattr(invoice, "shipping_phone", None) or ""
+    has_shipping = bool(ship_address or ship_name)
+
+    # Bank & UPI
+    primary_bank = invoice_bank_accounts[0] if invoice_bank_accounts else None
+    bank_name = getattr(primary_bank, "bank_name", None) or (getattr(active_company, "bank_name", None) if active_company else None) or "—"
+    bank_account_no = getattr(primary_bank, "account_number", None) or (getattr(active_company, "account_number", None) if active_company else None) or "—"
+    bank_ifsc = getattr(primary_bank, "ifsc_code", None) or (getattr(active_company, "ifsc_code", None) if active_company else None) or "—"
+    bank_holder_name = getattr(primary_bank, "account_holder_name", None) or (getattr(active_company, "account_name", None) if active_company else None) or company_name
+    upi_id = (
+        getattr(primary_bank, "upi_vpa", None)
+        or getattr(primary_bank, "upi_id", None)
+        or (getattr(active_company, "upi_vpa", None) or getattr(active_company, "upi_id", None) if active_company else None)
+        or ""
+    )
+
+    # Line items & totals
+    rows_html = []
     subtotal = 0.0
-    for idx, item in enumerate(getattr(invoice, "items", []) or [], start=1):
-        prod = product_map.get(getattr(item, "product_id", None))
-        name = getattr(item, "product_name", None) or (prod.name if prod else "Item")
-        desc = getattr(item, "description", None) or ""
-        hsn = getattr(item, "hsn_sac", None) or (prod.hsn_sac if prod else None) or "—"
-        qty = float(_pdf_display_quantity(item))
-        unit = _pdf_display_unit(item, prod)
-        rate = float(_pdf_unit_price(item))
-        row_total = rate * qty
-        subtotal += row_total
-        desc_html = f'<div class="item-desc">{_safe_rich_html(desc)}</div>' if desc else ""
-        items_rows_html.append(
+    total_cgst = 0.0
+    total_sgst = 0.0
+    total_igst = 0.0
+    for idx, item in enumerate(invoice.items or [], start=1):
+        prod = product_map.get(item.product_id)
+        item_name = (prod.name if prod else None) or getattr(item, "product_name", None) or f"Item #{item.product_id}"
+        hsn_code = getattr(item, "hsn_code", None) or getattr(item, "hsn_sac", None) or (getattr(prod, "hsn_sac", None) or getattr(prod, "hsn_code", None) if prod else None) or "—"
+        desc_raw = getattr(item, "description", None) or (getattr(prod, "description", None) if prod else "") or ""
+        desc_html = _safe_rich_html(desc_raw)
+        qty = float(getattr(item, "quantity", 0) or 0)
+        uom = _pdf_display_unit(getattr(item, "unit", None) or (getattr(prod, "unit", None) if prod else None)) or ""
+        rate = float(getattr(item, "price", 0) or 0)
+        line_gross = rate * qty
+        subtotal += line_gross
+        total_cgst += float(getattr(item, "cgst_amount", 0) or 0)
+        total_sgst += float(getattr(item, "sgst_amount", 0) or 0)
+        total_igst += float(getattr(item, "igst_amount", 0) or 0)
+
+        qty_str = f"{qty:g}"
+        item_serials = serials.get(item.id, []) if serials and getattr(item, "id", None) else []
+        serial_block = f'<div class="serial-line">S/N: {_e(", ".join(item_serials))}</div>' if item_serials else ""
+        desc_block = f'<div class="item-description">{desc_html}</div>' if desc_html else ""
+        uom_span = f'<span class="qty-uom">{_e(uom)}</span>' if uom else ""
+        rows_html.append(
             f"""
             <tr>
-              <td class="item-num">{idx}</td>
-              <td><div class="item-name">{_e(name)}</div>{desc_html}</td>
-              <td class="text-center"><span class="hsn-box">{_e(hsn)}</span></td>
-              <td class="text-right">{qty:g} <span class="qty-uom">{_e(unit)}</span></td>
-              <td class="text-right">{_e(_fmt_currency(rate, currency))}</td>
-              <td class="text-right amount-val">{_e(_fmt_currency(row_total, currency))}</td>
+                <td class="item-num">{idx}</td>
+                <td>
+                    <div class="item-name">{_e(item_name)}</div>
+                    {serial_block}
+                    {desc_block}
+                </td>
+                <td class="text-center"><span class="hsn-box">{_e(hsn_code)}</span></td>
+                <td class="qty-inline">{qty_str}{uom_span}</td>
+                <td class="text-right">{_fmt_currency(rate, currency)}</td>
+                <td class="text-right amount-val">{_fmt_currency(line_gross, currency)}</td>
             </tr>
             """
         )
 
-    discount_amt = float(getattr(invoice, "discount_amount", 0) or 0)
-    taxable_total = max(0.0, subtotal - discount_amt)
-    cgst = float(getattr(invoice, "cgst_amount", 0) or 0)
-    sgst = float(getattr(invoice, "sgst_amount", 0) or 0)
-    igst = float(getattr(invoice, "igst_amount", 0) or 0)
-    total_tax = float(getattr(invoice, "total_tax_amount", 0) or (cgst + sgst + igst))
-    invoice_total = float(getattr(invoice, "total_amount", 0) or (taxable_total + total_tax))
+    discount_amount = float(getattr(invoice, "discount_amount", 0) or 0)
+    net_total = max(0.0, subtotal - discount_amount)
+    tax_total = total_cgst + total_sgst + total_igst
+    if tax_total <= 0:
+        tax_total = float(getattr(invoice, "tax_amount", 0) or 0)
+    invoice_total = float(getattr(invoice, "total_amount", 0) or (net_total + tax_total))
 
-    paid_amount = float((settlement or {}).get("paid_amount", 0) or 0)
+    paid_amount = 0.0
+    if settlement:
+        paid_amount = float(settlement.get("settled_amount", 0) or 0)
+    elif getattr(invoice, "paid_amount", None) is not None:
+        paid_amount = float(getattr(invoice, "paid_amount", 0) or 0)
+    if getattr(invoice, "status", None) == "paid" and paid_amount <= 0:
+        paid_amount = invoice_total
     amount_due = max(0.0, invoice_total - paid_amount)
-    is_fully_paid = invoice_total > 0 and amount_due <= 0.01
+    is_fully_paid = invoice_total > 0 and amount_due <= 0.005
 
-    upi_uri = f"upi://pay?pa={upi_id}&pn={company_name}&am={amount_due:.2f}&cu=INR&tn=Invoice%20{invoice_no}" if upi_id and amount_due > 0 else ""
-    qr_img = _qr_data_uri(upi_uri) if upi_uri else ""
+    status_display = "Paid" if is_fully_paid else (getattr(invoice, "status", None) or "Unpaid").replace("_", " ").title()
 
-    terms_list = getattr(active_company, "terms", []) if active_company else []
-    terms_html = (
-        "".join(f"<li>{_e(term.content)}</li>" for term in terms_list)
-        if terms_list
-        else "<li>No terms and conditions specified.</li>"
-    )
+    show_qr = bool(upi_id and amount_due > 0 and voucher_type != "purchase")
+    qr_uri = ""
+    if show_qr:
+        upi_link = f"upi://pay?pa={upi_id}&pn={company_name}&am={amount_due:.2f}&cu={currency}&tn=Invoice%20No.%20{invoice_no}"
+        qr_uri = _qr_data_uri(upi_link)
+        if not qr_uri:
+            show_qr = False
+
+    terms_raw = getattr(invoice, "notes", None) or (getattr(active_company, "additional_company_info", None) if active_company else None) or ""
+    terms_html = _safe_rich_html(terms_raw)
+
+    # Tax lines HTML
+    tax_lines_html = []
+    if total_cgst > 0:
+        tax_lines_html.append(
+            f'<div class="total-line tax-highlight"><span class="total-label">CGST</span><span class="total-value">+ {_fmt_currency(total_cgst, currency)}</span></div>'
+        )
+    if total_sgst > 0:
+        tax_lines_html.append(
+            f'<div class="total-line tax-highlight"><span class="total-label">SGST</span><span class="total-value">+ {_fmt_currency(total_sgst, currency)}</span></div>'
+        )
+    if total_igst > 0:
+        tax_lines_html.append(
+            f'<div class="total-line tax-highlight"><span class="total-label">IGST</span><span class="total-value">+ {_fmt_currency(total_igst, currency)}</span></div>'
+        )
+    if not tax_lines_html and tax_total > 0:
+        tax_lines_html.append(
+            f'<div class="total-line tax-highlight"><span class="total-label">GST / Tax</span><span class="total-value">+ {_fmt_currency(tax_total, currency)}</span></div>'
+        )
+
+    has_tax = len(tax_lines_html) > 0
+    amount_words = _amount_in_words_indian(amount_due if not is_fully_paid else invoice_total, currency)
 
     logo_block = (
-        f'<td class="logo-cell"><div class="logo-box"><img src="{logo_uri}" alt="Logo" /></div></td>'
+        f'<div class="logo-cell"><div class="logo-box"><div class="logo-box-inner"><img src="{logo_uri}" alt="Logo"></div></div></div>'
         if logo_uri
+        else ""
+    )
+    copy_badge = f'<div class="copy-badge">{_e(copy_label)}</div>' if copy_label else ""
+    contact_line = " | ".join(x for x in [_e(company_email), _e(company_website)] if x)
+
+    bill_details = [f"<strong>{_e(party_name)}</strong>"]
+    if party_address:
+        bill_details.append(_e(party_address).replace("\n", "<br>"))
+    if party_phone:
+        bill_details.append(f'<strong style="display:inline;font-size:8px;">Mobile:</strong> {_e(party_phone)}')
+    if party_email:
+        bill_details.append(f'<strong style="display:inline;font-size:8px;">Email:</strong> {_e(party_email)}')
+    if party_gstin:
+        bill_details.append(f'<strong style="display:inline;font-size:8px;">GSTIN:</strong> {_e(party_gstin)}')
+    bill_html = "<br>".join(bill_details)
+
+    if has_shipping:
+        ship_details = []
+        if ship_name:
+            ship_details.append(f"<strong>{_e(ship_name)}</strong>")
+        if ship_address:
+            ship_details.append(_e(ship_address).replace("\n", "<br>"))
+        if ship_phone:
+            ship_details.append(f'<strong style="display:inline;font-size:8px;">Mobile:</strong> {_e(ship_phone)}')
+        ship_html = "<br>".join(ship_details)
+        party_card_inner = f"""
+        <div class="bill-split">
+            <div class="bill-pane">
+                <div class="card-title">{_e(party_label)}</div>
+                <div class="bill-to-content">{bill_html}</div>
+            </div>
+            <div class="ship-pane">
+                <div class="card-title">SHIPPING ADDRESS</div>
+                <div class="bill-to-content">{ship_html}</div>
+            </div>
+        </div>
+        """
+    else:
+        party_card_inner = f"""
+        <div class="card-title">{_e(party_label)}</div>
+        <div class="bill-to-content">{bill_html}</div>
+        """
+
+    discount_row = (
+        f'<div class="total-line additional-discount-highlight"><span class="total-label">Additional Discount</span><span class="total-value">- {_fmt_currency(discount_amount, currency)}</span></div>'
+        if discount_amount > 0
+        else ""
+    )
+    invoice_total_row = (
+        f'<div class="total-line invoice-total-highlight"><span class="total-label">Invoice Total</span><span class="total-value">{_fmt_currency(invoice_total, currency)}</span></div>'
+        if has_tax
+        else ""
+    )
+    partial_row = (
+        f'<div class="total-line advance-highlight"><span class="total-label">Partial Payment</span><span class="total-value">- {_fmt_currency(paid_amount, currency)}</span></div>'
+        if paid_amount > 0 and not is_fully_paid
+        else ""
+    )
+    due_or_paid_block = (
+        '<div class="payment-status-paid"><span class="payment-status-label">Payment Status</span><span class="payment-status-value">PAID</span></div>'
+        if is_fully_paid
+        else f'<div class="total-line balance-line"><span class="total-label">Amount Due</span><span class="total-value">{_fmt_currency(amount_due, currency)}</span></div>'
+    )
+
+    qr_block = (
+        f"""
+        <div class="bottom-gap"></div>
+        <div class="qr-card">
+            <div class="qr-title">Scan to Pay</div>
+            <div class="qr-box"><img src="{qr_uri}" alt="UPI QR"></div>
+            <div class="qr-info">
+                <div class="qr-amount">{_fmt_currency(amount_due, currency)}</div>
+                <div>UPI: <strong>{_e(upi_id)}</strong></div>
+            </div>
+        </div>
+        """
+        if show_qr
         else ""
     )
 
     sig_block = (
-        f'<img src="{sig_uri}" alt="Signature" style="max-height:36px;max-width:130px;display:block;margin:0 auto 4px auto;" />'
+        f'<img class="sig-img" src="{sig_uri}" alt="Signature"><div class="authorized-line with-sig">Authorized Signatory</div>'
         if sig_uri
-        else '<div style="height:26px;"></div>'
+        else '<div class="authorized-line">Authorized Signatory</div>'
     )
 
-    tax_rows_html = ""
-    if cgst > 0:
-        tax_rows_html += f'<div class="total-line tax-highlight"><span class="total-label">CGST</span><span class="total-value">+ {_e(_fmt_currency(cgst, currency))}</span></div>'
-    if sgst > 0:
-        tax_rows_html += f'<div class="total-line tax-highlight"><span class="total-label">SGST</span><span class="total-value">+ {_e(_fmt_currency(sgst, currency))}</span></div>'
-    if igst > 0:
-        tax_rows_html += f'<div class="total-line tax-highlight"><span class="total-label">IGST</span><span class="total-value">+ {_e(_fmt_currency(igst, currency))}</span></div>'
-    if total_tax > 0 and cgst == 0 and sgst == 0 and igst == 0:
-        tax_rows_html += f'<div class="total-line tax-highlight"><span class="total-label">GST Tax</span><span class="total-value">+ {_e(_fmt_currency(total_tax, currency))}</span></div>'
-
-    discount_row_html = (
-        f'<div class="total-line discount-highlight"><span class="total-label">Discount</span><span class="total-value">- {_e(_fmt_currency(discount_amt, currency))}</span></div>'
-        if discount_amt > 0
-        else ""
-    )
-
-    partial_row_html = (
-        f'<div class="total-line advance-highlight"><span class="total-label">Partial Payment</span><span class="total-value">- {_e(_fmt_currency(paid_amount, currency))}</span></div>'
-        if paid_amount > 0 and not is_fully_paid
-        else ""
-    )
-
-    due_or_paid_html = (
-        '<div class="payment-status-paid"><span class="payment-status-label">Payment Status</span><span class="payment-status-value">PAID</span></div>'
-        if is_fully_paid
-        else f'<div class="total-line balance-line"><span class="total-label">Amount Due</span><span class="total-value">{_e(_fmt_currency(amount_due, currency))}</span></div>'
-    )
-
-    qr_card_html = (
-        f"""
-        <td style="width: 14px;"></td>
-        <td class="qr-card">
-          <div class="qr-title">Scan to Pay</div>
-          <div class="qr-box"><img src="{qr_img}" alt="UPI QR" style="width:78px;height:78px;" /></div>
-          <div class="qr-amount">{_e(_fmt_currency(amount_due, currency))}</div>
-          <div class="qr-info">UPI: <strong>{_e(upi_id)}</strong></div>
-        </td>
-        """
-        if qr_img
-        else ""
-    )
-
-    ship_cell_html = (
-        f"""
-        <td class="ship-pane">
-          <div class="card-title">SHIPPING ADDRESS</div>
-          <div class="bill-to-content">{_e(shipping_address)}</div>
-        </td>
-        """
-        if shipping_address
-        else ""
-    )
-
-    page_size = "A5" if paper == "a5" else "A4"
     return f"""<!DOCTYPE html>
-<html lang="en">
+<html>
 <head>
-<meta charset="utf-8" />
-<title>{_e(doc_title)} {_e(invoice_no)}</title>
-<style>
-@page {{ size: {page_size}; margin: 6mm; }}
-* {{ box-sizing: border-box; margin: 0; padding: 0; }}
-body {{ font-family: "Helvetica Neue", Arial, sans-serif; font-size: 9.5px; color: #0f172a; line-height: 1.45; background: #ffffff; }}
-.header-section {{ background-color: {t['primary_dark']}; background: linear-gradient(135deg, {t['primary']} 0%, {t['primary_dark']} 100%); color: #ffffff; padding: 14px 20px; border-radius: 8px 8px 0 0; }}
-.header-table {{ width: 100%; border-collapse: collapse; }}
-.logo-cell {{ width: 62px; vertical-align: middle; padding-right: 10px; }}
-.logo-box {{ background: #ffffff; width: 52px; height: 52px; border-radius: 8px; text-align: center; padding: 5px; }}
-.logo-box img {{ max-width: 42px; max-height: 42px; }}
-.company-name {{ font-size: 17px; font-weight: 800; letter-spacing: 0.6px; color: #ffffff; margin-bottom: 3px; }}
-.company-meta {{ font-size: 8px; color: #ffffff; opacity: 0.94; line-height: 1.45; }}
-.doc-section {{ text-align: right; vertical-align: middle; color: #ffffff; }}
-.doc-type {{ font-size: 19px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; }}
-.doc-number {{ font-size: 10px; font-weight: 600; margin-top: 2px; }}
-.copy-badge {{ display: inline-block; font-size: 7.5px; padding: 2px 6px; border: 1px solid rgba(255,255,255,0.5); border-radius: 4px; margin-top: 4px; }}
-.content {{ padding: 14px 4px; }}
-.grid-table {{ width: 100%; border-collapse: collapse; margin-bottom: 14px; }}
-.bill-to-card {{ width: 62%; border: 1.5px solid #e2e8f0; border-left: 4px solid {t['primary']}; border-radius: 8px; padding: 10px 12px; vertical-align: top; }}
-.ship-pane {{ padding-left: 12px; border-left: 1px solid #e2e8f0; vertical-align: top; }}
-.dates-card {{ width: 36%; background: #f8fafc; border: 1.5px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; vertical-align: top; }}
-.card-title {{ font-size: 8.5px; font-weight: 800; color: {t['primary']}; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 6px; }}
-.bill-to-content {{ font-size: 8.5px; color: #334155; line-height: 1.55; }}
-.date-row {{ width: 100%; border-bottom: 1px solid #e2e8f0; padding: 3px 0; font-size: 8px; }}
-.date-label {{ color: #64748b; font-weight: 600; }}
-.date-value {{ float: right; color: #0f172a; font-weight: 700; }}
-.section-header {{ font-size: 9.5px; font-weight: 800; color: #0f172a; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; border-left: 3px solid {t['primary']}; padding-left: 7px; }}
-.items-table {{ width: 100%; border-collapse: collapse; margin-bottom: 14px; border: 1px solid #e2e8f0; }}
-.items-table thead th {{ background-color: {t['primary_dark']}; color: #ffffff; padding: 8px 7px; font-size: 8px; font-weight: 700; text-transform: uppercase; text-align: left; }}
-.items-table tbody td {{ padding: 8px 7px; font-size: 8.5px; color: #334155; border-bottom: 1px solid #e2e8f0; vertical-align: top; }}
-.item-num {{ font-weight: 800; color: {t['primary']}; }}
-.item-name {{ font-weight: 700; color: #0f172a; }}
-.item-desc {{ font-size: 7.5px; color: #475569; margin-top: 3px; border-left: 2px solid {t['soft_border']}; padding-left: 6px; }}
-.hsn-box {{ background: #f8fafc; border: 1px solid #e2e8f0; padding: 1px 5px; border-radius: 3px; font-size: 7.5px; font-weight: 700; }}
-.text-right {{ text-align: right; }}
-.text-center {{ text-align: center; }}
-.qty-uom {{ font-size: 7px; color: #64748b; }}
-.amount-val {{ font-weight: 800; color: #0f172a; }}
-.payment-card, .totals-card {{ width: 49%; border: 1.5px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; vertical-align: top; }}
-.summary-title {{ font-size: 9px; font-weight: 800; color: {t['primary']}; text-transform: uppercase; border-bottom: 1.5px solid {t['soft_bg_2']}; padding-bottom: 5px; margin-bottom: 8px; }}
-.bank-box {{ background: {t['soft_bg']}; border: 1px solid {t['soft_border']}; border-radius: 6px; padding: 8px 10px; font-size: 8px; }}
-.bank-row {{ padding: 2px 0; }}
-.bank-label {{ color: #64748b; font-weight: 600; }}
-.bank-value {{ float: right; font-weight: 700; color: #0f172a; }}
-.total-line {{ padding: 5px 6px; font-size: 8.5px; border-bottom: 1px solid #e2e8f0; }}
-.total-label {{ color: #475569; font-weight: 600; }}
-.total-value {{ float: right; font-weight: 700; color: #0f172a; }}
-.discount-highlight {{ background: {t['soft_bg']}; border-left: 3px solid {t['primary']}; }}
-.tax-highlight {{ background: #fff7ed; border-left: 3px solid #f97316; }}
-.advance-highlight {{ background: #e0f2fe; border-left: 3px solid #0ea5e9; }}
-.balance-line {{ background: #fef3c7; border: 1.5px solid #fbbf24; border-radius: 6px; margin-top: 6px; font-weight: 900; font-size: 9.5px; }}
-.payment-status-paid {{ background: #dcfce7; border: 1.5px solid #22c55e; border-radius: 6px; padding: 7px 8px; margin-top: 6px; font-weight: 900; color: #15803d; }}
-.payment-status-value {{ float: right; font-size: 12px; }}
-.amount-words {{ margin-top: 8px; padding: 6px 8px; background: #fef3c7; border-left: 3px solid #f59e0b; font-size: 7.5px; font-style: italic; }}
-.terms-card {{ background: #fffbeb; border: 1.5px solid #fde68a; border-radius: 8px; padding: 10px 12px; vertical-align: top; }}
-.terms-body {{ font-size: 7.5px; color: #475569; padding-left: 14px; }}
-.qr-card {{ width: 32%; border: 1.5px solid #e2e8f0; border-radius: 8px; padding: 10px; text-align: center; vertical-align: top; }}
-.qr-title {{ font-size: 8px; font-weight: 800; color: {t['primary']}; text-transform: uppercase; margin-bottom: 5px; }}
-.qr-amount {{ font-weight: 800; font-size: 9px; margin-top: 4px; }}
-.qr-info {{ font-size: 7px; color: #475569; }}
-.thank-you {{ text-align: center; padding: 10px; background: {t['soft_bg']}; border: 1px solid {t['soft_border']}; border-radius: 6px; margin-bottom: 12px; }}
-.thank-text {{ font-size: 9.5px; font-weight: 800; color: {t['dark_text']}; }}
-.footer-table {{ width: 100%; border-top: 1.5px solid #e2e8f0; padding-top: 8px; font-size: 7.5px; color: #64748b; }}
-.authorized-line {{ width: 140px; border-top: 1.5px solid #0f172a; margin: 4px auto 0 auto; padding-top: 4px; font-weight: 800; color: #334155; text-align: center; text-transform: uppercase; font-size: 7px; }}
-</style>
+<meta charset="utf-8">
+<title>{_e(doc_title)} - {_e(invoice_no)}</title>
+{_shared_css(t, paper)}
 </head>
 <body>
-<div class="header-section">
-  <table class="header-table">
-    <tr>
-      {logo_block}
-      <td style="vertical-align: middle;">
-        <div class="company-name">{_e(company_name)}</div>
-        <div class="company-meta">
-          {f'<div>{_e(company_address)}</div>' if company_address else ''}
-          {f'<div>{_e(company_phone)}</div>' if company_phone else ''}
-          {f'<div>{_e(company_email)}{" | " + _e(company_website) if company_email and company_website else _e(company_website)}</div>' if company_email or company_website else ''}
+<div class="invoice-container">
+    <div class="header-section">
+        <div class="header-bg-circle"></div>
+        <div class="header-content">
+            <div class="company-section">
+                <div class="company-row">
+                    {logo_block}
+                    <div class="company-info">
+                        <div class="company-name">{_e(company_name)}</div>
+                        <div class="company-address">
+                            {f'<div>{_e(company_address)}</div>' if company_address else ''}
+                            {f'<div>{_e(company_phone)}</div>' if company_phone else ''}
+                            {f'<div>{contact_line}</div>' if contact_line else ''}
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="doc-section">
+                <div class="doc-type">{_e(doc_title)}</div>
+                <div class="doc-number">{_e(invoice_no)}</div>
+                {f'<div class="company-gstin">GST No. {_e(company_gstin)}</div>' if company_gstin else ''}
+                {copy_badge}
+            </div>
         </div>
-      </td>
-      <td class="doc-section">
-        <div class="doc-type">{_e(doc_title)}</div>
-        <div class="doc-number">{_e(invoice_no)}</div>
-        {f'<div style="font-size:8px;margin-top:2px;">GST No. {_e(company_gstin)}</div>' if company_gstin else ''}
-        <div class="copy-badge">{_e(copy_label)}</div>
-      </td>
-    </tr>
-  </table>
-</div>
+    </div>
 
-<div class="content">
-  <table class="grid-table">
-    <tr>
-      <td class="bill-to-card">
-        <table style="width:100%;border-collapse:collapse;">
-          <tr>
-            <td style="vertical-align:top;">
-              <div class="card-title">BILL TO</div>
-              <div class="bill-to-content">
-                <strong style="color:#0f172a;font-size:9.5px;">{_e(buyer_name)}</strong><br/>
-                {f'{_e(buyer_address)}<br/>' if buyer_address else ''}
-                {f'<strong>Mobile:</strong> {_e(buyer_phone)}<br/>' if buyer_phone else ''}
-                {f'<strong>Email:</strong> {_e(buyer_email)}<br/>' if buyer_email else ''}
-                {f'<strong>GSTIN:</strong> {_e(buyer_gst)}' if buyer_gst else ''}
-              </div>
-            </td>
-            {ship_cell_html}
-          </tr>
-        </table>
-      </td>
-      <td style="width:14px;"></td>
-      <td class="dates-card">
-        <div class="date-row"><span class="date-label">Invoice Date</span><span class="date-value">{_e(inv_date)}</span></div>
-        {f'<div class="date-row"><span class="date-label">Due Date</span><span class="date-value">{_e(due_date)}</span></div>' if due_date else ''}
-        <div class="date-row"><span class="date-label">Status</span><span class="date-value">{_e(status_label)}</span></div>
-        <div class="date-row"><span class="date-label">Currency</span><span class="date-value">{_e(currency)}</span></div>
-        {f'<div class="date-row"><span class="date-label">Place of Supply</span><span class="date-value">{_e(place_of_supply)}</span></div>' if place_of_supply else ''}
-      </td>
-    </tr>
-  </table>
-
-  <div class="section-header">Items &amp; Services</div>
-  <table class="items-table">
-    <thead>
-      <tr>
-        <th style="width:4%;">#</th>
-        <th style="width:46%;">Product / Service</th>
-        <th style="width:11%;text-align:center;">HSN/SAC</th>
-        <th style="width:11%;text-align:right;">Qty</th>
-        <th style="width:14%;text-align:right;">Unit Price</th>
-        <th style="width:14%;text-align:right;">Subtotal</th>
-      </tr>
-    </thead>
-    <tbody>
-      {''.join(items_rows_html)}
-    </tbody>
-  </table>
-
-  <table class="grid-table">
-    <tr>
-      <td class="payment-card">
-        <div class="summary-title">Payment Info</div>
-        <div class="bank-box">
-          <div class="bank-row"><span class="bank-label">Bank Name</span><span class="bank-value">{_e(bank_name or '—')}</span></div>
-          <div class="bank-row"><span class="bank-label">Account No.</span><span class="bank-value">{_e(bank_acc_no or '—')}</span></div>
-          <div class="bank-row"><span class="bank-label">IFSC Code</span><span class="bank-value">{_e(bank_ifsc or '—')}</span></div>
-          <div class="bank-row"><span class="bank-label">Account Name</span><span class="bank-value">{_e(bank_holder or '—')}</span></div>
-          {f'<div class="bank-row"><span class="bank-label">UPI ID</span><span class="bank-value">{_e(upi_id)}</span></div>' if upi_id else ''}
+    <div class="content">
+        <div class="top-info page-break-avoid">
+            <div class="bill-to-card">
+                {party_card_inner}
+            </div>
+            <div class="top-gap"></div>
+            <div class="dates-card">
+                <div class="date-row"><span class="date-label">Invoice Date</span><span class="date-value">{_e(posting_date)}</span></div>
+                {f'<div class="date-row"><span class="date-label">Due Date</span><span class="date-value">{_e(due_date)}</span></div>' if due_date else ''}
+                <div class="date-row"><span class="date-label">Status</span><span class="date-value">{_e(status_display)}</span></div>
+                <div class="date-row"><span class="date-label">Currency</span><span class="date-value">{_e(currency)} ({_e(cur_sym.strip())})</span></div>
+                {f'<div class="date-row"><span class="date-label">Place of Supply</span><span class="date-value">{_e(place_of_supply)}</span></div>' if place_of_supply else ''}
+            </div>
         </div>
-      </td>
-      <td style="width:14px;"></td>
-      <td class="totals-card">
-        <div class="summary-title">Summary</div>
-        <div class="total-line"><span class="total-label">Subtotal</span><span class="total-value">{_e(_fmt_currency(subtotal, currency))}</span></div>
-        {discount_row_html}
-        <div class="total-line"><span class="total-label">Net Total</span><span class="total-value">{_e(_fmt_currency(taxable_total, currency))}</span></div>
-        {tax_rows_html}
-        <div class="total-line" style="font-weight:800;"><span class="total-label">Invoice Total</span><span class="total-value">{_e(_fmt_currency(invoice_total, currency))}</span></div>
-        {partial_row_html}
-        {due_or_paid_html}
-        <div class="amount-words">{_e(_amount_in_words_indian(invoice_total, currency))}</div>
-      </td>
-    </tr>
-  </table>
 
-  <table class="grid-table">
-    <tr>
-      <td class="terms-card">
-        <div class="summary-title">Terms &amp; Conditions</div>
-        <ul class="terms-body">{terms_html}</ul>
-      </td>
-      {qr_card_html}
-    </tr>
-  </table>
+        <div class="items-section">
+            <div class="section-header">
+                <div class="section-header-mark"><span></span></div>
+                <div class="section-header-text">ITEMS &amp; SERVICES</div>
+            </div>
+            <div class="table-wrapper">
+                <table class="items-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 3%;">#</th>
+                            <th style="width: 50%;">Product</th>
+                            <th style="width: 9%; text-align: center;">HSN/SAC</th>
+                            <th style="width: 10%; text-align: right;">Quantity</th>
+                            <th style="width: 13%; text-align: right;">Unit Price</th>
+                            <th style="width: 15%; text-align: right;">Subtotal</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {''.join(rows_html)}
+                    </tbody>
+                </table>
+            </div>
+        </div>
 
-  <div class="thank-you">
-    <div class="thank-text">Thank you for your business!</div>
-    <div style="font-size:7.5px;color:#475569;">We appreciate your trust in {_e(company_name)}</div>
-  </div>
+        <div class="summary page-break-avoid">
+            <div class="payment-card">
+                <div class="summary-title">PAYMENT INFO</div>
+                <div class="bank-box">
+                    <div class="bank-title">Bank Details</div>
+                    <div class="bank-row"><span class="bank-label">Bank Name</span><span class="bank-value">{_e(bank_name)}</span></div>
+                    <div class="bank-row"><span class="bank-label">Account Number</span><span class="bank-value">{_e(bank_account_no)}</span></div>
+                    <div class="bank-row"><span class="bank-label">IFSC Code</span><span class="bank-value">{_e(bank_ifsc)}</span></div>
+                    <div class="bank-row"><span class="bank-label">Account Name</span><span class="bank-value">{_e(bank_holder_name)}</span></div>
+                    {f'<div class="bank-row"><span class="bank-label">UPI ID</span><span class="bank-value">{_e(upi_id)}</span></div>' if upi_id else ''}
+                </div>
+                {f'<div class="amount-words"><strong>In Words:</strong> {_e(amount_words)}</div>' if amount_words else ''}
+            </div>
 
-  <table class="footer-table">
-    <tr>
-      <td>
-        <strong>Need Help?</strong>
-        {f' Call {_e(company_phone)}' if company_phone else ''}
-        {f' | Email {_e(company_email)}' if company_email else ''}
-        <br/>
-        <span style="font-style:italic;">This is a computer generated invoice.</span>
-      </td>
-      <td style="text-align:right;width:160px;vertical-align:bottom;">
-        {sig_block}
-        <div class="authorized-line">Authorized Signatory</div>
-      </td>
-    </tr>
-  </table>
+            <div class="summary-gap"></div>
+
+            <div class="totals-card">
+                <div class="summary-title">SUMMARY</div>
+                <div class="total-line subtotal-highlight">
+                    <span class="total-label">Subtotal</span>
+                    <span class="total-value">{_fmt_currency(subtotal, currency)}</span>
+                </div>
+                {discount_row}
+                <div class="total-line after-discount-highlight">
+                    <span class="total-label">Net Total</span>
+                    <span class="total-value">{_fmt_currency(net_total, currency)}</span>
+                </div>
+                {''.join(tax_lines_html)}
+                {invoice_total_row}
+                {partial_row}
+                {due_or_paid_block}
+            </div>
+        </div>
+
+        <div class="bottom page-break-avoid">
+            <div class="terms-card {'has-qr' if show_qr else 'full-width'}">
+                <div class="summary-title">TERMS &amp; CONDITIONS</div>
+                {f'<div class="terms-body">{terms_html}</div>' if terms_html else '<div class="terms-body no-terms">No terms and conditions specified.</div>'}
+            </div>
+            {qr_block}
+        </div>
+
+        <div class="thank-you page-break-avoid">
+            <div class="thank-text">Thank you for your business!</div>
+            <div class="thank-sub">We appreciate your trust in {_e(company_name)}</div>
+        </div>
+    </div>
+
+    <div class="footer">
+        <div class="footer-left">
+            <strong>Need Help?</strong>
+            {f'&nbsp; Call {_e(company_phone)}' if company_phone else ''}
+            {f'&nbsp; | &nbsp; Email {_e(company_email)}' if company_email else ''}
+            <br>
+            <span style="font-size:6.5px;color:#64748b;font-style:italic;">This is a computer generated document.</span>
+        </div>
+        <div class="footer-right">
+            {sig_block}
+        </div>
+    </div>
 </div>
 </body>
 </html>"""
@@ -466,168 +1218,233 @@ def build_glytetech_generic_doc_html(
     template_id: str = "glytetech_innovations",
     currency: str = "INR",
     paper: str = "a4",
+    date_label: str = "Date",
+    due_date: str = "",
+    due_label: str = "Valid Till",
 ) -> str:
-    """Universal GlyteTech Green/Blue/Custom PDF template for Estimates, POs, Notes, Challans & Job Sheets."""
-    t = _theme_tokens(template_id)
-    if template_id == "custom" and active_company and getattr(active_company, "pdf_accent_color", None):
-        t["primary"] = active_company.pdf_accent_color
-        t["primary_dark"] = active_company.pdf_accent_color
+    """ERPNext-exact HTML for Estimate, Sales Order, Purchase Order, Credit Note, Challan & Job Sheet."""
+    accent = getattr(active_company, "pdf_accent_color", None) if active_company else None
+    t = _theme_tokens(template_id, accent)
+    cur_sym = _currency_symbol(currency)
 
-    custom_cfg = (getattr(active_company, "pdf_custom_config", None) or {}) if active_company else {}
-    show_logo = custom_cfg.get("showLogo", True)
-    show_gstin = custom_cfg.get("showGstin", True)
-    show_hsn = custom_cfg.get("showHsn", True)
-    show_sig = custom_cfg.get("showSig", True)
-    footer_note = custom_cfg.get("customFooter") or "Thank you for your business!"
+    company_name = active_company.name if active_company else "GlyteTech"
+    company_address = (active_company.address or "") if active_company else ""
+    company_phone = (active_company.phone_number or "") if active_company else ""
+    company_email = (active_company.email or "") if active_company else ""
+    company_website = (active_company.website or "") if active_company else ""
+    company_gstin = (active_company.gst or "") if active_company else ""
 
-    company_name = (active_company.name if active_company else None) or "GlyteTech"
-    company_address = (active_company.address if active_company else None) or ""
-    company_phone = (active_company.phone_number if active_company else None) or ""
-    company_email = (active_company.email if active_company else None) or ""
-    company_website = (active_company.website if active_company else None) or ""
-    company_gstin = (active_company.gst if active_company else None) or ""
-
-    logo_data = active_company.logo_data if (active_company and show_logo) else None
-    logo_mime = active_company.logo_mime_type if active_company else None
-    logo_uri = f"data:{logo_mime};base64,{logo_data}" if logo_data and logo_mime else ""
-
-    sig_data = active_company.signature_data if (active_company and show_sig) else None
-    sig_mime = active_company.signature_mime_type if active_company else None
-    sig_uri = f"data:{sig_mime};base64,{sig_data}" if sig_data and sig_mime else ""
-
-    logo_block = (
-        f'<td style="width:62px;vertical-align:middle;padding-right:10px;"><div style="background:#fff;width:52px;height:52px;border-radius:8px;text-align:center;padding:5px;"><img src="{logo_uri}" alt="Logo" style="max-width:42px;max-height:42px;" /></div></td>'
-        if logo_uri
+    logo_uri = (
+        f"data:{active_company.logo_mime_type};base64,{active_company.logo_data}"
+        if active_company and active_company.logo_data and active_company.logo_mime_type
         else ""
     )
-    sig_block = (
-        f'<img src="{sig_uri}" alt="Signature" style="max-height:36px;max-width:130px;display:block;margin:0 auto 4px auto;" />'
-        if sig_uri
-        else '<div style="height:26px;"></div>'
+    sig_uri = (
+        f"data:{active_company.signature_mime_type};base64,{active_company.signature_data}"
+        if active_company and active_company.signature_data and active_company.signature_mime_type
+        else ""
     )
+
+    bank_name = (getattr(active_company, "bank_name", None) or "") if active_company else ""
+    bank_account_no = (getattr(active_company, "account_number", None) or "") if active_company else ""
+    bank_ifsc = (getattr(active_company, "ifsc_code", None) or "") if active_company else ""
+    upi_id = (getattr(active_company, "upi_id", None) or "") if active_company else ""
 
     rows_html = []
     for idx, it in enumerate(items, start=1):
         name = it.get("name") or "Item"
+        desc = _safe_rich_html(it.get("description") or "")
         hsn = it.get("hsn") or "—"
-        qty = float(it.get("qty") or 1)
+        qty = float(it.get("qty") or 0)
+        uom = it.get("uom") or ""
         rate = float(it.get("rate") or 0)
-        line_total = float(it.get("total") if it.get("total") is not None else qty * rate)
-        hsn_cell = f'<td style="text-align:center;"><span style="background:#f8fafc;border:1px solid #e2e8f0;padding:1px 5px;border-radius:3px;font-size:7.5px;font-weight:700;">{_e(hsn)}</span></td>' if show_hsn else ""
+        amount = float(it.get("amount") or (qty * rate))
+        desc_block = f'<div class="item-description">{desc}</div>' if desc else ""
+        uom_span = f'<span class="qty-uom">{_e(uom)}</span>' if uom else ""
         rows_html.append(
-            f"""<tr>
-              <td style="font-weight:800;color:{t['primary']};">{idx}</td>
-              <td><strong>{_e(name)}</strong></td>
-              {hsn_cell}
-              <td style="text-align:right;">{qty:g}</td>
-              <td style="text-align:right;">{_e(_fmt_currency(rate, currency))}</td>
-              <td style="text-align:right;font-weight:800;">{_e(_fmt_currency(line_total, currency))}</td>
-            </tr>"""
+            f"""
+            <tr>
+                <td class="item-num">{idx}</td>
+                <td>
+                    <div class="item-name">{_e(name)}</div>
+                    {desc_block}
+                </td>
+                <td class="text-center"><span class="hsn-box">{_e(hsn)}</span></td>
+                <td class="qty-inline">{qty:g}{uom_span}</td>
+                <td class="text-right">{_fmt_currency(rate, currency)}</td>
+                <td class="text-right amount-val">{_fmt_currency(amount, currency)}</td>
+            </tr>
+            """
         )
 
-    hsn_th = '<th style="width:12%;text-align:center;">HSN/SAC</th>' if show_hsn else ""
-    page_size = "A5" if paper == "a5" else "A4"
+    net_total = max(0.0, float(subtotal) - float(discount_amount))
+    terms_html = _safe_rich_html(notes)
+    amount_words = _amount_in_words_indian(float(total_amount), currency)
+
+    logo_block = (
+        f'<div class="logo-cell"><div class="logo-box"><div class="logo-box-inner"><img src="{logo_uri}" alt="Logo"></div></div></div>'
+        if logo_uri
+        else ""
+    )
+    contact_line = " | ".join(x for x in [_e(company_email), _e(company_website)] if x)
+
+    bill_details = [f"<strong>{_e(party_name)}</strong>"]
+    if party_address:
+        bill_details.append(_e(party_address).replace("\n", "<br>"))
+    if party_phone:
+        bill_details.append(f'<strong style="display:inline;font-size:8px;">Mobile:</strong> {_e(party_phone)}')
+    if party_gst:
+        bill_details.append(f'<strong style="display:inline;font-size:8px;">GSTIN:</strong> {_e(party_gst)}')
+    bill_html = "<br>".join(bill_details)
+
+    discount_row = (
+        f'<div class="total-line additional-discount-highlight"><span class="total-label">Discount</span><span class="total-value">- {_fmt_currency(discount_amount, currency)}</span></div>'
+        if discount_amount > 0
+        else ""
+    )
+    tax_row = (
+        f'<div class="total-line tax-highlight"><span class="total-label">GST / Tax</span><span class="total-value">+ {_fmt_currency(tax_amount, currency)}</span></div>'
+        if tax_amount > 0
+        else ""
+    )
+    sig_block = (
+        f'<img class="sig-img" src="{sig_uri}" alt="Signature"><div class="authorized-line with-sig">Authorized Signatory</div>'
+        if sig_uri
+        else '<div class="authorized-line">Authorized Signatory</div>'
+    )
 
     return f"""<!DOCTYPE html>
-<html lang="en">
+<html>
 <head>
-<meta charset="utf-8" />
-<title>{_e(doc_title)} {_e(doc_number)}</title>
-<style>
-@page {{ size: {page_size}; margin: 6mm; }}
-* {{ box-sizing: border-box; margin: 0; padding: 0; }}
-body {{ font-family: "Helvetica Neue", Arial, sans-serif; font-size: 9.5px; color: #0f172a; line-height: 1.45; background: #ffffff; }}
-.header {{ background-color: {t['primary_dark']}; background: linear-gradient(135deg, {t['primary']} 0%, {t['primary_dark']} 100%); color: #ffffff; padding: 14px 20px; border-radius: 8px 8px 0 0; }}
-.items {{ width: 100%; border-collapse: collapse; margin: 12px 0; border: 1px solid #e2e8f0; }}
-.items th {{ background: {t['primary_dark']}; color: #fff; padding: 8px 7px; font-size: 8px; text-transform: uppercase; text-align: left; }}
-.items td {{ padding: 8px 7px; font-size: 8.5px; border-bottom: 1px solid #e2e8f0; }}
-.box {{ border: 1.5px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; }}
-</style>
+<meta charset="utf-8">
+<title>{_e(doc_title)} - {_e(doc_number)}</title>
+{_shared_css(t, paper)}
 </head>
 <body>
-<div class="header">
-  <table style="width:100%;border-collapse:collapse;">
-    <tr>
-      {logo_block}
-      <td style="vertical-align:middle;">
-        <div style="font-size:17px;font-weight:800;color:#fff;">{_e(company_name)}</div>
-        <div style="font-size:8px;color:#fff;opacity:0.92;">
-          {f'<div>{_e(company_address)}</div>' if company_address else ''}
-          {f'<div>{_e(company_phone)} | {_e(company_email)}</div>' if company_phone or company_email else ''}
-          {f'<div>{_e(company_website)}</div>' if company_website else ''}
+<div class="invoice-container">
+    <div class="header-section">
+        <div class="header-bg-circle"></div>
+        <div class="header-content">
+            <div class="company-section">
+                <div class="company-row">
+                    {logo_block}
+                    <div class="company-info">
+                        <div class="company-name">{_e(company_name)}</div>
+                        <div class="company-address">
+                            {f'<div>{_e(company_address)}</div>' if company_address else ''}
+                            {f'<div>{_e(company_phone)}</div>' if company_phone else ''}
+                            {f'<div>{contact_line}</div>' if contact_line else ''}
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="doc-section">
+                <div class="doc-type">{_e(doc_title)}</div>
+                <div class="doc-number">{_e(doc_number)}</div>
+                {f'<div class="company-gstin">GST No. {_e(company_gstin)}</div>' if company_gstin else ''}
+            </div>
         </div>
-      </td>
-      <td style="text-align:right;vertical-align:middle;color:#fff;">
-        <div style="font-size:18px;font-weight:800;text-transform:uppercase;">{_e(doc_title)}</div>
-        <div style="font-size:10px;font-weight:600;">{_e(doc_number)}</div>
-        {f'<div style="font-size:8px;">GSTIN: {_e(company_gstin)}</div>' if (show_gstin and company_gstin) else ''}
-      </td>
-    </tr>
-  </table>
-</div>
+    </div>
 
-<div style="padding:14px 4px;">
-  <table style="width:100%;border-collapse:collapse;margin-bottom:12px;">
-    <tr>
-      <td class="box" style="width:60%;border-left:4px solid {t['primary']};vertical-align:top;">
-        <div style="font-size:8.5px;font-weight:800;color:{t['primary']};margin-bottom:4px;">{_e(party_label)}</div>
-        <div style="font-weight:700;font-size:9.5px;">{_e(party_name)}</div>
-        {f'<div>{_e(party_address)}</div>' if party_address else ''}
-        {f'<div>Phone: {_e(party_phone)}</div>' if party_phone else ''}
-        {f'<div>GSTIN: {_e(party_gst)}</div>' if (show_gstin and party_gst) else ''}
-      </td>
-      <td style="width:14px;"></td>
-      <td class="box" style="width:36%;background:#f8fafc;vertical-align:top;">
-        <div style="padding:3px 0;border-bottom:1px solid #e2e8f0;"><span style="color:#64748b;">Date</span><strong style="float:right;">{_e(doc_date)}</strong></div>
-        {f'<div style="padding:3px 0;border-bottom:1px solid #e2e8f0;"><span style="color:#64748b;">Status</span><strong style="float:right;">{_e(status_label)}</strong></div>' if status_label else ''}
-        <div style="padding:3px 0;"><span style="color:#64748b;">Currency</span><strong style="float:right;">{_e(currency)}</strong></div>
-      </td>
-    </tr>
-  </table>
-
-  <table class="items">
-    <thead>
-      <tr>
-        <th style="width:5%;">#</th>
-        <th>Item / Description</th>
-        {hsn_th}
-        <th style="width:10%;text-align:right;">Qty</th>
-        <th style="width:14%;text-align:right;">Rate</th>
-        <th style="width:15%;text-align:right;">Total</th>
-      </tr>
-    </thead>
-    <tbody>
-      {''.join(rows_html) if rows_html else '<tr><td colspan="6" style="text-align:center;">No line items</td></tr>'}
-    </tbody>
-  </table>
-
-  <table style="width:100%;border-collapse:collapse;margin-bottom:12px;">
-    <tr>
-      <td class="box" style="width:54%;vertical-align:top;">
-        <div style="font-size:8.5px;font-weight:800;color:{t['primary']};margin-bottom:4px;">NOTES</div>
-        <div style="font-size:8px;color:#475569;">{_e(notes or footer_note)}</div>
-      </td>
-      <td style="width:14px;"></td>
-      <td class="box" style="width:42%;vertical-align:top;">
-        <div style="padding:4px 0;border-bottom:1px solid #e2e8f0;"><span>Subtotal</span><strong style="float:right;">{_e(_fmt_currency(subtotal, currency))}</strong></div>
-        {f'<div style="padding:4px 0;border-bottom:1px solid #e2e8f0;"><span>Discount</span><strong style="float:right;">- {_e(_fmt_currency(discount_amount, currency))}</strong></div>' if discount_amount > 0 else ''}
-        {f'<div style="padding:4px 0;border-bottom:1px solid #e2e8f0;"><span>GST Tax</span><strong style="float:right;">+ {_e(_fmt_currency(tax_amount, currency))}</strong></div>' if tax_amount > 0 else ''}
-        <div style="padding:6px;background:{t['soft_bg']};border-left:3px solid {t['primary']};margin-top:4px;font-size:10px;font-weight:900;">
-          <span>Total</span><span style="float:right;">{_e(_fmt_currency(total_amount, currency))}</span>
+    <div class="content">
+        <div class="top-info page-break-avoid">
+            <div class="bill-to-card">
+                <div class="card-title">{_e(party_label)}</div>
+                <div class="bill-to-content">{bill_html}</div>
+            </div>
+            <div class="top-gap"></div>
+            <div class="dates-card">
+                <div class="date-row"><span class="date-label">{_e(date_label)}</span><span class="date-value">{_e(doc_date)}</span></div>
+                {f'<div class="date-row"><span class="date-label">{_e(due_label)}</span><span class="date-value">{_e(due_date)}</span></div>' if due_date else ''}
+                {f'<div class="date-row"><span class="date-label">Status</span><span class="date-value">{_e(status_label)}</span></div>' if status_label else ''}
+                <div class="date-row"><span class="date-label">Currency</span><span class="date-value">{_e(currency)} ({_e(cur_sym.strip())})</span></div>
+            </div>
         </div>
-      </td>
-    </tr>
-  </table>
 
-  <table style="width:100%;border-top:1.5px solid #e2e8f0;padding-top:8px;font-size:7.5px;color:#64748b;">
-    <tr>
-      <td><strong>{_e(footer_note)}</strong><br/><span>This is a computer generated document.</span></td>
-      <td style="text-align:right;width:160px;">
-        {sig_block}
-        <div style="width:140px;border-top:1.5px solid #0f172a;margin:4px auto 0 auto;padding-top:4px;font-weight:800;color:#334155;text-align:center;font-size:7px;">AUTHORIZED SIGNATORY</div>
-      </td>
-    </tr>
-  </table>
+        <div class="items-section">
+            <div class="section-header">
+                <div class="section-header-mark"><span></span></div>
+                <div class="section-header-text">ITEMS &amp; SERVICES</div>
+            </div>
+            <div class="table-wrapper">
+                <table class="items-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 3%;">#</th>
+                            <th style="width: 50%;">Product</th>
+                            <th style="width: 9%; text-align: center;">HSN/SAC</th>
+                            <th style="width: 10%; text-align: right;">Quantity</th>
+                            <th style="width: 13%; text-align: right;">Unit Price</th>
+                            <th style="width: 15%; text-align: right;">Subtotal</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {''.join(rows_html)}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="summary page-break-avoid">
+            <div class="payment-card">
+                <div class="summary-title">PAYMENT INFO</div>
+                <div class="bank-box">
+                    <div class="bank-title">Bank Details</div>
+                    <div class="bank-row"><span class="bank-label">Bank Name</span><span class="bank-value">{_e(bank_name or '—')}</span></div>
+                    <div class="bank-row"><span class="bank-label">Account Number</span><span class="bank-value">{_e(bank_account_no or '—')}</span></div>
+                    <div class="bank-row"><span class="bank-label">IFSC Code</span><span class="bank-value">{_e(bank_ifsc or '—')}</span></div>
+                    <div class="bank-row"><span class="bank-label">Account Name</span><span class="bank-value">{_e(company_name)}</span></div>
+                    {f'<div class="bank-row"><span class="bank-label">UPI ID</span><span class="bank-value">{_e(upi_id)}</span></div>' if upi_id else ''}
+                </div>
+                {f'<div class="amount-words"><strong>In Words:</strong> {_e(amount_words)}</div>' if amount_words else ''}
+            </div>
+
+            <div class="summary-gap"></div>
+
+            <div class="totals-card">
+                <div class="summary-title">SUMMARY</div>
+                <div class="total-line subtotal-highlight">
+                    <span class="total-label">Subtotal</span>
+                    <span class="total-value">{_fmt_currency(subtotal, currency)}</span>
+                </div>
+                {discount_row}
+                <div class="total-line after-discount-highlight">
+                    <span class="total-label">Net Total</span>
+                    <span class="total-value">{_fmt_currency(net_total, currency)}</span>
+                </div>
+                {tax_row}
+                <div class="total-line balance-line">
+                    <span class="total-label">Grand Total</span>
+                    <span class="total-value">{_fmt_currency(total_amount, currency)}</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="bottom page-break-avoid">
+            <div class="terms-card full-width">
+                <div class="summary-title">TERMS &amp; CONDITIONS / NOTES</div>
+                {f'<div class="terms-body">{terms_html}</div>' if terms_html else '<div class="terms-body no-terms">No terms and conditions specified.</div>'}
+            </div>
+        </div>
+
+        <div class="thank-you page-break-avoid">
+            <div class="thank-text">Thank you for your business!</div>
+            <div class="thank-sub">We appreciate your trust in {_e(company_name)}</div>
+        </div>
+    </div>
+
+    <div class="footer">
+        <div class="footer-left">
+            <strong>Need Help?</strong>
+            {f'&nbsp; Call {_e(company_phone)}' if company_phone else ''}
+            {f'&nbsp; | &nbsp; Email {_e(company_email)}' if company_email else ''}
+            <br>
+            <span style="font-size:6.5px;color:#64748b;font-style:italic;">This is a computer generated document.</span>
+        </div>
+        <div class="footer-right">
+            {sig_block}
+        </div>
+    </div>
 </div>
 </body>
 </html>"""

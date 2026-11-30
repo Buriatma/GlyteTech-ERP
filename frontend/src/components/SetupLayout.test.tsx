@@ -14,7 +14,7 @@ describe('SetupFrame (the frame around "Add your business")', () => {
   );
 
   it('has the brand on the left and Sign out and help on the right', () => {
-    const brand = html.indexOf('GlyteTech-POS');
+    const brand = html.indexOf('GlyteTech-ERP');
     expect(brand).toBeGreaterThan(-1);
     expect(html).toContain('Stock &amp; billing');
     expect(html.indexOf('Sign out')).toBeGreaterThan(brand);

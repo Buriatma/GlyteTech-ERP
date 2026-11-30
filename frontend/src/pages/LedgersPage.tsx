@@ -90,6 +90,9 @@ export default function LedgersPage() {
   // the user just typed, so typing stays immediate with no cursor jump.
   const [searchParams, setSearchParams] = useSearchParams();
   const { search, sort, page } = parseLedgerListFilters(searchParams);
+  const requestedType = searchParams.get('type');
+  const accountType = requestedType === 'customer' || requestedType === 'supplier' ? requestedType : 'all';
+  const [segmentFilter, setSegmentFilter] = useState('');
 
   // Replace, never push: typing must not stack a history entry per
   // keystroke, and a filter change should not trap Back behind every
@@ -123,7 +126,14 @@ export default function LedgersPage() {
         setLoading(true);
         setError('');
         const res = await api.get<PaginatedLedgers>('/ledgers/', {
-          params: { page, page_size: pageSize, search: debouncedSearch, sort },
+          params: {
+            page,
+            page_size: pageSize,
+            search: debouncedSearch,
+            sort,
+            account_type: accountType === 'all' ? undefined : accountType,
+            customer_segment: segmentFilter || undefined,
+          },
         });
         if (cancelled) return;
         const lastPage = pageAfterOutOfRange(page, res.data.total_pages);
@@ -145,7 +155,7 @@ export default function LedgersPage() {
     return () => {
       cancelled = true;
     };
-  }, [page, debouncedSearch, sort, pageSize, reloadKey]);
+  }, [page, debouncedSearch, sort, pageSize, reloadKey, accountType, segmentFilter]);
 
   // Exports every ledger the current search and sort select, not just the
   // visible page: the export pages the list endpoint itself (see ledgers/exports).
@@ -254,7 +264,7 @@ export default function LedgersPage() {
         <div>
           <p className="eyebrow">Ledgers</p>
           <h1 className="page-title">Ledger master</h1>
-          <p className="section-copy">Your customers and suppliers live here, one ledger each. Open a ledger to see what they owe you (or what you owe them), their invoices and payments.</p>
+          <p className="section-copy">Create and manage customer accounts and vendor or supplier accounts. Each contact has one ledger with its invoices, bills, and payments.</p>
         </div>
         <div className="page-hero__actions">
           <div className="status-chip">{plural(total, 'ledger')} listed</div>
@@ -271,12 +281,21 @@ export default function LedgersPage() {
           </button>
           <button
             className="button button--primary"
-            onClick={() => navigate('/ledgers/new')}
-            title="Create ledger"
-            aria-label="Create ledger"
+            onClick={() => navigate('/ledgers/new?type=customer')}
+            title="Create customer"
+            aria-label="Create customer"
           >
             <Plus size={16} />
-            Create ledger
+            New customer
+          </button>
+          <button
+            className="button button--secondary"
+            onClick={() => navigate('/ledgers/new?type=supplier')}
+            title="Create vendor or supplier"
+            aria-label="Create vendor or supplier"
+          >
+            <Plus size={16} />
+            New supplier
           </button>
         </div>
       </section>
@@ -293,6 +312,24 @@ export default function LedgersPage() {
           </div>
 
           <div className="ledger-toolbar">
+            <div className="button-row" role="group" aria-label="Filter contacts by account type">
+              {(['all', 'customer', 'supplier'] as const).map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  className={accountType === type ? 'button button--primary button--small' : 'button button--ghost button--small'}
+                  aria-pressed={accountType === type}
+                  onClick={() => {
+                    const next = new URLSearchParams(searchParams);
+                    if (type === 'all') next.delete('type'); else next.set('type', type);
+                    next.delete('page');
+                    setSearchParams(next, { replace: true });
+                  }}
+                >
+                  {type === 'all' ? 'All contacts' : type === 'customer' ? 'Customers' : 'Vendors / Suppliers'}
+                </button>
+              ))}
+            </div>
             <SearchInput
               id="ledger-search"
               wrapperClassName="ledger-search"
@@ -323,6 +360,31 @@ export default function LedgersPage() {
                 <option value="-name">Name Z to A</option>
                 <option value="newest">Newest first</option>
                 <option value="balance_desc">Highest balance first</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="ledger-segment-filter" className="sr-only">
+                Filter by segment
+              </label>
+              <select
+                id="ledger-segment-filter"
+                className="input"
+                aria-label="Filter by segment"
+                value={segmentFilter}
+                onChange={(e) => {
+                  setSegmentFilter(e.target.value);
+                  updateLedgerFilters({ page: 1 });
+                }}
+              >
+                <option value="">All segments</option>
+                <option value="Retail">Retail</option>
+                <option value="Wholesale">Wholesale</option>
+                <option value="Enterprise">Enterprise / B2B</option>
+                <option value="Dealer">Dealer / Distributor</option>
+                <option value="VIP">VIP / Priority</option>
+                <option value="Walk-in">Walk-in</option>
+                <option value="Government">Government / PSU</option>
+                <option value="Export">Export / International</option>
               </select>
             </div>
             {!loading && total > 0 ? (
@@ -385,6 +447,11 @@ export default function LedgersPage() {
                             <span className="ledger-chip ledger-chip--gst" title={`GSTIN ${ledger.gst}`}>
                               <BadgeCheck size={13} />
                               {ledger.gst}
+                            </span>
+                          ) : null}
+                          {ledger.customer_segment ? (
+                            <span className="ledger-chip" title={`Segment: ${ledger.customer_segment}`}>
+                              {ledger.customer_segment}
                             </span>
                           ) : null}
                         </div>

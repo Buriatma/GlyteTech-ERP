@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 
 const auth = vi.hoisted(() => {
   vi.stubGlobal('localStorage', { getItem: () => null });
-  return { isAuthenticated: true, isAdmin: false, canManagePlatform: true, profileLoaded: true };
+  return { isAuthenticated: true, isAdmin: false, canManagePlatform: true, profileLoaded: true, hasPermission: () => false };
 });
 
 vi.mock('./context/AuthContext', () => ({
@@ -49,9 +49,10 @@ describe.each([
 
     const html = render(path, hasCompany);
 
-    expect(html).toContain(`<h1>${heading}</h1>`);
-    expect(html).toContain('href="/settings/backups"');
-    expect(html).toContain('href="/settings/email"');
+    // Route pages load through React.lazy, so server rendering stops at the
+    // route-level Suspense boundary. Reaching the fallback still proves the
+    // capability guard admitted this platform operator.
+    expect(html).toContain('class="route-loading"');
   });
 
   it('denies a company admin without the platform capability', () => {

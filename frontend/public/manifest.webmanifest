@@ -1,0 +1,22 @@
+{
+  "name": "GlyteTech-ERP",
+  "short_name": "GlyteTech-ERP",
+  "description": "GST Billing, Accounting, Inventory & Repair Job Sheets ERP",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#08111f",
+  "theme_color": "#0f766e",
+  "icons": [
+    {
+      "src": "/logo.webp",
+      "sizes": "512x512",
+      "type": "image/webp",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.ico",
+      "sizes": "32x32",
+      "type": "image/x-icon"
+    }
+  ]
+}

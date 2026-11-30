@@ -7,6 +7,8 @@ from src.models.product import Product
 
 from src.core.validation import GST_STATE_NAMES
 from src.services.gst_tax_service import invoice_is_interstate
+from src.services.rich_text import terms_html as render_terms_html
+from src.services.upi import render_qr_png_data_uri
 
 from .builders import (
     _address_html,
@@ -17,6 +19,7 @@ from .builders import (
     _build_pdf_payment_details_html,
     _build_pdf_table_colgroup,
     _build_pdf_tax_breakup_rows,
+    _build_pdf_hsn_tax_summary,
     _build_pdf_tax_header_cells,
     _build_pdf_tax_row_cells,
     _build_tcs_html,
@@ -74,6 +77,28 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
         if place_of_supply
         else ""
     )
+    einvoice_reference_lines = "".join(
+        f"<p>{label}: {_e(value)}</p>"
+        for label, value in (
+            ("IRN", getattr(invoice, "irn", None)),
+            ("Ack. No.", getattr(invoice, "acknowledgement_number", None)),
+            ("Ack. Date", invoice.acknowledgement_date.strftime("%d %b %Y") if getattr(invoice, "acknowledgement_date", None) else None),
+            ("E-Way Bill No.", getattr(invoice, "eway_bill_number", None)),
+            ("E-Way Bill Date", invoice.eway_bill_date.strftime("%d %b %Y") if getattr(invoice, "eway_bill_date", None) else None),
+        ) if value
+    )
+    einvoice_qr_html = ""
+    if getattr(invoice, "signed_qr_payload", None):
+        try:
+            qr_data = render_qr_png_data_uri(invoice.signed_qr_payload)
+            einvoice_qr_html = (
+                '<div class="invoice-sheet__einvoice-qr"><p class="eyebrow">E-Invoice QR</p>'
+                f'<img src="{_e(qr_data)}" width="92" height="92" alt="E-invoice signed QR code" /></div>'
+            )
+        except Exception:
+            # The signed payload remains printed as IRN/Ack metadata if QR rendering
+            # is unavailable in this runtime.
+            einvoice_qr_html = ""
     # Read off the link, not the free-text reference, so it cannot be edited away
     # and is not copied onto a duplicate that has no challan behind it (#840).
     source_challan = getattr(invoice, "source_challan", None)
@@ -215,6 +240,7 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
     )
     invoice_discount_label = _build_invoice_discount_html(invoice, currency)
     tax_breakup_rows = _build_pdf_tax_breakup_rows(invoice, currency)
+    hsn_tax_summary_html = _build_pdf_hsn_tax_summary(invoice, currency, product_map)
     payment_details_html = _build_pdf_payment_details_html(invoice_bank_accounts, pay_qr_html)
     payment_section_html = (
         f"""<div class="invoice-sheet__payment">
@@ -237,8 +263,7 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
     # plain div rendering instead of <ol> to avoid dual numbering.
     terms_html = ""
     if invoice.company_terms_text:
-        terms_lines = invoice.company_terms_text.split("\n")
-        terms_items = "\n".join(f"<div class=\"invoice-sheet__terms-item\">{_e(line)}</div>" for line in terms_lines if line.strip())
+        terms_items = render_terms_html(invoice.company_terms_text, "invoice-sheet__terms-item")
         if terms_items:
             terms_html = f"""
   <section class="invoice-sheet__terms">
@@ -589,6 +614,8 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
       <p>Date: {inv_date}</p>
       {due_date_line}
       {place_of_supply_line}
+      {einvoice_reference_lines}
+      {einvoice_qr_html}
       {source_challan_line}
       <p>Currency: {_e(currency)}</p>
     </div>
@@ -636,6 +663,8 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
       <p class="muted-text">Authorized by {_e(invoice.company_name) or 'Billing company'}</p>
     </div>
   </section>
+
+  {hsn_tax_summary_html}
 
   {terms_html}
 </div>

@@ -11,8 +11,8 @@ import { useAuth } from '../../context/AuthContext';
  * "API keys" are only obvious to someone who already knows where to go.
  */
 export default function SettingsOverviewPage() {
-  const { isAdmin, canManagePlatform, userEmail } = useAuth();
-  const groups = visibleSettingsGroups(isAdmin, canManagePlatform);
+  const { isAdmin, canManagePlatform, userEmail, hasPermission } = useAuth();
+  const groups = visibleSettingsGroups(isAdmin, canManagePlatform, hasPermission('settings_users', 'view'));
 
   return (
     <div className="page-grid">

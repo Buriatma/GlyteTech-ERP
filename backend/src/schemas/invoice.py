@@ -89,6 +89,12 @@ class InvoiceCreate(BaseModel):
     due_date: Optional[date] = None
     supplier_invoice_number: str | None = None
     reference_notes: str | None = None
+    irn: str | None = Field(default=None, max_length=64)
+    acknowledgement_number: str | None = Field(default=None, max_length=32)
+    acknowledgement_date: datetime | None = None
+    signed_qr_payload: str | None = Field(default=None, max_length=10000)
+    eway_bill_number: str | None = Field(default=None, max_length=32)
+    eway_bill_date: datetime | None = None
     tax_inclusive: bool = False
     apply_round_off: bool = False
     discount_type: Literal["percentage", "net"] | None = None
@@ -190,6 +196,12 @@ class InvoiceOut(BaseModel):
     place_of_supply: str | None = None
     supplier_invoice_number: str | None = None
     reference_notes: str | None = None
+    irn: str | None = None
+    acknowledgement_number: str | None = None
+    acknowledgement_date: datetime | None = None
+    signed_qr_payload: str | None = None
+    eway_bill_number: str | None = None
+    eway_bill_date: datetime | None = None
     status: str = "active"
     cancelled_at: datetime | None = None
     credit_status: str = "not_credited"

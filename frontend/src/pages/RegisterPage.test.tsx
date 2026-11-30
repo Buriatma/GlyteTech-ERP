@@ -24,7 +24,7 @@ describe('RegisterPage', () => {
 
   it('says what the app is and that it is free, with the password hint under the button', () => {
     const html = render();
-    expect(html).toContain('<p class="eyebrow">GlyteTech-POS</p>');
+    expect(html).toContain('<p class="eyebrow">GlyteTech-ERP</p>');
     expect(html).toContain('Free GST billing');
     expect(html).toContain('No credit card · No time limit');
     expect(html).not.toContain('Start invoicing');

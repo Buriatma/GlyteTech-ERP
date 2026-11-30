@@ -24,6 +24,53 @@ function normalizeInventoryRows(payload: PaginatedInventoryOut | InventoryRow[] 
   return [];
 }
 
+/** Keep the dashboard usable during rolling deploys where API nodes may return
+ * metrics from the previous response shape (before today_sales/top_customers). */
+function normalizeDashboardMetrics(value: DashboardMetrics): DashboardMetrics {
+  const raw = value as DashboardMetrics & { charts?: Partial<DashboardMetrics['charts']> };
+  return {
+    currency_code: raw.currency_code || 'INR',
+    catalog: {
+      total_products: raw.catalog?.total_products ?? 0,
+      producible_products: raw.catalog?.producible_products ?? 0,
+    },
+    inventory: {
+      tracked_products: raw.inventory?.tracked_products ?? 0,
+      total_units: raw.inventory?.total_units ?? 0,
+      low_stock_count: raw.inventory?.low_stock_count ?? 0,
+      out_of_stock_count: raw.inventory?.out_of_stock_count ?? 0,
+      stock_value: raw.inventory?.stock_value ?? 0,
+    },
+    sales: {
+      sales_invoice_count: raw.sales?.sales_invoice_count ?? 0,
+      purchase_invoice_count: raw.sales?.purchase_invoice_count ?? 0,
+      total_sales: raw.sales?.total_sales ?? 0,
+      total_purchases: raw.sales?.total_purchases ?? 0,
+      this_month_sales: raw.sales?.this_month_sales ?? 0,
+      today_sales: raw.sales?.today_sales ?? 0,
+      average_invoice_value: raw.sales?.average_invoice_value ?? 0,
+    },
+    receivables: {
+      outstanding_amount: raw.receivables?.outstanding_amount ?? 0,
+      overdue_amount: raw.receivables?.overdue_amount ?? 0,
+      overdue_count: raw.receivables?.overdue_count ?? 0,
+      paid_count: raw.receivables?.paid_count ?? 0,
+      partial_count: raw.receivables?.partial_count ?? 0,
+      unpaid_count: raw.receivables?.unpaid_count ?? 0,
+    },
+    payments: {
+      received_total: raw.payments?.received_total ?? 0,
+      paid_total: raw.payments?.paid_total ?? 0,
+      this_month_received: raw.payments?.this_month_received ?? 0,
+    },
+    charts: {
+      monthly: Array.isArray(raw.charts?.monthly) ? raw.charts.monthly : [],
+      top_products: Array.isArray(raw.charts?.top_products) ? raw.charts.top_products : [],
+      top_customers: Array.isArray(raw.charts?.top_customers) ? raw.charts.top_customers : [],
+    },
+  };
+}
+
 /* The API's raw values ("unpaid") read as a field name in a row of prose. */
 const PAYMENT_STATUS_LABEL: Record<Invoice['payment_status'], string> = {
   paid: 'Paid',
@@ -68,8 +115,10 @@ let _dashboardCache: {
 } | null = null;
 
 export default function DashboardPage() {
-  const cached = _dashboardCache && Date.now() - _dashboardCache.ts < 120_000 ? _dashboardCache : null;
-  const [metrics, setMetrics] = useState<DashboardMetrics | null>(cached?.metrics ?? null);
+  const cached = _dashboardCache;
+  const [metrics, setMetrics] = useState<DashboardMetrics | null>(
+    cached?.metrics ? normalizeDashboardMetrics(cached.metrics) : null,
+  );
   const [lowStock, setLowStock] = useState<InventoryRow[]>(cached?.lowStock ?? []);
   const [recentInvoices, setRecentInvoices] = useState<Invoice[]>(cached?.recentInvoices ?? []);
   // The list already holds whole invoices, so previewing one costs no refetch.
@@ -86,7 +135,7 @@ export default function DashboardPage() {
 
     async function loadDashboard() {
       try {
-        if (!_dashboardCache) setLoading(true);
+        if (!_dashboardCache || Date.now() - _dashboardCache.ts >= 120_000) setLoading(true);
         setError('');
         setLoadFailed(false);
         const [metricsRes, inventoryRes, invoicesRes] = await Promise.all([
@@ -102,12 +151,13 @@ export default function DashboardPage() {
         }
 
         const normLow = normalizeInventoryRows(inventoryRes.data);
-        setMetrics(metricsRes.data);
+        const normMetrics = normalizeDashboardMetrics(metricsRes.data);
+        setMetrics(normMetrics);
         setLowStock(normLow);
         setRecentInvoices(invoicesRes.data.items);
         _dashboardCache = {
           ts: Date.now(),
-          metrics: metricsRes.data,
+          metrics: normMetrics,
           lowStock: normLow,
           recentInvoices: invoicesRes.data.items,
         };
@@ -154,6 +204,12 @@ export default function DashboardPage() {
        obvious destination stay plain rather than inventing one. */
     to?: string;
   }> = [
+    {
+      eyebrow: 'Today’s sales',
+      ...(metrics ? money(metrics.sales.today_sales) : { value: null }),
+      width: '120px',
+      copy: 'Sales invoices dated today.',
+    },
     {
       eyebrow: 'Net sales',
       ...(metrics ? money(metrics.sales.total_sales) : { value: null }),
@@ -416,6 +472,36 @@ export default function DashboardPage() {
             <div className="skeleton" role="status" aria-label="Loading" style={{ height: '160px', borderRadius: '18px' }} />
           ) : (
             <TopProductsBars data={metrics.charts.top_products} currencyCode={currencyCode} />
+          )}
+        </article>
+      </section>
+
+      <section className="content-grid content-grid--single">
+        <article className="panel stack">
+          <div className="panel__header">
+            <div>
+              <p className="eyebrow">Customer relationships</p>
+              <h2 className="nav-panel__title">Top customers by revenue</h2>
+            </div>
+            <Link to="/ledgers" className="button button--secondary button--small">View ledgers</Link>
+          </div>
+          {!loading && (metrics?.charts.top_customers?.length ?? 0) === 0 ? (
+            <EmptyState message="Customer rankings appear after you record sales invoices." />
+          ) : null}
+          {loading || !metrics ? (
+            <div className="skeleton" role="status" aria-label="Loading top customers" style={{ height: '160px', borderRadius: '18px' }} />
+          ) : (
+            <div className="table-list">
+              {(metrics.charts.top_customers ?? []).map((customer) => (
+                <div className="table-row" key={`${customer.ledger_id ?? 'walk-in'}-${customer.name}`}>
+                  <div className="table-row__meta">
+                    <strong>{customer.name}</strong>
+                    <span className="table-subtext">{plural(customer.invoice_count, 'invoice')}</span>
+                  </div>
+                  <span className="text-right">{formatCurrency(customer.revenue, currencyCode)}</span>
+                </div>
+              ))}
+            </div>
           )}
         </article>
       </section>

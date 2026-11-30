@@ -49,3 +49,6 @@ class BackupScheduleResponse(BaseModel):
     # mailed is a different problem from one that never got written.
     last_email_status: str | None = None
     last_email_detail: str | None = None
+    last_drill_at: datetime | None = None
+    last_drill_status: str | None = None
+    last_drill_detail: str | None = None

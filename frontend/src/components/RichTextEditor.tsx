@@ -1,43 +1,48 @@
 import { useEffect, useRef } from 'react';
 import { Bold, Eraser, Italic, List, ListOrdered, Underline } from 'lucide-react';
+import { sanitizeRichHtml } from '../utils/richText';
 
-interface RichTextEditorProps {
-  id?: string;
+export default function RichTextEditor({
+  value,
+  onChange,
+  label,
+  id,
+  placeholder,
+}: {
   value: string;
-  onChange: (html: string) => void;
+  onChange: (value: string) => void;
+  label?: string;
+  id?: string;
   placeholder?: string;
-}
-
-export default function RichTextEditor({ id, value, onChange, placeholder }: RichTextEditorProps) {
+}) {
   const editorRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const el = editorRef.current;
-    if (!el) return;
-    if (el.innerHTML !== value) {
-      el.innerHTML = value || '';
+    const editor = editorRef.current;
+    if (editor && document.activeElement !== editor) {
+      const safe = sanitizeRichHtml(value);
+      if (editor.innerHTML !== safe) editor.innerHTML = safe;
     }
   }, [value]);
 
-  const exec = (cmd: string) => {
+  function run(command: 'bold' | 'italic' | 'underline' | 'insertUnorderedList' | 'insertOrderedList' | 'removeFormat') {
     editorRef.current?.focus();
-    document.execCommand(cmd, false);
-    if (editorRef.current) {
-      onChange(editorRef.current.innerHTML);
-    }
-  };
+    document.execCommand(command);
+    const editor = editorRef.current;
+    if (editor) onChange(sanitizeRichHtml(editor.innerHTML));
+  }
 
   return (
-    <div className="rte-wrap">
-      <div className="rte-toolbar" role="toolbar" aria-label="Formatting options">
-        <button type="button" className="rte-btn" onClick={() => exec('bold')} title="Bold"><Bold size={13} /></button>
-        <button type="button" className="rte-btn" onClick={() => exec('italic')} title="Italic"><Italic size={13} /></button>
-        <button type="button" className="rte-btn" onClick={() => exec('underline')} title="Underline"><Underline size={13} /></button>
-        <span className="rte-sep" />
-        <button type="button" className="rte-btn" onClick={() => exec('insertUnorderedList')} title="Bullet List"><List size={13} /></button>
-        <button type="button" className="rte-btn" onClick={() => exec('insertOrderedList')} title="Numbered List"><ListOrdered size={13} /></button>
-        <span className="rte-sep" />
-        <button type="button" className="rte-btn" onClick={() => exec('removeFormat')} title="Clear Formatting"><Eraser size={13} /></button>
+    <div className="rte-wrap rich-editor">
+      <div className="rte-toolbar" role="toolbar" aria-label={`${label ?? placeholder ?? 'Text'} formatting`}>
+        <button type="button" className="rte-btn" title="Bold" aria-label="Bold" onMouseDown={(event) => event.preventDefault()} onClick={() => run('bold')}><Bold size={13} /></button>
+        <button type="button" className="rte-btn" title="Italic" aria-label="Italic" onMouseDown={(event) => event.preventDefault()} onClick={() => run('italic')}><Italic size={13} /></button>
+        <button type="button" className="rte-btn" title="Underline" aria-label="Underline" onMouseDown={(event) => event.preventDefault()} onClick={() => run('underline')}><Underline size={13} /></button>
+        <span className="rte-sep" aria-hidden="true" />
+        <button type="button" className="rte-btn" title="Bulleted list" aria-label="Bulleted list" onMouseDown={(event) => event.preventDefault()} onClick={() => run('insertUnorderedList')}><List size={13} /></button>
+        <button type="button" className="rte-btn" title="Numbered list" aria-label="Numbered list" onMouseDown={(event) => event.preventDefault()} onClick={() => run('insertOrderedList')}><ListOrdered size={13} /></button>
+        <span className="rte-sep" aria-hidden="true" />
+        <button type="button" className="rte-btn" title="Clear formatting" aria-label="Clear formatting" onMouseDown={(event) => event.preventDefault()} onClick={() => run('removeFormat')}><Eraser size={13} /></button>
       </div>
       <div
         id={id}
@@ -45,8 +50,12 @@ export default function RichTextEditor({ id, value, onChange, placeholder }: Ric
         className="rte-editor"
         contentEditable
         suppressContentEditableWarning
-        data-placeholder={placeholder || 'Add rich item description, specs, or warranty notes…'}
-        onInput={(e) => onChange(e.currentTarget.innerHTML)}
+        role="textbox"
+        aria-label={label ?? placeholder ?? 'Rich text editor'}
+        aria-multiline="true"
+        data-placeholder={placeholder ?? label ?? 'Write a term or condition…'}
+        onInput={(event) => onChange(event.currentTarget.innerHTML)}
+        onBlur={(event) => onChange(sanitizeRichHtml(event.currentTarget.innerHTML))}
       />
     </div>
   );

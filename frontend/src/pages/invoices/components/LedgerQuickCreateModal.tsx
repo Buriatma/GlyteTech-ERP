@@ -17,13 +17,14 @@ import {
   type OpeningBalanceSide,
 } from '../../../utils/openingBalance';
 
-function createInitialLedgerForm(): LedgerCreate {
+function createInitialLedgerForm(voucherType: string = 'sales'): LedgerCreate {
   return {
     name: '',
     address: '',
     gst: '',
     pan: '',
     party_type: null,
+    account_type: voucherType === 'purchase' ? 'supplier' : 'customer',
     opening_balance: null,
     phone_number: '',
     email: '',
@@ -90,7 +91,7 @@ export default function LedgerQuickCreateModal({ voucherType = 'sales' }: { vouc
   const closeLedgerCreateModal = useInvoiceComposerStore((state) => state.closeLedgerCreateModal);
   const setSelectedLedgerId = useInvoiceComposerStore((state) => state.setSelectedLedgerId);
   const setFeedbackSuccess = useInvoiceComposerStore((state) => state.setFeedbackSuccess);
-  const [ledgerForm, setLedgerForm] = useState<LedgerCreate>(createInitialLedgerForm());
+  const [ledgerForm, setLedgerForm] = useState<LedgerCreate>(() => createInitialLedgerForm(voucherType));
   const [ledgerOpeningBalanceSide, setLedgerOpeningBalanceSide] = useState<OpeningBalanceSide>('debit');
   const [ledgerSubmitting, setLedgerSubmitting] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -111,7 +112,7 @@ export default function LedgerQuickCreateModal({ voucherType = 'sales' }: { vouc
   });
 
   function resetForm() {
-    setLedgerForm(createInitialLedgerForm());
+    setLedgerForm(createInitialLedgerForm(voucherType));
     currentGst.current = '';
     setLedgerOpeningBalanceSide('debit');
     setDetailsOpen(false);
@@ -156,6 +157,7 @@ export default function LedgerQuickCreateModal({ voucherType = 'sales' }: { vouc
         gst: ledgerForm.gst.trim().toUpperCase(),
         pan: ledgerForm.pan.trim().toUpperCase(),
         party_type: ledgerForm.party_type,
+        account_type: ledgerForm.account_type,
         opening_balance: ledgerForm.opening_balance,
         phone_number: ledgerForm.phone_number.trim(),
         email: ledgerForm.email.trim(),

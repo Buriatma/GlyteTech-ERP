@@ -1,6 +1,14 @@
 import axios from 'axios';
 import api, { getApiErrorMessage } from '../../api/client';
-import type { PaginatedSerials, ScanResult, SerialStatus } from './types';
+import type { PaginatedSerials, ScanResult, Serial, SerialStatus } from './types';
+
+export async function updateSerialWarranty(
+  serialId: number,
+  dates: { warranty_start_date: string | null; warranty_expiry_date: string | null },
+): Promise<Serial> {
+  const response = await api.patch<Serial>(`/serials/${serialId}/warranty`, dates);
+  return response.data;
+}
 
 export type AvailableSerialFilters = {
   productId: number;

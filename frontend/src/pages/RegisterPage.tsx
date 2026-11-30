@@ -109,7 +109,7 @@ export default function RegisterPage() {
   return (
     <AuthLayout title="Create account">
       <div>
-        <p className="eyebrow">GlyteTech-POS</p>
+        <p className="eyebrow">GlyteTech-ERP</p>
         <h2 className="page-title">Free GST billing</h2>
         <p className="section-copy muted-text" style={{ margin: '4px 0 0' }}>No credit card · No time limit</p>
         <p className="section-copy">

@@ -9,6 +9,7 @@ from src.core.security import decode_token, session_revoked
 from src.db.session import get_db
 from src.db.tenant_context import set_tenant_context
 from src.models.company import CompanyProfile
+from src.models.company_membership import CompanyMembership
 from src.models.user import User, UserRole
 from src.services.company_accounts import seed_default_cash_account
 from src.services.company_access import (
@@ -16,6 +17,7 @@ from src.services.company_access import (
     company_role,
     first_accessible_company,
     is_platform_admin,
+    legacy_default_company,
 )
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
@@ -120,6 +122,7 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
     # now -- not when the access token happens to expire.
     if user.is_active is False or session_revoked(user.sessions_valid_after, payload):
         raise credentials_exception
+    db.info["audit_actor_id"] = user.id
     return user
 
 
@@ -174,6 +177,9 @@ def act_for_company(db: Session, company: CompanyProfile, user: User | None = No
     every later one -- a handler's mid-request commit does not lose it.
     """
     set_tenant_context(db, company_id=company.id, user_id=getattr(user, "id", None))
+    db.info["audit_company_id"] = company.id
+    if user is not None:
+        db.info["audit_actor_id"] = user.id
     return company
 
 
@@ -218,9 +224,9 @@ def _resolve_active_company(
             db.refresh(current_user)
 
     if requested_company_id is not None:
-        # Shared hosting answers 403 before looking the id up, so a missing
-        # company and someone else's company are indistinguishable.
-        if shared and not can_access_company(db, current_user, requested_company_id):
+        # Answer 403 before looking the id up, so a missing company and one the
+        # user cannot access are indistinguishable.
+        if not can_access_company(db, current_user, requested_company_id):
             raise _company_forbidden()
         requested_company = db.query(CompanyProfile).filter(CompanyProfile.id == requested_company_id).first()
         if not requested_company:
@@ -230,42 +236,49 @@ def _resolve_active_company(
         return requested_company
 
     if current_user.active_company_id is not None and (
-        not shared or can_access_company(db, current_user, current_user.active_company_id)
+        can_access_company(db, current_user, current_user.active_company_id)
     ):
         active_company = db.query(CompanyProfile).filter(CompanyProfile.id == current_user.active_company_id).first()
         if active_company:
             return active_company
 
-    if shared:
-        # Never another tenant's company, and never a blank one conjured up on
-        # the user's behalf: no membership means they must create a company.
-        fallback_company = first_accessible_company(db, current_user)
-        if fallback_company is None:
-            raise company_required_error()
-        _persist_active_company(fallback_company.id)
-        return fallback_company
-
-    fallback_company = db.query(CompanyProfile).order_by(CompanyProfile.id.asc()).first()
+    fallback_company = first_accessible_company(db, current_user)
     if fallback_company is None:
-        fallback_company = CompanyProfile(
-            name="",
-            address="",
-            gst="",
-            phone_number="",
-            currency_code="INR",
-            email="",
-            website="",
-            bank_name="",
-            branch_name="",
-            account_name="",
-            account_number="",
-            ifsc_code="",
-        )
-        db.add(fallback_company)
-        db.flush()
-        seed_default_cash_account(db, fallback_company)
-        db.commit()
-        db.refresh(fallback_company)
+        if shared:
+            # Never another tenant's company, and never a blank one conjured up
+            # on a shared tenant's behalf.
+            raise company_required_error()
+        fallback_company = legacy_default_company(db)
+        if fallback_company is not None:
+            # Preserve the old single-tenant landing company for a newly
+            # authenticated user, while recording that access explicitly.
+            from src.services.company_access import add_membership
+            add_membership(db, current_user, fallback_company, current_user.role)
+            db.commit()
+        # The first company for a single-tenant installation belongs to its first
+        # authenticated user. Give that user an explicit admin membership.
+        if fallback_company is None:
+            from src.services.company_access import add_membership
+            fallback_company = CompanyProfile(
+                name="",
+                address="",
+                gst="",
+                phone_number="",
+                currency_code="INR",
+                email="",
+                website="",
+                bank_name="",
+                branch_name="",
+                account_name="",
+                account_number="",
+                ifsc_code="",
+            )
+            db.add(fallback_company)
+            db.flush()
+            add_membership(db, current_user, fallback_company, UserRole.admin)
+            seed_default_cash_account(db, fallback_company)
+            db.commit()
+            db.refresh(fallback_company)
 
     _persist_active_company(fallback_company.id)
     return fallback_company
@@ -286,24 +299,13 @@ def require_roles(*roles: UserRole):
 
 
 def require_company_role(*roles: UserRole):
-    """Require one of ``roles`` inside the active company.
-
-    Single tenant: exactly require_roles -- the global role, nothing else
-    resolved. Shared hosting: the user's membership role in the company this
-    request acts on (X-Company-Id, else the selected one), so being an admin of
-    your own company grants nothing in anyone else's.
-    """
+    """Require one of ``roles`` in the active company membership."""
     def checker(
         request: Request = None,  # type: ignore[assignment]
         db: Session = Depends(get_db),
         current_user: User = Depends(get_current_user),
         requested_company_id: int | None = Depends(get_requested_company_id),
     ):
-        if not settings.is_shared_hosting:
-            if current_user.role not in roles:
-                raise HTTPException(status_code=403, detail="Insufficient permissions")
-            return current_user
-
         company = get_active_company(
             request=request,
             db=db,
@@ -347,17 +349,20 @@ def require_permission(module: str, action: str):
         current_user: User = Depends(get_current_user),
         requested_company_id: int | None = Depends(get_requested_company_id),
     ):
-        effective_role = current_user.role
-        if settings.is_shared_hosting:
-            company = get_active_company(
-                request=request,
-                db=db,
-                current_user=current_user,
-                requested_company_id=requested_company_id,
-            )
-            effective_role = company_role(db, current_user, company.id)
+        company = get_active_company(
+            request=request,
+            db=db,
+            current_user=current_user,
+            requested_company_id=requested_company_id,
+        )
+        effective_role = company_role(db, current_user, company.id)
+        membership = db.query(CompanyMembership).filter(
+            CompanyMembership.user_id == current_user.id,
+            CompanyMembership.company_id == company.id,
+        ).first()
+        effective_permissions = membership.permissions if membership else None
 
-        if not user_has_permission(effective_role, current_user.permissions, module, action):
+        if not user_has_permission(effective_role, effective_permissions, module, action):
             raise HTTPException(
                 status_code=403,
                 detail=f"Missing permission: {module}.{action}",

@@ -529,7 +529,7 @@ def public_share_page(
         # draws the sender's logo. Both routes still answer on their own — the
         # logo is what a chat app fetches for the og:image below.
         og={
-            "site_name": summary.company_name or "GlyteTech-POS",
+            "site_name": summary.company_name or "GlyteTech-ERP",
             "title": f"{summary.title} · {summary.company_name}".strip(" ·"),
             "description": " · ".join(description_parts),
             "url": f"{origin}{base}",
