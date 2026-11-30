@@ -10217,3 +10217,56 @@ a.ledger-chip:focus-visible {
     min-height: 44px;
   }
 }
+
+/* Compact, app-like density. Keep touch targets accessible on small screens. */
+html {
+  font-size: 15px;
+}
+
+.page-header {
+  height: 48px;
+  padding-inline: clamp(12px, 2vw, 24px);
+}
+
+.page-frame {
+  gap: 14px;
+  padding: 22px clamp(14px, 2.2vw, 28px) 32px;
+}
+
+.page-title {
+  font-size: clamp(1.45rem, 2.3vw, 2rem);
+  line-height: 1.12;
+}
+
+.nav-panel__title {
+  font-size: 1.08rem;
+}
+
+.page-grid,
+.stats-grid,
+.content-grid,
+.two-column-grid {
+  gap: 14px;
+}
+
+.section-card {
+  border-radius: 20px;
+}
+
+@media (max-width: 767px) {
+  html { font-size: 14px; }
+  .page-header { height: 48px; padding-inline: 10px; }
+  .page-frame { gap: 12px; padding: 14px 12px 24px; }
+  .page-title { font-size: clamp(1.35rem, 6vw, 1.7rem); }
+  .page-hero { align-items: flex-start; flex-wrap: wrap; gap: 10px; }
+  .page-hero > :not(:first-child) { flex-shrink: 1; }
+  .stats-grid,
+  .two-column-grid { grid-template-columns: minmax(0, 1fr); }
+  .content-grid,
+  .content-grid--aside-form { grid-template-columns: minmax(0, 1fr); }
+  .content-grid--aside-form > :first-child { position: static; max-height: none; overflow: visible; }
+  .page-header__github,
+  .page-header__help,
+  .page-header__feedback { margin-left: 4px; }
+  .theme-toggle { min-width: 44px; min-height: 44px; }
+}
