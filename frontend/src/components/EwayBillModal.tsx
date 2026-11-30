@@ -6,6 +6,14 @@ import { useAuth } from '../context/AuthContext';
 import ModalCloseButton from './ModalCloseButton';
 import type { CompanyProfile, Invoice } from '../types/api';
 import { COMPANY_ADDRESS_PATH, hasCompanyAddress } from '../utils/companySetup';
+import {
+  ROAD_MODE,
+  SUB_SUPPLY_EXPORT,
+  ewayBillPayload,
+  showDispatchState,
+  showShipToState,
+  showTransportDoc,
+} from '../utils/ewayBillForm';
 
 // ── Types matching the backend schemas ──
 
@@ -71,7 +79,6 @@ type TransporterProfile = {
 // ── Constants ──
 
 // Values are the NIC subSupplyType codes the portal allows on a Tax Invoice.
-const SUB_SUPPLY_EXPORT = '3';
 const SUB_SUPPLY_TYPES = [
   { value: '1', label: 'Supply' },
   { value: SUB_SUPPLY_EXPORT, label: 'Export' },
@@ -86,7 +93,6 @@ const TRANSACTION_TYPES = [
   { value: '4', label: 'Combination of 2 and 3' },
 ];
 
-const ROAD_MODE = '1';
 const TRANSPORT_MODES = [
   { value: ROAD_MODE, label: '🚛 Road' },
   { value: '2', label: '🚂 Rail' },
@@ -254,12 +260,8 @@ export default function EwayBillModal({ invoice, challan, onClose }: Props) {
     setFormErrors([]);
 
     try {
-      // The actual-state fields only apply to the transaction types that show them.
-      const payload = {
-        ...form,
-        dispatch_state_code: showDispatchState(form) ? form.dispatch_state_code : form.seller_state_code,
-        ship_to_state_code: showShipToState(form) ? form.ship_to_state_code : form.buyer_state_code,
-      };
+      // Fields the form hides (actual states, a road trip's transport document) aren't sent.
+      const payload = ewayBillPayload(form);
 
       const res = await api.post(`${apiBase}/eway-bill/generate`, payload, {
         responseType: 'blob',
@@ -561,8 +563,8 @@ export default function EwayBillModal({ invoice, challan, onClose }: Props) {
                   />
                 )}
               </Field>
-              {!isRoad && textField('transport_doc_no', 'Transport Document Number', { maxLength: 15, placeholder: 'RR, airway bill or bill of lading no.' })}
-              {!isRoad && textField('transport_doc_date', 'Transport Document Date', { type: 'date' })}
+              {showTransportDoc(form) && textField('transport_doc_no', 'Transport Document Number', { maxLength: 15, placeholder: 'RR, airway bill or bill of lading no.' })}
+              {showTransportDoc(form) && textField('transport_doc_date', 'Transport Document Date', { type: 'date' })}
               {textField('transporter_name', 'Transporter Name', { placeholder: 'Transport company name' })}
               {textField('transporter_gstin', 'Transporter GSTIN', { upper: true, maxLength: 15, placeholder: isRoad ? 'Required if no vehicle number' : 'Optional' })}
             </div>
@@ -599,14 +601,4 @@ export default function EwayBillModal({ invoice, challan, onClose }: Props) {
       </div>
     </div>
   );
-}
-
-// NIC only separates the actual from-state on a Dispatch From movement, and the
-// actual to-state on a Ship To movement or an export.
-function showDispatchState(form: EwayBillFormData) {
-  return form.transaction_type === '3' || form.transaction_type === '4';
-}
-
-function showShipToState(form: EwayBillFormData) {
-  return form.transaction_type === '2' || form.transaction_type === '4' || form.sub_supply_type === SUB_SUPPLY_EXPORT;
 }
