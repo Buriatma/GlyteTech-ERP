@@ -85,7 +85,7 @@ describe('resetFilters', () => {
     expect(state.allowAllFY).toBe(false);
     expect(state.showCancelled).toBe(false);
     expect(state.searchDescription).toBe(false);
-    expect(state.voucherType).toBe('all');
+    expect(state.voucherType).toBe('sales');
     expect(state.dateFrom).toBe('');
     expect(state.dateTo).toBe('');
     expect(state.productId).toBeNull();

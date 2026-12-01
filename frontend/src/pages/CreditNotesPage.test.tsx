@@ -62,7 +62,7 @@ describe('CreditNotesPage', () => {
   it('has one h1, the Sales eyebrow and the New credit note button', () => {
     const html = renderPage();
     expect(html.match(/<h1/g)).toHaveLength(1);
-    expect(html).toContain('>Credit / Debit Notes</h1>');
+    expect(html).toContain('>Credit Notes</h1>');
     expect(html).toContain('>Sales</p>');
     expect(html).toContain('New credit note');
     expect(html).toContain('Export CSV');

@@ -133,9 +133,12 @@ export default function Sidebar({ isOpen = false, onClose, onOpen }: SidebarProp
 
       <nav className="sidebar__nav" id="sidebar-nav" aria-label="Sidebar navigation">
         {setupRequired && (
-          <p className="sidebar__setup-note" role="note">
-            Save your company details to open the rest of the app.
-          </p>
+          <div className="stack">
+            <p className="sidebar__setup-note" role="note">
+              Save your company details to open the rest of the app.
+            </p>
+            {renderLeaf(SETTINGS_ENTRY, ' sidebar__link--settings')}
+          </div>
         )}
         {entries.map((entry) => {
           if (entry.kind === 'link') return renderLeaf(entry);
