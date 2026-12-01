@@ -139,11 +139,11 @@ describe('visiblePrimaryNav', () => {
       );
       expect(purchase?.kind).toBe('section');
       expect(purchase?.kind === 'section' && purchase.children.map((c) => c.to)).toEqual([
+        '/purchase-compose',
+        '/purchase-view',
         '/purchase-orders',
-        '/invoices?type=purchase',
-        '/invoices-view?type=purchase',
         '/payables',
-        '/credit-notes?note_type=debit',
+        '/debit-notes',
       ]);
     }
   });
@@ -295,8 +295,9 @@ describe('sectionIdForPath', () => {
 
   it('follows a child route up to its section', () => {
     expect(sectionIdForPath('/cash-bank/accounts')).toBe('accounting');
-    expect(sectionIdForPath('/reminders', '?tab=amc')).toBe('amc-reminders');
-    expect(sectionIdForPath('/credit-notes', '?note_type=debit')).toBe('purchase');
+    expect(sectionIdForPath('/amc')).toBe('amc-reminders');
+    expect(sectionIdForPath('/debit-notes')).toBe('purchase');
+    expect(sectionIdForPath('/purchase-view')).toBe('purchase');
     expect(sectionIdForPath('/credit-notes')).toBe('sales');
   });
 

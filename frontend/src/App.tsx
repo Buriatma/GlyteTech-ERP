@@ -374,7 +374,9 @@ function AppRoutes() {
       <Route path="/job-sheets/*" element={<Protected><CompanyRequired><Layout><JobSheetsPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/accounting" element={<Protected><CompanyRequired><Layout><AccountingPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/accounting/*" element={<Protected><CompanyRequired><Layout><AccountingPage /></Layout></CompanyRequired></Protected>} />
-      <Route path="/reminders" element={<Protected><CompanyRequired><Layout><RemindersPage /></Layout></CompanyRequired></Protected>} />
+      <Route path="/reminders" element={<Protected><CompanyRequired><Layout><RemindersPage key="reminders-queue" forcedTab="queue" /></Layout></CompanyRequired></Protected>} />
+      <Route path="/amc" element={<Protected><CompanyRequired><Layout><RemindersPage key="amc-contracts" forcedTab="amc" /></Layout></CompanyRequired></Protected>} />
+      <Route path="/reminders/settings" element={<Protected><CompanyRequired><Layout><RemindersPage key="reminders-settings" forcedTab="settings" /></Layout></CompanyRequired></Protected>} />
       <Route path="/purchase-orders" element={<Protected><CompanyRequired><Layout><PurchaseOrdersPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/payables" element={<Protected><CompanyRequired><Layout><PayablesPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/gstr2b" element={<Protected><CompanyRequired><Layout><Gstr2bPage /></Layout></CompanyRequired></Protected>} />
@@ -392,14 +394,17 @@ function AppRoutes() {
       <Route path="/tds" element={<Protected><CompanyRequired><Layout><TdsReportPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/cash-bank" element={<Protected><CompanyRequired><Layout><CashBankPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/cash-bank/accounts" element={<Protected><CompanyRequired><Layout><CashBankAccountsPage /></Layout></CompanyRequired></Protected>} />
-      <Route path="/invoices" element={<Protected><CompanyRequired><Layout><InvoicesPage /></Layout></CompanyRequired></Protected>} />
+      <Route path="/invoices" element={<Protected><CompanyRequired><Layout><InvoicesPage key="sales-composer" forcedVoucherType="sales" /></Layout></CompanyRequired></Protected>} />
+      <Route path="/purchase-compose" element={<Protected><CompanyRequired><Layout><InvoicesPage key="purchase-composer" forcedVoucherType="purchase" /></Layout></CompanyRequired></Protected>} />
       <Route path="/quotations" element={<Protected><CompanyRequired><Layout><QuotationsPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/delivery-challans" element={<Protected><CompanyRequired><Layout><DeliveryChallansPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/delivery-challans/new" element={<Protected><CompanyRequired><Layout><DeliveryChallanFormPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/delivery-challans/:id/edit" element={<Protected><CompanyRequired><Layout><DeliveryChallanFormPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/invoice-dues" element={<Protected><CompanyRequired><Layout><InvoiceDuesPage /></Layout></CompanyRequired></Protected>} />
-      <Route path="/invoices-view" element={<Protected><CompanyRequired><Layout><InvoicesAdvancedView /></Layout></CompanyRequired></Protected>} />
-      <Route path="/credit-notes" element={<Protected><CompanyRequired><Layout><CreditNotesPage /></Layout></CompanyRequired></Protected>} />
+      <Route path="/invoices-view" element={<Protected><CompanyRequired><Layout><InvoicesAdvancedView key="sales-feed" forcedVoucherType="sales" /></Layout></CompanyRequired></Protected>} />
+      <Route path="/purchase-view" element={<Protected><CompanyRequired><Layout><InvoicesAdvancedView key="purchase-feed" forcedVoucherType="purchase" /></Layout></CompanyRequired></Protected>} />
+      <Route path="/credit-notes" element={<Protected><CompanyRequired><Layout><CreditNotesPage key="credit-notes" forcedMode="credit" /></Layout></CompanyRequired></Protected>} />
+      <Route path="/debit-notes" element={<Protected><CompanyRequired><Layout><CreditNotesPage key="debit-notes" forcedMode="debit" /></Layout></CompanyRequired></Protected>} />
       <Route path="/marketplace" element={<Protected><CompanyRequired><Layout><Suspense fallback={<div className="empty-state">Loading marketplace…</div>}><MarketplaceBrowsePage /></Suspense></Layout></CompanyRequired></Protected>} />
       <Route path="/marketplace/listings" element={<Protected><CompanyRequired><Layout><MyListingsPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/marketplace/orders" element={<Protected><CompanyRequired><Layout><MarketplaceOrdersPage /></Layout></CompanyRequired></Protected>} />

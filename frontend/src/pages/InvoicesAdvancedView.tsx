@@ -74,7 +74,7 @@ function computePreset(preset: DatePreset): { from: string; to: string } {
   }
 }
 
-export default function InvoicesAdvancedView() {
+export default function InvoicesAdvancedView({ forcedVoucherType }: { forcedVoucherType?: 'sales' | 'purchase' }) {
   const { activeFY, loading: fyLoading } = useFY();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -215,6 +215,7 @@ export default function InvoicesAdvancedView() {
 
   // Sync ?product_id and ?type=purchase|sales from URL into store
   const urlType = searchParams.get('type');
+  const activeVoucherType = forcedVoucherType ?? voucherType;
   useEffect(() => {
     const urlProductId = searchParams.get('product_id');
     if (urlProductId !== null) {
@@ -228,11 +229,17 @@ export default function InvoicesAdvancedView() {
   }, []);
 
   useEffect(() => {
-    if (urlType === 'purchase' || urlType === 'sales') {
-      setVoucherType(urlType);
+    if (forcedVoucherType) {
+      setVoucherType(forcedVoucherType);
+      setPage(1);
+    } else if (urlType === 'purchase') {
+      setVoucherType('purchase');
+      setPage(1);
+    } else if (!searchParams.get('search')) {
+      setVoucherType('sales');
       setPage(1);
     }
-  }, [urlType, setVoucherType, setPage]);
+  }, [forcedVoucherType, urlType, searchParams, setVoucherType, setPage]);
 
   // Sync ?search= from URL into store on mount.
   //
@@ -323,7 +330,7 @@ export default function InvoicesAdvancedView() {
   const financialYearId = shouldUseAllFY ? undefined : activeFY?.id;
 
   const invoicesQuery = useQuery({
-    queryKey: invoiceQueryKeys.list(page, pageSize, invoiceSearch, showCancelled, financialYearId, productId ?? undefined, searchDescription, voucherType, dateFrom, dateTo),
+    queryKey: invoiceQueryKeys.list(page, pageSize, invoiceSearch, showCancelled, financialYearId, productId ?? undefined, searchDescription, activeVoucherType, dateFrom, dateTo),
     queryFn: () => fetchInvoicePage({
       page,
       pageSize,
@@ -332,7 +339,7 @@ export default function InvoicesAdvancedView() {
       financialYearId,
       productId: productId ?? undefined,
       includeDescription: searchDescription,
-      voucherType,
+      voucherType: activeVoucherType,
       dateFrom,
       dateTo,
     }),
@@ -428,8 +435,9 @@ export default function InvoicesAdvancedView() {
     );
   }
 
+  const defaultVoucherType = forcedVoucherType ?? (urlType === 'purchase' ? 'purchase' : 'sales');
   const activeFilterCount = [
-    voucherType !== 'all',
+    activeVoucherType !== defaultVoucherType,
     Boolean(dateFrom),
     Boolean(dateTo),
     allowAllFY,
@@ -437,14 +445,15 @@ export default function InvoicesAdvancedView() {
     showCancelled,
   ].filter(Boolean).length;
   const isFiltered = isInvoiceFeedFiltered(invoiceSearch, activeFilterCount, productId);
+  const isPurchasePage = activeVoucherType === 'purchase';
 
   return (
     <div className="invoice-feed-view stack">
       <section className="panel invoice-feed-view__header">
         <div className="panel__header">
           <div>
-            <p className="eyebrow">Invoices</p>
-            <h1 className="page-title" style={{ margin: 0 }}>Invoice Feed</h1>
+            <p className="eyebrow">{isPurchasePage ? 'Purchases' : 'Sales'}</p>
+            <h1 className="page-title" style={{ margin: 0 }}>{isPurchasePage ? 'Purchase Feed' : 'Invoice Feed'}</h1>
           </div>
 
           {/* View switcher — segmented tabs, kept separate from the action buttons */}
@@ -537,18 +546,20 @@ export default function InvoicesAdvancedView() {
         <div className="invoice-feed-view__advanced">
         {/* Filters: voucher type, date range, presets, toggles */}
         <div className="invoice-feed-view__filters">
-          <label className="invoice-feed-view__field">
-            <span className="invoice-feed-view__field-label">Voucher type</span>
-            <select
-              className="input"
-              value={voucherType}
-              onChange={(e) => setVoucherType(e.target.value as typeof voucherType)}
-            >
-              <option value="all">All</option>
-              <option value="sales">Sales</option>
-              <option value="purchase">Purchase</option>
-            </select>
-          </label>
+          {!forcedVoucherType ? (
+            <label className="invoice-feed-view__field">
+              <span className="invoice-feed-view__field-label">Voucher type</span>
+              <select
+                className="input"
+                value={voucherType}
+                onChange={(e) => setVoucherType(e.target.value as typeof voucherType)}
+              >
+                <option value="all">All</option>
+                <option value="sales">Sales</option>
+                <option value="purchase">Purchase</option>
+              </select>
+            </label>
+          ) : null}
 
           <label className="invoice-feed-view__field">
             <span className="invoice-feed-view__field-label">From date</span>

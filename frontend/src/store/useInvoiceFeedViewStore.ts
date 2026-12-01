@@ -43,7 +43,7 @@ const initialFilters = {
   allowAllFY: false,
   page: 1,
   productId: null as number | null,
-  voucherType: 'all' as VoucherTypeFilter,
+  voucherType: 'sales' as VoucherTypeFilter,
   dateFrom: '',
   dateTo: '',
 };

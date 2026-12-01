@@ -63,5 +63,5 @@ class CompanyProfile(Base):
     # forest produce, motor vehicles and similar goods (#769).
     enable_tcs = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     # Allow billing items when stock is 0 or insufficient, letting inventory go negative.
-    allow_negative_stock = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    allow_negative_stock = Column(Boolean, nullable=False, default=True, server_default=text("true"))
     terms = relationship("CompanyTerm", back_populates="company", order_by="CompanyTerm.serial_number", cascade="all, delete-orphan")

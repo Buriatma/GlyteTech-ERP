@@ -56,12 +56,12 @@ function createQuantityKey(invoiceId: number, invoiceItemId: number) {
   return `${invoiceId}:${invoiceItemId}`;
 }
 
-export default function CreditNotesPage() {
+export default function CreditNotesPage({ forcedMode }: { forcedMode?: 'credit' | 'debit' }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const queryLedgerId = searchParams.get('ledger') || '';
   const queryInvoiceId = searchParams.get('invoice') || '';
   const queryNoteType = searchParams.get('note_type');
-  const isDebitMode = queryNoteType === 'debit';
+  const isDebitMode = forcedMode ? forcedMode === 'debit' : queryNoteType === 'debit';
 
   const [company, setCompany] = useState<CompanyProfile | null>(null);
   const [ledgers, setLedgers] = useState<Ledger[]>([]);

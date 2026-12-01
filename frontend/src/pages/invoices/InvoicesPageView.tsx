@@ -129,7 +129,7 @@ function useComposerBarHeight(): (element: HTMLElement | null) => void {
   return setBar;
 }
 
-export default function InvoicesPage() {
+export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?: 'sales' | 'purchase' }) {
   const composerBarRef = useComposerBarHeight();
   const { activeFY } = useFY();
   const queryClient = useQueryClient();
@@ -161,7 +161,7 @@ export default function InvoicesPage() {
   const [company, setCompany] = useState<CompanyProfile | null>(null);
   const [companyAccounts, setCompanyAccounts] = useState<CompanyAccount[]>([]);
   const [voucherType, setVoucherType] = useState<ComposerVoucherType>(() =>
-    searchParams.get('type') === 'purchase' ? 'purchase' : 'sales',
+    forcedVoucherType ?? (searchParams.get('type') === 'purchase' ? 'purchase' : 'sales'),
   );
   const isQuote = isQuotationVoucher(voucherType);
   const isSaleLike = isSaleLikeVoucher(voucherType);
@@ -408,11 +408,15 @@ export default function InvoicesPage() {
 
   // Handle ?edit=<id> query param — triggered from invoice feed or any other page
   useEffect(() => {
+    if (forcedVoucherType) {
+      setVoucherType(forcedVoucherType);
+      return;
+    }
     const typeParam = searchParams.get('type');
     if (typeParam === 'purchase' || typeParam === 'sales') {
       setVoucherType(typeParam);
     }
-  }, [searchParams]);
+  }, [forcedVoucherType, searchParams]);
 
   useEffect(() => {
     const editId = searchParams.get('edit');

@@ -106,16 +106,16 @@ interface ReminderSettingsData {
   last_run_at: string | null;
 }
 
-export default function RemindersPage() {
+export default function RemindersPage({ forcedTab }: { forcedTab?: TabKey }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const paramTab = searchParams.get('tab');
-  const initialTab: TabKey = paramTab === 'amc' || paramTab === 'settings' ? paramTab : 'queue';
+  const initialTab: TabKey = forcedTab ?? (paramTab === 'amc' || paramTab === 'settings' ? paramTab : 'queue');
   const [tab, setTabState] = useState<TabKey>(initialTab);
 
   useEffect(() => {
-    const nextTab: TabKey = paramTab === 'amc' || paramTab === 'settings' ? paramTab : 'queue';
+    const nextTab: TabKey = forcedTab ?? (paramTab === 'amc' || paramTab === 'settings' ? paramTab : 'queue');
     setTabState(nextTab);
-  }, [paramTab]);
+  }, [forcedTab, paramTab]);
 
   function setTab(next: TabKey) {
     setTabState(next);

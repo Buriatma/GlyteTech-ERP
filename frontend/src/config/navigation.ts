@@ -155,11 +155,11 @@ export const PRIMARY_NAV: NavEntry[] = [
     label: 'Purchases',
     icon: ShoppingCart,
     children: [
-      { to: '/purchase-orders', label: 'Purchase Orders', title: 'Purchase Orders', icon: ClipboardList },
-      { to: '/invoices?type=purchase', label: 'Purchase Composer', title: 'Purchase Bills Composer', icon: FileText },
-      { to: '/invoices-view?type=purchase', label: 'Purchase Feed', title: 'Purchase Bills Feed', icon: LayoutList },
-      { to: '/payables', label: 'Payables & Dues', title: 'Supplier Payables', icon: AlarmClock },
-      { to: '/credit-notes?note_type=debit', label: 'Debit Notes', title: 'Debit Notes', icon: FileMinus2 },
+      { to: '/purchase-compose', label: 'Purchase Compose', title: 'Purchase Compose', icon: FileText },
+      { to: '/purchase-view', label: 'Purchase Feed', title: 'Purchase Feed', icon: LayoutList },
+      { to: '/purchase-orders', label: 'Purchase Order', title: 'Purchase Orders', icon: ClipboardList },
+      { to: '/payables', label: 'Payable & Due', title: 'Supplier Payables', icon: AlarmClock },
+      { to: '/debit-notes', label: 'Debit Notes', title: 'Debit Notes', icon: FileMinus2 },
     ],
   },
   {
@@ -183,8 +183,8 @@ export const PRIMARY_NAV: NavEntry[] = [
     icon: BellRing,
     children: [
       { to: '/reminders', end: true, label: 'Due Queue', title: 'Payment Reminders & AMC', icon: BellRing },
-      { to: '/reminders?tab=amc', label: 'AMC Contracts', title: 'AMC Contracts & Visits', icon: CalendarClock },
-      { to: '/reminders?tab=settings', label: 'Schedule & Logs', title: 'Reminder Schedule & Logs', icon: Settings2 },
+      { to: '/amc', label: 'AMC Contracts', title: 'AMC Contracts & Visits', icon: CalendarClock },
+      { to: '/reminders/settings', label: 'Schedule & Logs', title: 'Reminder Schedule & Logs', icon: Settings2 },
     ],
   },
   {
