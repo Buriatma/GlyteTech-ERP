@@ -44,6 +44,7 @@ export default function   LedgerCreatePage() {
   }, []);
   const [form, setForm] = useState<LedgerCreate>({
     name: '',
+    contact_person: '',
     address: '',
     gst: '',
     pan: '',
@@ -77,6 +78,7 @@ export default function   LedgerCreatePage() {
         setOpeningBalanceSide(openingBalanceSideFromValue(l.opening_balance));
         setForm({
           name: l.name,
+          contact_person: l.contact_person || '',
           address: l.address || '',
           gst: l.gst || '',
           pan: l.pan || (l.gst ? l.gst.slice(2, 12) : ''),
@@ -163,6 +165,7 @@ export default function   LedgerCreatePage() {
 
       const payload: LedgerCreate = {
         name: form.name.trim(),
+        contact_person: (form.contact_person || '').trim() || null,
         address: form.address.trim(),
         gst: normalizeGstinInput(form.gst),
         pan: form.pan.trim().toUpperCase(),
@@ -276,7 +279,7 @@ export default function   LedgerCreatePage() {
                   <small className="field-hint">This controls where the contact appears in customer and purchase workflows.</small>
                 </div>
                 <div className="field">
-                  <label htmlFor="ledger-name">Ledger name *</label>
+                  <label htmlFor="ledger-name">Trade / Business name *</label>
                   <input
                     id="ledger-name"
                     className="input"
@@ -285,6 +288,18 @@ export default function   LedgerCreatePage() {
                     placeholder="Sharma Traders"
                     required
                   />
+                  <small className="field-hint">Official trade name (auto-filled from GSTIN when available).</small>
+                </div>
+                <div className="field">
+                  <label htmlFor="ledger-contact-person">Contact person name (optional)</label>
+                  <input
+                    id="ledger-contact-person"
+                    className="input"
+                    value={form.contact_person || ''}
+                    onChange={(e) => setForm((c) => ({ ...c, contact_person: e.target.value }))}
+                    placeholder="e.g. Rajesh Sharma"
+                  />
+                  <small className="field-hint">Individual contact person at this business, separate from the trade name.</small>
                 </div>
                 <div className="field">
                   <label htmlFor="ledger-phone">Phone number</label>

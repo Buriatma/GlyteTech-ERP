@@ -118,6 +118,7 @@ export type Ledger = {
   name: string;
   address: string;
   gst: string;
+  contact_person?: string | null;
   pan: string | null;
   party_type: string | null;
   account_type?: 'customer' | 'supplier' | 'both';
@@ -139,6 +140,7 @@ export type Ledger = {
 
 export type LedgerCreate = {
   name: string;
+  contact_person?: string | null;
   address: string;
   gst: string;
   pan: string;
@@ -259,6 +261,7 @@ export type CompanyProfile = {
   name: string;
   address: string;
   gst: string;
+  contact_person?: string | null;
   pan: string | null;
   tan: string | null;
   phone_number: string;
@@ -280,6 +283,7 @@ export type CompanyProfile = {
   additional_company_info: string | null;
   terms: CompanyTermOut[];
   show_sku_on_pdf: boolean;
+  allow_negative_stock?: boolean;
   default_pdf_paper: PdfPaper;
   eway_enabled: boolean;
   eway_local_threshold: number;
@@ -346,6 +350,7 @@ export type CompanyProfileUpdate = {
   ifsc_code?: string;
   additional_company_info?: string | null;
   show_sku_on_pdf?: boolean;
+  allow_negative_stock?: boolean;
   default_pdf_paper?: PdfPaper;
   pdf_template?: PdfTemplate;
   pdf_accent_color?: string;

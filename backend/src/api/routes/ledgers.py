@@ -121,6 +121,7 @@ def _serialize_ledger(db: Session, ledger: Ledger, company_id: int | None = None
   return LedgerOut(
     id=ledger.id,
     name=ledger.name,
+    contact_person=getattr(ledger, "contact_person", None),
     address=ledger.address,
     gst=ledger.gst,
     pan=ledger.pan,
@@ -698,6 +699,7 @@ def create_ledger(
 
   ledger = Ledger(
     name=payload.name.strip(),
+    contact_person=payload.contact_person.strip() if payload.contact_person else None,
     address=payload.address.strip(),
     gst=gst,
     pan=payload.pan,
@@ -1242,7 +1244,30 @@ def lookup_gstin(
             source="company_ledger",
         )
 
-    # 2. If GSTINCHECK_API_KEY is configured, fetch live legal name & registered address
+    # 2. If GSTINCHECK_API_KEY is configured, fetch live legal name & registered address;
+    # otherwise try public GSTIN lookup endpoints with a short timeout.
+    def _parse_gst_data(data: dict) -> tuple[str | None, str | None, str | None]:
+        pradr = data.get("pradr") or {}
+        addr_obj = pradr.get("addr") if isinstance(pradr, dict) else {}
+        addr_parts = [
+            addr_obj.get("bno"),
+            addr_obj.get("flno"),
+            addr_obj.get("bnm"),
+            addr_obj.get("st"),
+            addr_obj.get("loc"),
+            addr_obj.get("dst"),
+            addr_obj.get("stcd"),
+            addr_obj.get("pncd"),
+        ] if isinstance(addr_obj, dict) else []
+        formatted_addr = ", ".join(str(p).strip() for p in addr_parts if p and str(p).strip())
+        if not formatted_addr and isinstance(pradr, dict) and isinstance(pradr.get("adr"), str):
+            formatted_addr = pradr["adr"].strip()
+        if not formatted_addr and isinstance(data.get("address"), str):
+            formatted_addr = data["address"].strip()
+        t_name = (data.get("tradeNam") or data.get("trade_name") or "").strip() or None
+        l_name = (data.get("lgnm") or data.get("legal_name") or "").strip() or None
+        return l_name, t_name or l_name, formatted_addr or None
+
     api_key = (getattr(settings, "GSTINCHECK_API_KEY", None) or "").strip()
     if api_key:
         try:
@@ -1254,37 +1279,51 @@ def lookup_gstin(
                 payload = resp.json()
                 data = payload.get("data") or {}
                 if payload.get("flag") and isinstance(data, dict):
-                    pradr = data.get("pradr") or {}
-                    addr_obj = pradr.get("addr") or {}
-                    addr_parts = [
-                        addr_obj.get("bno"),
-                        addr_obj.get("flno"),
-                        addr_obj.get("bnm"),
-                        addr_obj.get("st"),
-                        addr_obj.get("loc"),
-                        addr_obj.get("dst"),
-                        addr_obj.get("stcd"),
-                        addr_obj.get("pncd"),
-                    ]
-                    formatted_addr = ", ".join(str(p).strip() for p in addr_parts if p and str(p).strip())
-                    if not formatted_addr and isinstance(pradr.get("adr"), str):
-                        formatted_addr = pradr["adr"].strip()
-                    trade_name = (data.get("tradeNam") or "").strip() or None
-                    legal_name = (data.get("lgnm") or "").strip() or None
-                    return GstinLookupOut(
-                        gstin=normalized,
-                        valid=True,
-                        pan=pan,
-                        state_code=state_code,
-                        state_name=state_name,
-                        party_type=party_type,
-                        legal_name=legal_name,
-                        trade_name=trade_name or legal_name,
-                        address=formatted_addr or None,
-                        source="gst_portal",
-                    )
+                    legal_name, trade_name, formatted_addr = _parse_gst_data(data)
+                    if trade_name or legal_name or formatted_addr:
+                        return GstinLookupOut(
+                            gstin=normalized,
+                            valid=True,
+                            pan=pan,
+                            state_code=state_code,
+                            state_name=state_name,
+                            party_type=party_type,
+                            legal_name=legal_name,
+                            trade_name=trade_name,
+                            address=formatted_addr,
+                            source="gst_portal",
+                        )
         except Exception:
             pass
+
+    for public_url in (
+        f"https://appyflow.in/api/verifyGST?gstNo={normalized}",
+        f"https://gstapi.charteredinfo.com/commonapi/v1.1/search?action=TP&gstin={normalized}",
+    ):
+        try:
+            resp = httpx.get(public_url, timeout=4.0)
+            if resp.status_code != 200:
+                continue
+            payload = resp.json()
+            data = payload.get("taxpayerInfo") or payload.get("data") or payload
+            if not isinstance(data, dict):
+                continue
+            legal_name, trade_name, formatted_addr = _parse_gst_data(data)
+            if trade_name or legal_name or formatted_addr:
+                return GstinLookupOut(
+                    gstin=normalized,
+                    valid=True,
+                    pan=pan,
+                    state_code=state_code,
+                    state_name=state_name,
+                    party_type=party_type,
+                    legal_name=legal_name,
+                    trade_name=trade_name,
+                    address=formatted_addr,
+                    source="gst_portal",
+                )
+        except Exception:
+            continue
 
     return GstinLookupOut(
         gstin=normalized,
@@ -1373,6 +1412,8 @@ def update_ledger(
             raise HTTPException(status_code=400, detail="Ledger with this GST already exists")
 
     ledger.name = payload.name.strip()
+    if "contact_person" in payload.model_fields_set:
+        ledger.contact_person = payload.contact_person.strip() if payload.contact_person else None
     # Address and phone are optional (#955). One left out of the request keeps
     # what is saved; an explicit blank or null clears it.
     if "address" in payload.model_fields_set:

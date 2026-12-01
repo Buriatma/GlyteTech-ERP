@@ -19,6 +19,7 @@ from sqlalchemy import case
 from sqlalchemy.orm import Session
 
 from src.core.document_limits import QUANTITY_STORAGE_CUTOFF
+from src.models.company import CompanyProfile
 from src.models.inventory import Inventory
 from src.models.invoice import Invoice, InvoiceItem
 from src.models.product import Product
@@ -184,7 +185,11 @@ class InventoryManager:
             )
 
         new_quantity = Decimal(str(inventory.quantity or 0)) + quantity_delta
-        if new_quantity < 0 and not defer_shortfall(self.db, product_id):
+        if (
+            new_quantity < 0
+            and not self._allows_negative_stock(company_id)
+            and not defer_shortfall(self.db, product_id)
+        ):
             logger.warning(
                 "inventory: quantity would go negative for product_id=%s "
                 "(current=%s delta=%s context=%s)",
@@ -250,7 +255,11 @@ class InventoryManager:
             )
         inventory = inventory_query.first()
         on_hand = Decimal(str(inventory.quantity or 0)) if inventory else Decimal("0")
-        if on_hand < quantity and not defer_shortfall(self.db, product_id):
+        if (
+            on_hand < quantity
+            and not self._allows_negative_stock(company_id)
+            and not defer_shortfall(self.db, product_id)
+        ):
             logger.warning(
                 "inventory: insufficient stock for product_id=%s "
                 "(available=%s required=%s)",
@@ -269,6 +278,12 @@ class InventoryManager:
     # ------------------------------------------------------------------
     # Invoice-level operations
     # ------------------------------------------------------------------
+
+    def _allows_negative_stock(self, company_id: int | None) -> bool:
+        if company_id is None:
+            return False
+        row = self.db.query(CompanyProfile.allow_negative_stock).filter(CompanyProfile.id == company_id).first()
+        return bool(row[0]) if row else False
 
     def _get_product(
         self, product_id: int, company_id: int | None, context: str

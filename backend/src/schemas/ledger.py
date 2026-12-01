@@ -12,6 +12,7 @@ _OPENING_BALANCE_LIMIT = MONEY_LIMIT - 0.005
 
 class LedgerCreate(BaseModel):
     name: str
+    contact_person: str | None = None
     # Only the name is required (#955): a walk-in customer often has no address
     # or phone. Left out, null and blank all mean "none", stored as "" because
     # the columns are NOT NULL.
@@ -88,6 +89,7 @@ class LedgerCreate(BaseModel):
 class LedgerOut(BaseModel):
     id: int
     name: str
+    contact_person: str | None = None
     address: str
     gst: str = ""
     pan: str | None = None

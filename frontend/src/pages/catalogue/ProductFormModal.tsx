@@ -404,10 +404,41 @@ export default function ProductFormModal({
         <form className="stack" onSubmit={handleSubmit} noValidate>
           {/* Nothing can be changed while the save is on its way. */}
           <fieldset className="fieldset-contents" disabled={submitting}>
+          <div className="field">
+            <span>Item type</span>
+            <div className="button-row" role="radiogroup" aria-label="Item type">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={form.maintain_inventory}
+                className={`button button--small ${form.maintain_inventory ? 'button--primary' : 'button--secondary'}`}
+                onClick={() => update('maintain_inventory', true)}
+              >
+                Product (tracks stock)
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={!form.maintain_inventory}
+                className={`button button--small ${!form.maintain_inventory ? 'button--primary' : 'button--secondary'}`}
+                onClick={() =>
+                  setForm((current) => ({
+                    ...current,
+                    maintain_inventory: false,
+                    track_serials: false,
+                    is_producable: false,
+                    initial_quantity: '0',
+                  }))
+                }
+              >
+                Service (no stock)
+              </button>
+            </div>
+          </div>
           <div className="field-grid">
             <label className="field" htmlFor="product-name">
               <span>
-                Product name <RequiredMark />
+                {form.maintain_inventory ? 'Product name' : 'Service name'} <RequiredMark />
               </span>
               <input
                 id="product-name"
@@ -415,7 +446,7 @@ export default function ProductFormModal({
                 className="input"
                 value={form.name}
                 onChange={(e) => update('name', e.target.value)}
-                placeholder="Widget A"
+                placeholder={form.maintain_inventory ? 'Widget A' : 'Annual Maintenance Service'}
                 required
                 {...errorProps('name', 'product-name')}
               />
@@ -465,7 +496,7 @@ export default function ProductFormModal({
             </div>
 
             <label className="field" htmlFor="product-hsn">
-              <span>HSN / SAC code (optional)</span>
+              <span>{form.maintain_inventory ? 'HSN code (optional)' : 'SAC code (optional)'}</span>
               <input
                 id="product-hsn"
                 className="input"

@@ -507,6 +507,17 @@ def build_invoice_html(
     if tpl in ("glytetech_innovations", "glytetech_blue", "custom"):
         from src.services.pdf_templates.glytetech_template import build_glytetech_invoice_html
 
+        summary = build_invoice_payment_summaries(db, [invoice]).get(invoice.id)
+        glytetech_settlement = (
+            {
+                "paid_amount": summary.paid_amount,
+                "tds_amount": summary.tds_amount,
+                "remaining_amount": summary.remaining_amount,
+            }
+            if summary is not None
+            else settlement
+        )
+
         purchase = invoice.voucher_type == "purchase"
         num_copies = 1 if purchase else max(1, copies)
         if num_copies == 1:
@@ -517,7 +528,7 @@ def build_invoice_html(
                 active_company=company,
                 template_id=tpl,
                 copy_label="" if purchase else _copy_label(1),
-                settlement=settlement,
+                settlement=glytetech_settlement,
                 paper=paper,
                 serials=serials,
             )
@@ -529,7 +540,7 @@ def build_invoice_html(
                 active_company=company,
                 template_id=tpl,
                 copy_label=_copy_label(n),
-                settlement=settlement,
+                settlement=glytetech_settlement,
                 paper=paper,
                 serials=serials,
             )

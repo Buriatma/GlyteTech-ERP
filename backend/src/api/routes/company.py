@@ -98,6 +98,7 @@ def _create_company_profile(db: Session, payload: CompanyProfileUpdate) -> Compa
         account_number=payload.account_number.strip() if payload.account_number else None,
         ifsc_code=payload.ifsc_code.strip().upper() if payload.ifsc_code else None,
         show_sku_on_pdf=payload.show_sku_on_pdf,
+        allow_negative_stock=payload.allow_negative_stock,
         default_pdf_paper=payload.default_pdf_paper or "a4",
         eway_enabled=payload.eway_enabled,
         eway_local_threshold=payload.eway_local_threshold,
@@ -214,6 +215,7 @@ def _company_to_out(company: CompanyProfile) -> CompanyProfileOut:
         pdf_custom_config=getattr(company, "pdf_custom_config", None),
         additional_company_info=company.additional_company_info,
         show_sku_on_pdf=company.show_sku_on_pdf,
+        allow_negative_stock=bool(getattr(company, "allow_negative_stock", False)),
         default_pdf_paper=company.default_pdf_paper or "a4",
         eway_enabled=company.eway_enabled,
         eway_local_threshold=company.eway_local_threshold,
@@ -456,6 +458,7 @@ def upsert_company_profile(
     profile.ifsc_code = payload.ifsc_code.strip().upper() if payload.ifsc_code else None
     profile.additional_company_info = payload.additional_company_info
     profile.show_sku_on_pdf = payload.show_sku_on_pdf
+    profile.allow_negative_stock = payload.allow_negative_stock
     if payload.default_pdf_paper is not None:
         profile.default_pdf_paper = payload.default_pdf_paper
     if payload.pdf_template is not None:

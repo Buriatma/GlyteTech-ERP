@@ -814,7 +814,11 @@ def build_glytetech_invoice_html(
 ) -> str:
     accent = getattr(active_company, "pdf_accent_color", None) if active_company else None
     t = _theme_tokens(template_id, accent)
-    currency = resolve_currency_code(getattr(invoice, "currency_code", None))
+    currency = resolve_currency_code(
+        getattr(invoice, "company_currency_code", None)
+        or getattr(invoice, "currency_code", None)
+        or (getattr(active_company, "currency_code", None) if active_company else None)
+    )
     cur_sym = _currency_symbol(currency)
     product_map = {p.id: p for p in products}
 
@@ -881,7 +885,7 @@ def build_glytetech_invoice_html(
         or ""
     )
 
-    ship_name = getattr(invoice, "shipping_name", None) or ""
+    ship_name = getattr(invoice, "shipping_address_label", None) or getattr(invoice, "shipping_name", None) or ""
     ship_address = getattr(invoice, "shipping_address", None) or ""
     ship_phone = getattr(invoice, "shipping_phone", None) or ""
     has_shipping = bool(ship_address or ship_name)
@@ -891,7 +895,7 @@ def build_glytetech_invoice_html(
     bank_name = getattr(primary_bank, "bank_name", None) or (getattr(active_company, "bank_name", None) if active_company else None) or "—"
     bank_account_no = getattr(primary_bank, "account_number", None) or (getattr(active_company, "account_number", None) if active_company else None) or "—"
     bank_ifsc = getattr(primary_bank, "ifsc_code", None) or (getattr(active_company, "ifsc_code", None) if active_company else None) or "—"
-    bank_holder_name = getattr(primary_bank, "account_holder_name", None) or (getattr(active_company, "account_name", None) if active_company else None) or company_name
+    bank_holder_name = getattr(primary_bank, "account_name", None) or getattr(primary_bank, "account_holder_name", None) or (getattr(active_company, "account_name", None) if active_company else None) or company_name
     upi_id = (
         getattr(primary_bank, "upi_vpa", None)
         or getattr(primary_bank, "upi_id", None)
@@ -913,8 +917,20 @@ def build_glytetech_invoice_html(
         desc_html = _safe_rich_html(desc_raw)
         qty = float(getattr(item, "quantity", 0) or 0)
         uom = _pdf_display_unit(getattr(item, "unit", None) or (getattr(prod, "unit", None) if prod else None)) or ""
-        rate = float(getattr(item, "price", 0) or 0)
+        rate = float(
+            getattr(item, "unit_price", None)
+            if getattr(item, "unit_price", None) is not None
+            else (
+                getattr(item, "price", None)
+                if getattr(item, "price", None) is not None
+                else getattr(item, "rate", 0)
+            )
+            or 0
+        )
         line_gross = rate * qty
+        if line_gross <= 0 and float(getattr(item, "taxable_amount", 0) or 0) > 0:
+            line_gross = float(getattr(item, "taxable_amount", 0) or 0)
+            rate = (line_gross / qty) if qty > 0 else line_gross
         subtotal += line_gross
         total_cgst += float(getattr(item, "cgst_amount", 0) or 0)
         total_sgst += float(getattr(item, "sgst_amount", 0) or 0)
@@ -942,24 +958,61 @@ def build_glytetech_invoice_html(
             """
         )
 
-    discount_amount = float(getattr(invoice, "discount_amount", 0) or 0)
-    net_total = max(0.0, subtotal - discount_amount)
+    if subtotal <= 0 and float(getattr(invoice, "taxable_amount", 0) or 0) > 0:
+        subtotal = float(getattr(invoice, "taxable_amount", 0) or 0)
+
+    bill_discount_sum = sum(float(getattr(it, "bill_discount_amount", 0) or 0) for it in (invoice.items or []))
+    explicit_discount = getattr(invoice, "discount_amount", None)
+    if explicit_discount is not None:
+        discount_amount = float(explicit_discount or 0)
+    elif bill_discount_sum > 0:
+        discount_amount = bill_discount_sum
+    else:
+        disc_val = float(getattr(invoice, "discount_value", 0) or 0)
+        disc_type = getattr(invoice, "discount_type", None) or ""
+        if disc_val > 0 and disc_type == "percentage":
+            discount_amount = round(subtotal * disc_val / 100.0, 2)
+        else:
+            discount_amount = disc_val
+
+    taxable_after_discount = max(0.0, subtotal - discount_amount)
     tax_total = total_cgst + total_sgst + total_igst
     if tax_total <= 0:
-        tax_total = float(getattr(invoice, "tax_amount", 0) or 0)
-    invoice_total = float(getattr(invoice, "total_amount", 0) or (net_total + tax_total))
+        tax_total = float(
+            getattr(invoice, "total_tax_amount", None)
+            if getattr(invoice, "total_tax_amount", None) is not None
+            else getattr(invoice, "tax_amount", 0)
+            or 0
+        )
+    invoice_total = float(getattr(invoice, "total_amount", 0) or (taxable_after_discount + tax_total))
 
     paid_amount = 0.0
     if settlement:
-        paid_amount = float(settlement.get("settled_amount", 0) or 0)
+        paid_amount = float(
+            settlement.get("paid_amount")
+            if settlement.get("paid_amount") is not None
+            else settlement.get("settled_amount", 0)
+            or 0
+        )
     elif getattr(invoice, "paid_amount", None) is not None:
         paid_amount = float(getattr(invoice, "paid_amount", 0) or 0)
     if getattr(invoice, "status", None) == "paid" and paid_amount <= 0:
         paid_amount = invoice_total
-    amount_due = max(0.0, invoice_total - paid_amount)
+    if settlement and settlement.get("remaining_amount") is not None:
+        amount_due = max(0.0, float(settlement.get("remaining_amount") or 0))
+    else:
+        amount_due = max(0.0, invoice_total - paid_amount)
     is_fully_paid = invoice_total > 0 and amount_due <= 0.005
 
-    status_display = "Paid" if is_fully_paid else (getattr(invoice, "status", None) or "Unpaid").replace("_", " ").title()
+    raw_status = (getattr(invoice, "status", None) or "").lower()
+    if raw_status == "cancelled":
+        status_display = "Cancelled"
+    elif is_fully_paid:
+        status_display = "Paid"
+    elif paid_amount > 0:
+        status_display = "Partially Paid"
+    else:
+        status_display = "Unpaid"
 
     show_qr = bool(upi_id and amount_due > 0 and voucher_type != "purchase")
     qr_uri = ""
@@ -969,7 +1022,17 @@ def build_glytetech_invoice_html(
         if not qr_uri:
             show_qr = False
 
-    terms_raw = getattr(invoice, "notes", None) or (getattr(active_company, "additional_company_info", None) if active_company else None) or ""
+    terms_raw = (
+        getattr(invoice, "company_terms_text", None)
+        or getattr(invoice, "notes", None)
+        or getattr(invoice, "reference_notes", None)
+        or (
+            (getattr(active_company, "terms_text", None) or getattr(active_company, "additional_company_info", None))
+            if active_company
+            else None
+        )
+        or ""
+    )
     terms_html = _safe_rich_html(terms_raw)
 
     # Tax lines HTML
@@ -1047,7 +1110,7 @@ def build_glytetech_invoice_html(
     )
     invoice_total_row = (
         f'<div class="total-line invoice-total-highlight"><span class="total-label">Invoice Total</span><span class="total-value">{_fmt_currency(invoice_total, currency)}</span></div>'
-        if has_tax
+        if (has_tax or discount_amount > 0 or paid_amount > 0)
         else ""
     )
     partial_row = (
@@ -1179,10 +1242,6 @@ def build_glytetech_invoice_html(
                     <span class="total-value">{_fmt_currency(subtotal, currency)}</span>
                 </div>
                 {discount_row}
-                <div class="total-line after-discount-highlight">
-                    <span class="total-label">Net Total</span>
-                    <span class="total-value">{_fmt_currency(net_total, currency)}</span>
-                </div>
                 {''.join(tax_lines_html)}
                 {invoice_total_row}
                 {partial_row}
@@ -1432,10 +1491,6 @@ def build_glytetech_generic_doc_html(
                     <span class="total-value">{_fmt_currency(subtotal, currency)}</span>
                 </div>
                 {discount_row}
-                <div class="total-line after-discount-highlight">
-                    <span class="total-label">Net Total</span>
-                    <span class="total-value">{_fmt_currency(net_total, currency)}</span>
-                </div>
                 {tax_row}
                 <div class="total-line balance-line">
                     <span class="total-label">Grand Total</span>

@@ -172,6 +172,18 @@ describe('ProductFormModal duplicate', () => {
     expect(render({ row: row() }).html).not.toContain('product-no-stock-warning');
     expect(render({ template: row({ maintain_inventory: false }) }).html).not.toContain('product-no-stock-warning');
   });
+
+  test('renders Product and Service item type selector', () => {
+    const productHtml = render({}).html;
+    expect(productHtml).toContain('Product (tracks stock)');
+    expect(productHtml).toContain('Service (no stock)');
+    expect(productHtml).toContain('Product name');
+    expect(productHtml).toContain('HSN code (optional)');
+
+    const serviceHtml = render({ template: row({ maintain_inventory: false }) }).html;
+    expect(serviceHtml).toContain('Service name');
+    expect(serviceHtml).toContain('SAC code (optional)');
+  });
 });
 
 describe('editing the HSN code', () => {

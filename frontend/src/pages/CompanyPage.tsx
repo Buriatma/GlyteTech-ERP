@@ -780,6 +780,7 @@ export default function CompanyPage() {
     email: '',
     website: '',
     show_sku_on_pdf: false,
+    allow_negative_stock: false,
     default_pdf_paper: 'a4' as PdfPaper,
     eway_enabled: true,
     eway_local_threshold: 50000,
@@ -853,6 +854,7 @@ export default function CompanyPage() {
         email: data.email || '',
         website: data.website || '',
         show_sku_on_pdf: data.show_sku_on_pdf || false,
+        allow_negative_stock: data.allow_negative_stock || false,
         default_pdf_paper: data.default_pdf_paper || 'a4',
         eway_enabled: data.eway_enabled ?? true,
         eway_local_threshold: data.eway_local_threshold ?? 50000,
@@ -999,6 +1001,7 @@ export default function CompanyPage() {
       email: form.email.trim(),
       website: form.website.trim(),
       show_sku_on_pdf: form.show_sku_on_pdf,
+      allow_negative_stock: form.allow_negative_stock,
       default_pdf_paper: form.default_pdf_paper,
       eway_enabled: form.eway_enabled,
       eway_local_threshold: form.eway_local_threshold,
@@ -1529,6 +1532,23 @@ export default function CompanyPage() {
                   </div>
                   <small className="field-hint" style={{ marginLeft: '24px' }}>
                     When disabled, SKU is hidden and the item description gets more horizontal space.
+                  </small>
+                </div>
+
+                <div className="field field--full">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px' }}>
+                    <input
+                      id="company-allow-negative-stock"
+                      type="checkbox"
+                      checked={Boolean(form.allow_negative_stock)}
+                      onChange={(e) => setForm((current) => ({ ...current, allow_negative_stock: e.target.checked }))}
+                    />
+                    <label htmlFor="company-allow-negative-stock" style={{ marginBottom: 0, cursor: 'pointer', fontWeight: 500 }}>
+                      Allow billing when out of stock (negative stock quantity)
+                    </label>
+                  </div>
+                  <small className="field-hint" style={{ marginLeft: '24px' }}>
+                    When enabled, sales invoices can bill items even if current stock is 0 or less, allowing stock to go negative until purchases are entered.
                   </small>
                 </div>
 

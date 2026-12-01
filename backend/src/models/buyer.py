@@ -11,6 +11,7 @@ class Buyer(Base):
     id = Column(Integer, primary_key=True, index=True)
     company_id = Column(Integer, ForeignKey("company_profiles.id"), nullable=True, index=True)
     name = Column(String, nullable=False, index=True)
+    contact_person = Column(String(255), nullable=True)
     address = Column(String, nullable=False)
     gst = Column(String, nullable=True, index=True)
     pan = Column(String(10), nullable=True, index=True)

@@ -62,6 +62,7 @@ class CompanyProfileBase(BaseModel):
     ifsc_code: str | None = None
     additional_company_info: str | None = None
     show_sku_on_pdf: bool = False
+    allow_negative_stock: bool = False
     # None in a request means "leave it as it is"; responses always carry a value.
     default_pdf_paper: Paper | None = None
     pdf_template: str | None = None

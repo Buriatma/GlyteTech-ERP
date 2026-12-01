@@ -62,4 +62,6 @@ class CompanyProfile(Base):
     # Off by default: TCS (s.394(1)) applies only to sellers of scrap, liquor, minerals,
     # forest produce, motor vehicles and similar goods (#769).
     enable_tcs = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    # Allow billing items when stock is 0 or insufficient, letting inventory go negative.
+    allow_negative_stock = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     terms = relationship("CompanyTerm", back_populates="company", order_by="CompanyTerm.serial_number", cascade="all, delete-orphan")
