@@ -314,6 +314,9 @@ export default function CatalogueTable({
                           {/* The API calls this "inactive", but the flag behind
                               it is maintain_inventory — a service is not a
                               disabled product, it is one nobody counts. */}
+                          {row.maintain_inventory && row.current_stock < 0 ? (
+                            <span className="status-chip status-chip--error">Negative stock</span>
+                          ) : null}
                           {row.status === 'inactive' || !row.maintain_inventory ? (
                             <span className="status-chip status-chip--paused">Service</span>
                           ) : null}

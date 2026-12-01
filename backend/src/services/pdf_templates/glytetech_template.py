@@ -854,6 +854,7 @@ def build_glytetech_invoice_html(
     posting_date = _fmt_date(getattr(invoice, "invoice_date", None))
     due_date = _fmt_date(getattr(invoice, "due_date", None))
     place_of_supply = getattr(invoice, "place_of_supply", None) or ""
+    supplier_invoice_number = getattr(invoice, "supplier_invoice_number", None) or ""
     party_label = "SUPPLIER" if voucher_type == "purchase" else "BILL TO"
     ledger_obj = getattr(invoice, "ledger", None)
     party_name = (
@@ -1188,6 +1189,7 @@ def build_glytetech_invoice_html(
             <div class="top-gap"></div>
             <div class="dates-card">
                 <div class="date-row"><span class="date-label">Invoice Date</span><span class="date-value">{_e(posting_date)}</span></div>
+                {f'<div class="date-row"><span class="date-label">Supplier Bill #</span><span class="date-value">{_e(supplier_invoice_number)}</span></div>' if supplier_invoice_number else ''}
                 {f'<div class="date-row"><span class="date-label">Due Date</span><span class="date-value">{_e(due_date)}</span></div>' if due_date else ''}
                 <div class="date-row"><span class="date-label">Status</span><span class="date-value">{_e(status_display)}</span></div>
                 <div class="date-row"><span class="date-label">Currency</span><span class="date-value">{_e(currency)} ({_e(cur_sym.strip())})</span></div>

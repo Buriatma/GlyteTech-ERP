@@ -151,20 +151,26 @@ export default function PurchaseOrdersPage() {
 
   const handleReceiveAndBill = async (po: PurchaseOrder, convertToBill: boolean) => {
     try {
-      if (po.status !== 'received') {
-        await api.post(`/purchase-orders/${po.id}/receive`);
-      }
       if (convertToBill) {
         sessionStorage.setItem(
           'job_sheet_invoice_draft',
           JSON.stringify({
             ledgerId: po.ledger_id,
             referenceNotes: `Converted from ${po.po_number}${po.notes ? ` · ${po.notes}` : ''}`,
-            items: po.items_json || [],
+            items: (po.items_json || []).map((it) => ({
+              product_id: it.product_id,
+              name: it.name,
+              qty: it.qty,
+              rate: it.rate,
+              unit_price: it.rate,
+            })),
           }),
         );
-        navigate('/invoices?type=purchase');
+        navigate('/purchase-compose');
         return;
+      }
+      if (po.status !== 'received') {
+        await api.post(`/purchase-orders/${po.id}/receive`);
       }
       setSuccess(`${po.po_number} marked received & stock updated.`);
       await loadAll();

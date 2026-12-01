@@ -169,8 +169,7 @@ export default function ReceiptModal({
     return () => setSearchQuery('');
   }, []);
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function submitReceipt(andPrint: boolean) {
     if (form.amount <= 0) {
       onError('Amount must be greater than 0');
       return;
@@ -183,6 +182,16 @@ export default function ReceiptModal({
     try {
       setSubmitting(true);
       const res = await api.post<Payment>('/payments/', form);
+      if (andPrint && res.data?.id) {
+        try {
+          const pdfRes = await api.get<Blob>(`/payments/${res.data.id}/pdf`, { responseType: 'blob' });
+          const url = URL.createObjectURL(pdfRes.data);
+          window.open(url, '_blank', 'noopener,noreferrer');
+          window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        } catch {
+          /* receipt was saved; PDF open failure shouldn't block success */
+        }
+      }
       const warningMsg = res.data.warnings?.includes('invoice_date_outside_fy') && activeFY
         ? ` ⚠️ This date is outside the active financial year (${activeFY.label}). The receipt was still recorded.`
         : '';
@@ -193,6 +202,11 @@ export default function ReceiptModal({
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    await submitReceipt(false);
   }
 
   const allocatedTotal = sumAllocatedAmount(form.invoice_allocations);
@@ -444,9 +458,20 @@ export default function ReceiptModal({
               ) : null}
             </div>
 
-            <button type="submit" className="button button--primary" disabled={submitting} title="Save receipt" aria-label="Save receipt">
-              {submitting ? 'Saving...' : 'Save Receipt'}
-            </button>
+            <div className="button-row" style={{ justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="button button--secondary"
+                disabled={submitting}
+                onClick={() => void submitReceipt(true)}
+                title="Save and open payment receipt PDF"
+              >
+                {submitting ? 'Saving...' : 'Save & Print Receipt'}
+              </button>
+              <button type="submit" className="button button--primary" disabled={submitting} title="Save receipt" aria-label="Save receipt">
+                {submitting ? 'Saving...' : 'Save Receipt'}
+              </button>
+            </div>
           </form>
         </div>
       </div>

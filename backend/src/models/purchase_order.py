@@ -1,4 +1,4 @@
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, Numeric, String, Text, func
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, JSON, Numeric, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 
 from src.db.base import Base
@@ -15,7 +15,7 @@ class PurchaseOrder(Base):
     supplier_phone = Column(String(40), nullable=True)
     expected_date = Column(String(32), nullable=True)
     notes = Column(Text, nullable=True)
-    items_json = Column(JSONB, nullable=False, default=list)
+    items_json = Column(JSON().with_variant(JSONB(), "postgresql"), nullable=False, default=list)
     total_amount = Column(Numeric(12, 2), nullable=False, default=0)
     status = Column(String(32), nullable=False, default="draft", index=True)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())

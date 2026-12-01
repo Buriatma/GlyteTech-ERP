@@ -864,7 +864,7 @@ export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?
         ledgerId?: number | null;
         referenceNotes?: string;
         advancePaid?: number;
-        items?: Array<{ product_id?: number | null; name?: string; qty?: number; rate?: number }>;
+        items?: Array<{ product_id?: number | null; name?: string; qty?: number; rate?: number; unit_price?: number }>;
       };
       if (draft.ledgerId) setSelectedLedgerId(String(draft.ledgerId));
       if (draft.referenceNotes) setReferenceNotes(draft.referenceNotes);
@@ -876,9 +876,9 @@ export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?
       if (validItems.length > 0) {
         const next = validItems.map((it, idx) => ({
           ...createItem(idx + 1),
-          product_id: String(it.product_id),
+          productId: String(it.product_id),
           quantity: String(it.qty ?? 1),
-          unit_price: String(it.rate ?? 0),
+          unit_price: String(it.unit_price ?? it.rate ?? 0),
         }));
         itemsRef.current = next;
         setItems(next);
@@ -1980,6 +1980,21 @@ export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?
                 <FYDateWarning date={invoiceDate} outcome={`The ${documentName} will still be created.`} />
               </div>
 
+              {voucherType === 'purchase' ? (
+                <div className="field">
+                  <label htmlFor="invoice-supplier-ref">Supplier Invoice / Serial No.</label>
+                  <input
+                    id="invoice-supplier-ref"
+                    className="input"
+                    type="text"
+                    value={supplierInvoiceNumber}
+                    onChange={(event) => setSupplierInvoiceNumber(event.target.value)}
+                    placeholder="e.g. SUP/2026-27/0142"
+                  />
+                  <small className="field-hint">Shown on Purchase Feed, Payables, GSTR-2B &amp; printed bill for easy identification.</small>
+                </div>
+              ) : null}
+
               {isQuote ? (
                 <div className="field">
                   <label htmlFor="quotation-valid-until">Valid until</label>
@@ -2078,20 +2093,6 @@ export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?
                     </div>
                   ) : null}
                 </>
-              ) : null}
-
-              {voucherType === 'purchase' ? (
-                <div className="field">
-                  <label htmlFor="invoice-supplier-ref">Supplier Invoice #</label>
-                  <input
-                    id="invoice-supplier-ref"
-                    className="input"
-                    type="text"
-                    value={supplierInvoiceNumber}
-                    onChange={(event) => setSupplierInvoiceNumber(event.target.value)}
-                    placeholder="Supplier's invoice number"
-                  />
-                </div>
               ) : null}
 
               {isSaleLike ? (

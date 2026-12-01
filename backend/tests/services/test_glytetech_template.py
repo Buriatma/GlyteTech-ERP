@@ -88,3 +88,13 @@ def test_glytetech_document_removes_net_total():
         )
         assert "1,000.00" in html
         assert "Net Total" not in html
+
+
+def test_glytetech_purchase_renders_supplier_invoice_number():
+    inv = _sample_invoice()
+    inv.voucher_type = "purchase"
+    inv.supplier_invoice_number = "SUP-2026-099"
+    prod = _sample_product()
+    html = build_glytetech_invoice_html(inv, [prod], [], template_id="glytetech_innovations")
+    assert "Supplier Bill #" in html
+    assert "SUP-2026-099" in html

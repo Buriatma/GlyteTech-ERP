@@ -574,6 +574,7 @@ def _apply_catalogue_filters(
     serial_filter: str,
     db: Session,
     company_id: int,
+    negative_stock: bool = False,
 ):
     """Filters shared by the catalogue grid and its CSV export.
 
@@ -646,6 +647,12 @@ def _apply_catalogue_filters(
             quantity_expr <= Product.reorder_level,
         )
 
+    if negative_stock:
+        query = query.filter(
+            Product.maintain_inventory.is_(True),
+            quantity_expr < 0,
+        )
+
     return query
 
 
@@ -656,6 +663,7 @@ def list_products_with_inventory(
     search: str = Query(""),
     status_filter: str = Query("", alias="status"),
     low_stock: bool = Query(False),
+    negative_stock: bool = Query(False),
     serial_filter: str = Query("", alias="serials"),
     sort_by: str = Query("name"),
     sort_order: str = Query("asc"),
@@ -700,7 +708,8 @@ def list_products_with_inventory(
     )
 
     query = _apply_catalogue_filters(
-        query, quantity_expr, search, status_filter, low_stock, serial_filter, db, active_company.id
+        query, quantity_expr, search, status_filter, low_stock, serial_filter, db, active_company.id,
+        negative_stock=negative_stock,
     )
 
     total = query.count()
@@ -912,6 +921,7 @@ def export_products_csv(
     search: str = Query(""),
     status_filter: str = Query("", alias="status"),
     low_stock: bool = Query(False),
+    negative_stock: bool = Query(False),
     serial_filter: str = Query("", alias="serials"),
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
@@ -935,7 +945,8 @@ def export_products_csv(
     )
 
     query = _apply_catalogue_filters(
-        query, quantity_expr, search, status_filter, low_stock, serial_filter, db, active_company.id
+        query, quantity_expr, search, status_filter, low_stock, serial_filter, db, active_company.id,
+        negative_stock=negative_stock,
     )
 
     rows = query.order_by(Product.name.asc()).all()

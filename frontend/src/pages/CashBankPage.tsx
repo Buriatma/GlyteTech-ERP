@@ -458,6 +458,23 @@ export default function CashBankPage() {
                       <button
                         type="button"
                         className="button button--ghost button--small"
+                        onClick={() => {
+                          void api.get<Blob>(`/payments/${entry.id}/pdf`, { responseType: 'blob' })
+                            .then((res) => {
+                              const url = URL.createObjectURL(res.data);
+                              window.open(url, '_blank', 'noopener,noreferrer');
+                              window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+                            })
+                            .catch((err) => setError(getApiErrorMessage(err, 'Unable to open receipt PDF')));
+                        }}
+                        title="Open payment receipt PDF"
+                        aria-label="Open payment receipt PDF"
+                      >
+                        Receipt
+                      </button>
+                      <button
+                        type="button"
+                        className="button button--ghost button--small"
                         onClick={() => openEditEntryModal(entry.id)}
                         title="Edit entry"
                         aria-label="Edit entry"

@@ -53,13 +53,14 @@ const PAGE_SIZE = 25;
 const VIEWS = [
   { id: 'all', label: 'All items' },
   { id: 'low', label: 'Low stock' },
+  { id: 'negative', label: 'Negative stock' },
   { id: 'inactive', label: 'Not stocked' },
 ] as const;
 
 type ViewId = (typeof VIEWS)[number]['id'];
 
 function isViewId(value: string | null): value is ViewId {
-  return value === 'all' || value === 'low' || value === 'inactive';
+  return value === 'all' || value === 'low' || value === 'negative' || value === 'inactive';
 }
 
 export default function CataloguePage() {
@@ -123,6 +124,7 @@ export default function CataloguePage() {
 
   const statusFilter = view === 'inactive' ? 'inactive' : '';
   const lowStock = view === 'low';
+  const negativeStock = view === 'negative';
 
   const loadData = useCallback(async () => {
     const requestId = latestRequest.current + 1;
@@ -137,6 +139,7 @@ export default function CataloguePage() {
           search: debouncedSearch,
           status: statusFilter,
           low_stock: lowStock,
+          negative_stock: negativeStock,
           serials,
           sort_by: sortBy,
           sort_order: sortOrder,
@@ -165,7 +168,7 @@ export default function CataloguePage() {
     } finally {
       if (latestRequest.current === requestId) setLoading(false);
     }
-  }, [page, debouncedSearch, statusFilter, lowStock, serials, sortBy, sortOrder]);
+  }, [page, debouncedSearch, statusFilter, lowStock, negativeStock, serials, sortBy, sortOrder]);
 
   useEffect(() => {
     void loadData();
@@ -281,6 +284,10 @@ export default function CataloguePage() {
   }, [deepLinkSerials, rows]);
 
   const lowStockCount = useMemo(() => rows.filter(isLowStock).length, [rows]);
+  const negativeStockCount = useMemo(
+    () => rows.filter((r) => r.maintain_inventory && r.current_stock < 0).length,
+    [rows],
+  );
 
   function startEdit(row: CatalogueRow) {
     setRowError('');
@@ -397,7 +404,17 @@ export default function CataloguePage() {
               {lowStockCount} low on this page
             </button>
           ) : null}
-          {view === 'low' && total > 0 ? (
+          {!loading && negativeStockCount > 0 && view !== 'negative' ? (
+            <button
+              type="button"
+              className="status-chip status-chip--error"
+              onClick={() => changeView('negative')}
+              title="Show only items in negative stock"
+            >
+              {negativeStockCount} negative stock
+            </button>
+          ) : null}
+          {(view === 'low' || view === 'negative') && total > 0 ? (
             <Link to="/purchase-orders?reorder=low" className="button button--ghost">Create reorder PO</Link>
           ) : null}
           <button

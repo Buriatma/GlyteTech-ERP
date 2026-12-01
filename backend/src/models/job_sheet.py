@@ -1,4 +1,4 @@
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, Numeric, String, Text, func
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, JSON, Numeric, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 
 from src.db.base import Base
@@ -20,7 +20,7 @@ class JobSheet(Base):
     accessories = Column(String(240), nullable=True)
     reported_issue = Column(Text, nullable=False)
     diagnosis_notes = Column(Text, nullable=True)
-    items_json = Column(JSONB, nullable=False, default=list)
+    items_json = Column(JSON().with_variant(JSONB(), "postgresql"), nullable=False, default=list)
     estimated_cost = Column(Numeric(12, 2), nullable=False, default=0)
     advance_paid = Column(Numeric(12, 2), nullable=False, default=0)
     technician_name = Column(String(120), nullable=True)
