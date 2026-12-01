@@ -79,7 +79,7 @@ export default function LoginPage() {
         <p className="eyebrow">{notice?.eyebrow ?? 'Welcome back'}</p>
         <h2 className="page-title">{notice?.title ?? 'Sign in'}</h2>
         <p className="section-copy">
-          {notice?.copy ?? 'Enter your email and password to see your invoices, stock and payments.'}
+          {notice?.copy ?? 'Sign in to your GlyteTech-ERP workspace for GST billing, accounting, repairs, and inventory.'}
         </p>
         {config.password_signup_enabled || config.providers.length > 0 ? (
           <p className="section-copy">
