@@ -20,6 +20,7 @@ import api, { getApiErrorMessage } from '../api/client';
 import StatusToasts from '../components/StatusToasts';
 import type { CompanyAccount, DashboardMetrics } from '../types/api';
 import formatCurrency from '../utils/formatting';
+import { parseAndMatchBankStatement, type MatchablePayment } from '../utils/bankStatementParser';
 
 interface Expense {
   id: number;
@@ -130,7 +131,35 @@ export default function AccountingPage() {
   const [accounts, setAccounts] = useState<CompanyAccount[]>(cached?.accounts ?? []);
   const [expenses, setExpenses] = useState<Expense[]>(cached?.expenses ?? []);
   const [journals, setJournals] = useState<JournalEntry[]>(cached?.journals ?? []);
+  const [payments, setPayments] = useState<MatchablePayment[]>([]);
   const [bankRows, setBankRows] = useState<BankCsvRow[]>([]);
+  const [selectedStmtAccountId, setSelectedStmtAccountId] = useState<string>('');
+  const [stmtLoading, setStmtLoading] = useState(false);
+  const [stmtData, setStmtData] = useState<{
+    display_name: string;
+    opening_balance: number;
+    total_inflow: number;
+    total_outflow: number;
+    closing_balance: number;
+    entries: Array<{ date: string; voucher_type: string; reference: string; description: string; credit: number; debit: number; balance: number }>;
+  } | null>(null);
+
+  async function loadAccountStatement(accId: string) {
+    setSelectedStmtAccountId(accId);
+    if (!accId) {
+      setStmtData(null);
+      return;
+    }
+    try {
+      setStmtLoading(true);
+      const res = await api.get(`/company-accounts/${accId}/statement`);
+      setStmtData(res.data);
+    } catch {
+      setStmtData(null);
+    } finally {
+      setStmtLoading(false);
+    }
+  }
   const [activeTab, setActiveTab] = useState<AccountingTab>(() => tabFromPath(location.pathname));
 
   useEffect(() => {
@@ -177,15 +206,17 @@ export default function AccountingPage() {
   const loadData = async (force = false) => {
     try {
       if (!force && (!_accountingCache || Date.now() - _accountingCache.ts >= 120_000)) setLoading(true);
-      const [mRes, aRes, eRes, jRes] = await Promise.all([
+      const [mRes, aRes, eRes, jRes, pRes] = await Promise.all([
         api.get<DashboardMetrics>('/dashboard/metrics'),
         api.get<CompanyAccount[]>('/company-accounts/'),
         api.get<Expense[]>('/expenses/'),
         api.get<JournalEntry[]>('/journal-entries/'),
+        api.get<MatchablePayment[]>('/payments/').catch(() => ({ data: [] as MatchablePayment[] })),
       ]);
       const accs = Array.isArray(aRes.data) ? aRes.data : [];
       const exps = Array.isArray(eRes.data) ? eRes.data : [];
       const jrn = Array.isArray(jRes.data) ? jRes.data : [];
+      setPayments(Array.isArray(pRes.data) ? pRes.data : []);
       setMetrics(mRes.data);
       setAccounts(accs);
       setExpenses(exps);
@@ -328,42 +359,16 @@ export default function AccountingPage() {
     if (!file) return;
     try {
       const text = await file.text();
-      const lines = text.split(/\r?\n/).filter((l) => l.trim());
-      if (lines.length < 2) {
-        setError('CSV must have a header row and at least one transaction.');
+      const parsed = parseAndMatchBankStatement(file.name, text, { payments, expenses, journals });
+      if (parsed.length === 0) {
+        setError('No transactions found in statement file (CSV or OFX/QFX).');
         return;
       }
-      const headers = lines[0].split(',').map((h) => h.replace(/"/g, '').trim().toLowerCase());
-      const dateIdx = headers.findIndex((h) => h.includes('date'));
-      const descIdx = headers.findIndex((h) => h.includes('desc') || h.includes('narr') || h.includes('partic') || h.includes('remark'));
-      const debIdx = headers.findIndex((h) => h.includes('debit') || h.includes('withdraw') || h.includes('dr'));
-      const credIdx = headers.findIndex((h) => h.includes('credit') || h.includes('deposit') || h.includes('cr'));
-
-      const parsed: BankCsvRow[] = [];
-      for (const line of lines.slice(1, 100)) {
-        const cols = line.split(',').map((c) => c.replace(/^"|"$/g, '').trim());
-        const debit = debIdx >= 0 ? Math.abs(Number((cols[debIdx] || '').replace(/[^0-9.-]/g, '')) || 0) : 0;
-        const credit = credIdx >= 0 ? Math.abs(Number((cols[credIdx] || '').replace(/[^0-9.-]/g, '')) || 0) : 0;
-        if (debit === 0 && credit === 0) continue;
-        const amt = debit || credit;
-        const expMatch = expenses.find((ex) => Math.abs(Number(ex.amount) - amt) < 0.01);
-        const jrnMatch = journals.find((j) => Math.abs(Number(j.amount) - amt) < 0.01);
-        parsed.push({
-          date: dateIdx >= 0 ? cols[dateIdx] : '',
-          narration: descIdx >= 0 ? cols[descIdx] : cols.join(' '),
-          debit,
-          credit,
-          matchedLabel: expMatch
-            ? `Expense: ${expMatch.category}`
-            : jrnMatch
-              ? `Voucher: ${jrnMatch.voucher_number}`
-              : null,
-        });
-      }
       setBankRows(parsed);
-      setSuccess(`Parsed ${parsed.length} bank transactions.`);
+      const matchedCount = parsed.filter((r) => Boolean(r.matchedLabel)).length;
+      setSuccess(`Parsed ${parsed.length} bank transactions (${matchedCount} auto-matched).`);
     } catch {
-      setError('Could not parse bank CSV file.');
+      setError('Could not parse bank statement file.');
     } finally {
       e.target.value = '';
     }
@@ -729,16 +734,92 @@ export default function AccountingPage() {
           <section className="panel stack">
             <div className="panel__header">
               <div>
+                <p className="eyebrow">🏦 Account Statement</p>
+                <h2 className="nav-panel__title">Check Bank &amp; Cash Account Statement</h2>
+              </div>
+              <select
+                className="select"
+                style={{ maxWidth: '280px' }}
+                aria-label="Select bank or cash account for statement"
+                value={selectedStmtAccountId}
+                onChange={(e) => void loadAccountStatement(e.target.value)}
+              >
+                <option value="">Select account to check statement...</option>
+                {accounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>{acc.display_name} ({acc.account_type})</option>
+                ))}
+              </select>
+            </div>
+            {stmtLoading ? <div className="empty-state">Loading account statement...</div> : null}
+            {!stmtLoading && stmtData ? (
+              <div className="stack">
+                <div className="field-grid">
+                  <div className="summary-box">
+                    <span className="summary-box__label">Opening</span>
+                    <strong className="summary-box__value">{formatCurrency(stmtData.opening_balance, currency)}</strong>
+                  </div>
+                  <div className="summary-box">
+                    <span className="summary-box__label">Total Inflow (+)</span>
+                    <strong className="summary-box__value">{formatCurrency(stmtData.total_inflow, currency)}</strong>
+                  </div>
+                  <div className="summary-box">
+                    <span className="summary-box__label">Total Outflow (-)</span>
+                    <strong className="summary-box__value">{formatCurrency(stmtData.total_outflow, currency)}</strong>
+                  </div>
+                  <div className="summary-box">
+                    <span className="summary-box__label">Closing Balance</span>
+                    <strong className="summary-box__value">{formatCurrency(stmtData.closing_balance, currency)}</strong>
+                  </div>
+                </div>
+                {stmtData.entries.length === 0 ? (
+                  <div className="empty-state">No transactions recorded on {stmtData.display_name} yet.</div>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Date</th>
+                          <th>Ref #</th>
+                          <th>Type</th>
+                          <th>Description</th>
+                          <th style={{ textAlign: 'right' }}>Inflow</th>
+                          <th style={{ textAlign: 'right' }}>Outflow</th>
+                          <th style={{ textAlign: 'right' }}>Balance</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {stmtData.entries.map((entry, idx) => (
+                          <tr key={`${entry.reference}-${idx}`}>
+                            <td>{entry.date}</td>
+                            <td>{entry.reference}</td>
+                            <td style={{ textTransform: 'capitalize' }}>{entry.voucher_type}</td>
+                            <td>{entry.description}</td>
+                            <td style={{ textAlign: 'right' }}>{entry.credit > 0 ? formatCurrency(entry.credit, currency) : '—'}</td>
+                            <td style={{ textAlign: 'right' }}>{entry.debit > 0 ? formatCurrency(entry.debit, currency) : '—'}</td>
+                            <td style={{ textAlign: 'right' }}><strong>{formatCurrency(entry.balance, currency)}</strong></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            ) : null}
+          </section>
+
+          <section className="panel stack">
+            <div className="panel__header">
+              <div>
                 <p className="eyebrow">🔄 Auto-Reconcile</p>
-                <h2 className="nav-panel__title">Bank Statement CSV Import (AU / HDFC / Generic)</h2>
+                <h2 className="nav-panel__title">Bank Statement CSV / OFX Import (AU / HDFC / Generic)</h2>
               </div>
               <label className="button button--primary button--small" style={{ cursor: 'pointer' }}>
-                <Upload size={14} /> Upload Bank CSV
-                <input type="file" accept=".csv,text/csv" onChange={handleBankCsvUpload} style={{ display: 'none' }} />
+                <Upload size={14} /> Upload CSV / OFX
+                <input type="file" accept=".csv,.ofx,.qfx,text/csv" onChange={handleBankCsvUpload} style={{ display: 'none' }} />
               </label>
             </div>
             {bankRows.length === 0 ? (
-              <div className="empty-state">Upload a CSV bank statement with Date, Description, Debit, and Credit columns to auto-match against expenses &amp; vouchers.</div>
+              <div className="empty-state">Upload a CSV or OFX/QFX bank statement to auto-match against recorded invoice payments, expenses &amp; vouchers.</div>
             ) : (
               <div className="table-wrap">
                 <table className="data-table">

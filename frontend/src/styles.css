@@ -1829,7 +1829,8 @@ input[type='radio'] {
     min-width: 44px;
   }
 
-  .invoice-composer-page .line-item>.button--icon {
+  .invoice-composer-page .line-item>.button--icon,
+  .invoice-composer-page .line-item .line-item__actions .button--icon {
     width: 44px;
     height: 44px;
   }
@@ -2830,8 +2831,50 @@ a.invoice-row {
 /* Trailing cells are a single block, not a label+control stack: stretching
    them would drag a 36px icon button up to the full height of the row. */
 .line-item>.button,
+.line-item>.line-item__actions,
 .line-item>.line-item__price {
   align-self: end;
+}
+
+.line-item__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.line-items__add-row {
+  display: flex;
+  justify-content: flex-start;
+  padding-top: 4px;
+}
+
+.line-item__label-with-drag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.line-item__drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  cursor: grab;
+  padding: 2px;
+  border-radius: 4px;
+}
+
+.line-item__drag-handle:active {
+  cursor: grabbing;
+}
+
+.line-item.is-dragging {
+  opacity: 0.45;
+}
+
+.line-item.is-drag-over {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgb(var(--rgb-accent) / 0.25);
 }
 
 /* Except the composer's total, which carries its own "Line total" label and so
@@ -12292,6 +12335,51 @@ body {
   touch-action: manipulation;
 }
 
+.table-action-menu {
+  position: relative;
+  display: inline-flex;
+  justify-content: flex-end;
+}
+
+.table-action-menu__dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 60;
+  min-width: 196px;
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  display: grid;
+  gap: 2px;
+}
+
+.table-action-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.table-action-menu__item:hover {
+  background: rgb(var(--rgb-overlay) / 0.08);
+}
+
+.table-action-menu__item--danger {
+  color: var(--danger);
+}
+
 .mobile-bottom-nav {
   display: none;
 }
@@ -12309,7 +12397,52 @@ body {
     padding-bottom: calc(82px + env(safe-area-inset-bottom));
   }
 
-  .mobile-bottom-nav {
+  .table-action-menu {
+  position: relative;
+  display: inline-flex;
+  justify-content: flex-end;
+}
+
+.table-action-menu__dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 60;
+  min-width: 196px;
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  display: grid;
+  gap: 2px;
+}
+
+.table-action-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.table-action-menu__item:hover {
+  background: rgb(var(--rgb-overlay) / 0.08);
+}
+
+.table-action-menu__item--danger {
+  color: var(--danger);
+}
+
+.mobile-bottom-nav {
     position: fixed;
     left: 0;
     right: 0;
@@ -12416,12 +12549,13 @@ body {
 .profile-menu__avatar img { width: 100%; height: 100%; object-fit: cover; }
 .profile-menu__avatar--large { width: 64px; height: 64px; font-size: 20px; }
 .profile-menu__name { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 650; }
-.profile-menu__dropdown { position: absolute; z-index: 120; top: calc(100% + 9px); right: 0; width: 230px; padding: 7px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
+.profile-menu__dropdown { position: absolute; z-index: 120; top: calc(100% + 9px); left: 0; width: 240px; padding: 7px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
 .profile-menu__identity { display: grid; gap: 3px; padding: 9px 10px 11px; border-bottom: 1px solid var(--border); }
 .profile-menu__identity-name { overflow: hidden; color: var(--text); font-size: 13px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .profile-menu__identity-email { overflow: hidden; color: var(--text-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .profile-menu__item { display: flex; align-items: center; gap: 9px; width: 100%; padding: 10px; border: 0; border-radius: 9px; background: transparent; color: var(--text); font: inherit; font-size: 12px; text-align: left; text-decoration: none; cursor: pointer; }
 .profile-menu__item:hover { background: var(--bg-soft); }
+.profile-menu__item--danger { color: var(--danger); border-top: 1px solid var(--border); margin-top: 4px; padding-top: 11px; border-radius: 0 0 9px 9px; }
 .profile-dialog-backdrop { position: fixed; z-index: 300; inset: 0; display: grid; place-items: center; padding: 18px; background: rgb(12 18 28 / 48%); }
 .profile-dialog { width: min(100%, 560px); max-height: min(90vh, 760px); overflow-y: auto; border: 1px solid var(--border); border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); }
 .profile-dialog__header { display: flex; align-items: center; justify-content: space-between; padding: 21px 23px 16px; border-bottom: 1px solid var(--border); }
@@ -12435,6 +12569,6 @@ body {
 @media (max-width: 639px) {
   .profile-menu__name, .profile-menu__trigger > svg { display: none; }
   .profile-menu__trigger { width: 38px; padding: 3px; justify-content: center; }
-  .profile-menu__dropdown { right: -50px; }
+  .profile-menu__dropdown { left: 0; right: auto; }
   .profile-dialog__header, .profile-dialog__form { padding-left: 16px; padding-right: 16px; }
 }

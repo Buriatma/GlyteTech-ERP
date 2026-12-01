@@ -15,11 +15,21 @@ from sqlalchemy.inspection import inspect
 from sqlalchemy.orm import Session
 
 from src.models.audit_log import AuditLog
+from src.models.buyer import Buyer
+from src.models.company import CompanyProfile
+from src.models.company_account import CompanyAccount
 from src.models.company_membership import CompanyMembership
+from src.models.delivery_challan import DeliveryChallan
+from src.models.expense import Expense
 from src.models.inventory import Inventory
 from src.models.invoice import Invoice
+from src.models.job_sheet import JobSheet
+from src.models.journal_entry import JournalEntry
 from src.models.payment import Payment
 from src.models.product import Product
+from src.models.purchase_order import PurchaseOrder
+from src.models.quotation import Quotation
+from src.models.reminder import AmcContract
 from src.models.user import User
 
 
@@ -28,6 +38,16 @@ TRACKED = {
     Payment: ("payment", ("payment_number", "status", "amount", "date", "voucher_type", "mode", "ledger_id", "account_id")),
     Product: ("product", ("name", "sku", "price", "purchase_price", "gst_rate", "hsn_sac", "reorder_level", "maintain_inventory", "track_serials")),
     Inventory: ("stock", ("quantity", "product_id")),
+    Buyer: ("ledger", ("name", "gst", "account_type", "customer_segment", "phone_number")),
+    Quotation: ("quotation", ("quotation_number", "status", "total_amount", "quotation_date", "ledger_id")),
+    DeliveryChallan: ("delivery_challan", ("challan_number", "status", "challan_date", "ledger_id")),
+    CompanyAccount: ("bank_account", ("name", "account_type", "bank_name", "account_number", "upi_vpa")),
+    Expense: ("expense", ("category", "description", "amount", "expense_date", "payment_mode")),
+    JournalEntry: ("journal_entry", ("entry_number", "entry_date", "entry_type", "narration")),
+    PurchaseOrder: ("purchase_order", ("po_number", "status", "total_amount", "po_date")),
+    JobSheet: ("job_sheet", ("job_number", "status", "customer_name", "device_type", "estimated_cost", "technician_name")),
+    AmcContract: ("amc_contract", ("contract_title", "customer_name", "amount", "end_date", "status")),
+    CompanyProfile: ("company", ("name", "gst", "phone_number", "email", "pdf_template")),
     CompanyMembership: ("company_membership", ("role", "is_active", "permissions")),
     User: ("user", ("role", "is_active")),
 }

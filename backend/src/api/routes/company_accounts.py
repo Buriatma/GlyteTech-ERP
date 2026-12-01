@@ -60,6 +60,104 @@ def list_company_accounts(
     return query.order_by(CompanyAccount.display_name.asc(), CompanyAccount.id.asc()).all()
 
 
+@router.get("/{account_id}/statement")
+def get_company_account_statement(
+    account_id: int,
+    from_date: str | None = Query(None),
+    to_date: str | None = Query(None),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """Return chronological statement & running balance for a Cash/Bank account."""
+    from datetime import date as dt_date
+    from src.models.payment import Payment
+    from src.models.journal_entry import JournalEntry
+
+    account = db.query(CompanyAccount).filter(
+        CompanyAccount.id == account_id,
+        CompanyAccount.company_id == active_company.id,
+    ).first()
+    if not account:
+        raise HTTPException(status_code=404, detail="Account not found")
+
+    d_from = dt_date.fromisoformat(from_date) if from_date else None
+    d_to = dt_date.fromisoformat(to_date) if to_date else None
+
+    rows: list[dict] = []
+    payments = (
+        db.query(Payment)
+        .filter(
+            Payment.company_id == active_company.id,
+            Payment.account_id == account_id,
+            Payment.status == "active",
+            Payment.voucher_type != "opening_balance",
+        )
+        .all()
+    )
+    for p in payments:
+        p_date = p.date.date() if hasattr(p.date, "date") else p.date
+        if d_from and p_date and p_date < d_from:
+            continue
+        if d_to and p_date and p_date > d_to:
+            continue
+        amt = float(p.amount or 0)
+        is_inflow = p.voucher_type == "receipt"
+        rows.append({
+            "date": p_date.isoformat() if p_date else "",
+            "voucher_type": p.voucher_type,
+            "reference": p.payment_number or f"PAY-{p.id}",
+            "description": p.notes or f"{p.voucher_type.title()} ({p.mode or 'cash'})",
+            "credit": amt if is_inflow else 0.0,
+            "debit": amt if not is_inflow else 0.0,
+        })
+
+    journals = (
+        db.query(JournalEntry)
+        .filter(JournalEntry.company_id == active_company.id)
+        .all()
+    )
+    acc_name_lower = (account.display_name or "").strip().lower()
+    for je in journals:
+        if d_from and je.entry_date < d_from:
+            continue
+        if d_to and je.entry_date > d_to:
+            continue
+        for line in (je.lines_json or []):
+            acct = str(line.get("account") or "").strip().lower()
+            if acct == acc_name_lower or line.get("account_id") == account_id:
+                rows.append({
+                    "date": je.entry_date.isoformat(),
+                    "voucher_type": je.entry_type or "journal",
+                    "reference": je.entry_number,
+                    "description": line.get("description") or je.narration or "Journal / Contra",
+                    "credit": float(line.get("debit") or 0),   # bank asset debit = inflow
+                    "debit": float(line.get("credit") or 0),   # bank asset credit = outflow
+                })
+
+    rows.sort(key=lambda r: (r["date"], r["reference"]))
+    opening = float(account.opening_balance or 0)
+    running = opening
+    total_in = 0.0
+    total_out = 0.0
+    for r in rows:
+        total_in += r["credit"]
+        total_out += r["debit"]
+        running = round(running + r["credit"] - r["debit"], 2)
+        r["balance"] = running
+
+    return {
+        "account_id": account.id,
+        "display_name": account.display_name,
+        "account_type": account.account_type,
+        "opening_balance": round(opening, 2),
+        "total_inflow": round(total_in, 2),
+        "total_outflow": round(total_out, 2),
+        "closing_balance": round(running, 2),
+        "entries": rows,
+    }
+
+
 @router.get("/{account_id}", response_model=CompanyAccountOut)
 def get_company_account(
     account_id: int,

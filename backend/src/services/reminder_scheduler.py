@@ -110,6 +110,21 @@ def list_expiring_amcs_for_company(db: Session, company_id: int, days_before: in
     )
 
 
+def list_upcoming_amc_visits_for_company(db: Session, company_id: int, days_ahead: int = 15) -> list[AmcContract]:
+    cutoff = date.today() + timedelta(days=max(days_ahead, 0))
+    return (
+        db.query(AmcContract)
+        .filter(
+            AmcContract.company_id == company_id,
+            AmcContract.status == "active",
+            AmcContract.next_visit_date.isnot(None),
+            AmcContract.next_visit_date <= cutoff,
+        )
+        .order_by(AmcContract.next_visit_date.asc())
+        .all()
+    )
+
+
 def _recently_reminded(
     db: Session,
     company_id: int,
@@ -247,6 +262,26 @@ async def send_single_reminder(
         )
         headline = f"AMC Renewal — {ref_label}"
         summary_label = "Renewal Amount"
+    elif reminder_type == "amc_visit":
+        amc = db.query(AmcContract).filter(AmcContract.id == reference_id, AmcContract.company_id == company_id).first()
+        if amc is None or not amc.next_visit_date:
+            raise ValueError("AMC visit schedule not found")
+        ref_label = amc.contract_title
+        recipient_name = amc.customer_name
+        phone = amc.customer_phone
+        email = amc.customer_email
+        amount = float(amc.amount or 0)
+        due_date = amc.next_visit_date
+        time_part = f" at {amc.next_visit_time}" if amc.next_visit_time else ""
+        notes_part = f" Notes: {amc.visit_notes}" if amc.visit_notes else ""
+        subject = f"AMC Service Visit Reminder: {ref_label} ({amc.next_visit_date.isoformat()}{time_part})"
+        msg = (
+            f"Hello {recipient_name}, service visit reminder from {company_name}: "
+            f"your AMC visit for '{ref_label}' is scheduled on {amc.next_visit_date.isoformat()}{time_part}.{notes_part} "
+            f"Call {company_phone or ''} if you need to reschedule."
+        )
+        headline = f"AMC Service Visit — {ref_label}"
+        summary_label = "AMC Contract Value"
     else:
         raise ValueError("Invalid reminder_type")
 
@@ -369,6 +404,29 @@ async def run_reminders_for_company(
         if settings_obj.whatsapp_enabled and amc.customer_phone:
             log = await send_single_reminder(
                 db, company_id=company_id, reminder_type="amc_renewal", channel="whatsapp", reference_id=amc.id, user_id=user_id
+            )
+            if log.status in ("sent", "whatsapp_ready"):
+                whatsapp_processed += 1
+            else:
+                errors += 1
+
+    upcoming_visits = list_upcoming_amc_visits_for_company(db, company_id, settings_obj.amc_days_before)
+    for amc in upcoming_visits:
+        if not amc.auto_remind:
+            continue
+        if not force and _recently_reminded(db, company_id, "amc_visit", amc.id, settings_obj.overdue_repeat_days):
+            continue
+        if settings_obj.email_enabled and amc.customer_email:
+            log = await send_single_reminder(
+                db, company_id=company_id, reminder_type="amc_visit", channel="email", reference_id=amc.id, user_id=user_id
+            )
+            if log.status == "sent":
+                emails_sent += 1
+            else:
+                errors += 1
+        if settings_obj.whatsapp_enabled and amc.customer_phone:
+            log = await send_single_reminder(
+                db, company_id=company_id, reminder_type="amc_visit", channel="whatsapp", reference_id=amc.id, user_id=user_id
             )
             if log.status in ("sent", "whatsapp_ready"):
                 whatsapp_processed += 1

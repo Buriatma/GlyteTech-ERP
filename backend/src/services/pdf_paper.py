@@ -124,6 +124,168 @@ def _find_chromium_binary() -> str | None:
     return None
 
 
+_CDP_LOCK = None
+_CDP_PROC = None
+_CDP_PORT: int | None = None
+
+
+def _shutdown_cdp_browser() -> None:
+    global _CDP_PROC, _CDP_PORT
+    proc = _CDP_PROC
+    _CDP_PROC = None
+    _CDP_PORT = None
+    if proc is not None:
+        try:
+            proc.terminate()
+            proc.wait(timeout=3)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+
+
+def _ensure_cdp_port() -> int | None:
+    import atexit
+    import re
+    import subprocess
+    import threading
+    import time
+
+    global _CDP_LOCK, _CDP_PROC, _CDP_PORT
+    if _CDP_LOCK is None:
+        _CDP_LOCK = threading.Lock()
+
+    with _CDP_LOCK:
+        if _CDP_PROC is not None and _CDP_PROC.poll() is None and _CDP_PORT is not None:
+            return _CDP_PORT
+
+        chrome = _find_chromium_binary()
+        if not chrome:
+            return None
+
+        _shutdown_cdp_browser()
+        proc = subprocess.Popen(
+            [
+                chrome,
+                "--headless",
+                "--remote-debugging-port=0",
+                "--disable-gpu",
+                "--no-sandbox",
+                "--disable-extensions",
+                "--disable-background-networking",
+                "--disable-sync",
+                "--disable-default-apps",
+                "--no-first-run",
+                "--disable-translate",
+                "--disable-dev-shm-usage",
+                "--mute-audio",
+                "about:blank",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        atexit.register(_shutdown_cdp_browser)
+
+        port: int | None = None
+        deadline = time.monotonic() + 8.0
+        assert proc.stderr is not None
+        while time.monotonic() < deadline:
+            line = proc.stderr.readline()
+            if not line:
+                if proc.poll() is not None:
+                    break
+                continue
+            m = re.search(r"DevTools listening on ws://127\.0\.0\.1:(\d+)/", line)
+            if m:
+                port = int(m.group(1))
+                break
+
+        if port is None:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            return None
+
+        _CDP_PROC = proc
+        _CDP_PORT = port
+        return port
+
+
+def _render_chromium_cdp_bytes(html: str) -> bytes | None:
+    import base64
+    import json
+    import os
+    import tempfile
+    import httpx
+    from websockets.sync.client import connect as ws_connect
+
+    port = _ensure_cdp_port()
+    if port is None:
+        return None
+
+    tab = None
+    try:
+        resp = httpx.put(f"http://127.0.0.1:{port}/json/new?about:blank", timeout=5.0)
+        if resp.status_code != 200:
+            resp = httpx.get(f"http://127.0.0.1:{port}/json/new?about:blank", timeout=5.0)
+        tab = resp.json()
+        ws_url = tab["webSocketDebuggerUrl"]
+        tab_id = tab["id"]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            in_path = os.path.join(tmpdir, "doc.html")
+            with open(in_path, "w", encoding="utf-8") as f:
+                f.write(html)
+
+            with ws_connect(ws_url, max_size=64 * 1024 * 1024, open_timeout=5.0) as ws:
+                msg_id = 0
+
+                def call(method: str, params: dict | None = None) -> dict:
+                    nonlocal msg_id
+                    msg_id += 1
+                    cid = msg_id
+                    ws.send(json.dumps({"id": cid, "method": method, "params": params or {}}))
+                    while True:
+                        raw = ws.recv(timeout=20.0)
+                        data = json.loads(raw)
+                        if data.get("id") == cid:
+                            return data.get("result", {})
+
+                call("Page.enable")
+                call("Page.navigate", {"url": f"file://{in_path}"})
+                # Wait briefly for loadEventFired
+                while True:
+                    raw = ws.recv(timeout=15.0)
+                    ev = json.loads(raw)
+                    if ev.get("method") == "Page.loadEventFired":
+                        break
+
+                pdf_res = call(
+                    "Page.printToPDF",
+                    {
+                        "printBackground": True,
+                        "preferCSSPageSize": True,
+                        "marginTop": 0,
+                        "marginBottom": 0,
+                        "marginLeft": 0,
+                        "marginRight": 0,
+                    },
+                )
+                b64 = pdf_res.get("data")
+                if not b64:
+                    return None
+                return base64.b64decode(b64)
+    finally:
+        if tab and tab.get("id"):
+            try:
+                httpx.get(f"http://127.0.0.1:{port}/json/close/{tab['id']}", timeout=2.0)
+            except Exception:
+                pass
+
+
 def _render_chromium_bytes(html: str) -> bytes | None:
     import os
     import subprocess
@@ -176,6 +338,12 @@ def _render_xhtml2pdf_bytes(html: str) -> bytes:
 
 
 def _render_single_fallback(html: str) -> bytes:
+    try:
+        pdf_bytes = _render_chromium_cdp_bytes(html)
+        if pdf_bytes:
+            return pdf_bytes
+    except Exception:
+        pass
     try:
         pdf_bytes = _render_chromium_bytes(html)
         if pdf_bytes:

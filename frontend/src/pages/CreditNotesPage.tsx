@@ -60,6 +60,8 @@ export default function CreditNotesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const queryLedgerId = searchParams.get('ledger') || '';
   const queryInvoiceId = searchParams.get('invoice') || '';
+  const queryNoteType = searchParams.get('note_type');
+  const isDebitMode = queryNoteType === 'debit';
 
   const [company, setCompany] = useState<CompanyProfile | null>(null);
   const [ledgers, setLedgers] = useState<Ledger[]>([]);
@@ -72,7 +74,7 @@ export default function CreditNotesPage() {
   const [creditNoteType, setCreditNoteType] = useState<'return' | 'discount'>('return');
   // Which way the note runs. Inward means the supplier issued it: we file
   // nothing, we record theirs and give back the input credit we claimed.
-  const [direction, setDirection] = useState<CreditNoteDirection>('outward');
+  const [direction, setDirection] = useState<CreditNoteDirection>(isDebitMode ? 'inward' : 'outward');
   const [supplierNoteNumber, setSupplierNoteNumber] = useState('');
   const [supplierNoteDate, setSupplierNoteDate] = useState('');
   // The date stays null until the user picks one, so the form sends none and the
@@ -106,7 +108,14 @@ export default function CreditNotesPage() {
   // The list and the status counts follow the debounced text, not each keystroke.
   const debouncedSearch = useDebouncedValue(search, 300);
   const [statusFilter, setStatusFilter] = useState('');
-  const [directionFilter, setDirectionFilter] = useState('');
+  const [directionFilter, setDirectionFilter] = useState(isDebitMode ? 'inward' : 'outward');
+
+  useEffect(() => {
+    const nextDir: CreditNoteDirection = isDebitMode ? 'inward' : 'outward';
+    setDirection(nextDir);
+    setDirectionFilter(nextDir);
+    setListPage(1);
+  }, [isDebitMode]);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [listPage, setListPage] = useState(1);
@@ -659,15 +668,17 @@ export default function CreditNotesPage() {
       <div className="page-grid">
         <section className="page-hero">
           <div>
-            <p className="eyebrow">Sales</p>
-            <h1 className="page-title">Credit / Debit Notes</h1>
+            <p className="eyebrow">{isDebitMode ? 'Purchases' : 'Sales'}</p>
+            <h1 className="page-title">{isDebitMode ? 'Debit Notes' : 'Credit Notes'}</h1>
             <p className="section-copy">
-              Money you give back to a customer when goods come back or you allow a discount after billing. Open a note to print or share it.
+              {isDebitMode
+                ? 'Purchase return or supplier credit adjustments recorded against your supplier bills. Open a note to print or review it.'
+                : 'Money you give back to a customer when goods come back or you allow a discount after billing. Open a note to print or share it.'}
             </p>
           </div>
           <div className="button-row">
             <button type="button" className="button button--primary" onClick={openForm}>
-              <Plus size={14} aria-hidden="true" /> New credit note
+              <Plus size={14} aria-hidden="true" /> {isDebitMode ? 'New debit note' : 'New credit note'}
             </button>
             <button
               type="button"
@@ -726,18 +737,6 @@ export default function CreditNotesPage() {
             {showMoreFilters ? (
               <div className="field-grid">
                 <label>
-                  <span>Type</span>
-                  <select
-                    className="select"
-                    value={directionFilter}
-                    onChange={(event) => { setDirectionFilter(event.target.value); setListPage(1); }}
-                  >
-                    <option value="">All</option>
-                    <option value="outward">Customer notes</option>
-                    <option value="inward">Supplier notes</option>
-                  </select>
-                </label>
-                <label>
                   <span>From</span>
                   <input className="input" type="date" value={dateFrom} onChange={(event) => { setDateFrom(event.target.value); setListPage(1); }} />
                 </label>
@@ -795,25 +794,6 @@ export default function CreditNotesPage() {
           {!loadingBootstrap ? (
             <form className="stack" onSubmit={handleSubmit}>
               <div className="field-grid">
-                <label>
-                  <span>This note is for *</span>
-                  <select
-                    id="credit-note-direction"
-                    className="select"
-                    value={direction}
-                    onChange={(event) => {
-                      setDirection(event.target.value as CreditNoteDirection);
-                      setSelectedInvoiceIds([]);
-                      setQuantities({});
-                      setDiscountAmounts({});
-                      setSupplierNoteNumber('');
-                      setSupplierNoteDate('');
-                    }}
-                  >
-                    <option value="outward">A customer (we give a credit)</option>
-                    <option value="inward">A supplier (they gave us a credit)</option>
-                  </select>
-                </label>
                 <label>
                   <span>{direction === 'inward' ? 'Supplier *' : 'Customer *'}</span>
                   <LedgerCombobox
@@ -1074,7 +1054,7 @@ export default function CreditNotesPage() {
                     setDiscountAmounts({});
                     setReason('');
                     setCreditNoteType('return');
-                    setDirection('outward');
+                    setDirection(isDebitMode ? 'inward' : 'outward');
                     setSupplierNoteNumber('');
                     setSupplierNoteDate('');
                     setCreditNoteDateChoice(null);

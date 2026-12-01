@@ -1,3 +1,5 @@
+import hmac
+
 from fastapi import Depends, Header, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError
@@ -90,7 +92,11 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
 
     # Legacy: static MCP API token via env var. It resolves to "the first admin"
     # with access to everything, which only makes sense on a single-tenant DB.
-    if settings.MCP_API_TOKEN and token == settings.MCP_API_TOKEN and not settings.is_shared_hosting:
+    if (
+        settings.MCP_API_TOKEN
+        and hmac.compare_digest(token.encode("utf-8"), settings.MCP_API_TOKEN.encode("utf-8"))
+        and not settings.is_shared_hosting
+    ):
         admin_user = db.query(User).filter(User.role == UserRole.admin).first()
         if admin_user:
             return admin_user

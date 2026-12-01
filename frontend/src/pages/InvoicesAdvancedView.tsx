@@ -213,7 +213,8 @@ export default function InvoicesAdvancedView() {
     resetFilters,
   } = useInvoiceFeedViewStore();
 
-  // Sync ?product_id from URL into store on mount
+  // Sync ?product_id and ?type=purchase|sales from URL into store
+  const urlType = searchParams.get('type');
   useEffect(() => {
     const urlProductId = searchParams.get('product_id');
     if (urlProductId !== null) {
@@ -225,6 +226,13 @@ export default function InvoicesAdvancedView() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (urlType === 'purchase' || urlType === 'sales') {
+      setVoucherType(urlType);
+      setPage(1);
+    }
+  }, [urlType, setVoucherType, setPage]);
 
   // Sync ?search= from URL into store on mount.
   //
@@ -705,6 +713,12 @@ export default function InvoicesAdvancedView() {
             invoices={invoices}
             currencyCode={activeCurrencyCode}
             onRowClick={openPreview}
+            onEdit={handleEdit}
+            onDuplicate={handleDuplicate}
+            onRecordPayment={setPaymentInvoice}
+            onCreditNote={handleCreditNote}
+            onCancel={handleCancelRequest}
+            onRestore={handleRestore}
           />
         )}
       </section>

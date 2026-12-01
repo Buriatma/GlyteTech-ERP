@@ -5,6 +5,7 @@ import {
   BookUser,
   Boxes,
   Building2,
+  CalendarClock,
   ChartColumn,
   ClipboardList,
   Clock3,
@@ -27,6 +28,7 @@ import {
   Percent,
   ReceiptText,
   Settings,
+  Settings2,
   ShieldCheck,
   ShoppingCart,
   Truck,
@@ -117,15 +119,19 @@ export const PRIMARY_NAV: NavEntry[] = [
     shortcutAction: 'go_dashboard',
   },
   {
+    kind: 'link',
+    to: '/ledgers',
+    label: 'Customers & Suppliers',
+    icon: BookUser,
+    shortcutAction: 'go_ledgers',
+  },
+  {
     kind: 'section',
     id: 'sales',
     label: 'Sales',
     icon: ReceiptText,
     children: [
       { to: '/invoices', label: 'Invoice composer', icon: FileText, shortcutAction: 'go_invoices' },
-      // Labelled for what the page calls itself in its own <h1>; the document
-      // title keeps the longer name, which is the more useful one in a tab
-      // strip full of invoice pages.
       {
         to: '/invoices-view',
         label: 'Invoice Feed',
@@ -140,74 +146,20 @@ export const PRIMARY_NAV: NavEntry[] = [
         alsoTitles: [{ path: '/delivery-challans/new', title: 'New Delivery Challan' }],
       },
       { to: '/invoice-dues', label: 'Invoice Dues', icon: AlarmClock, shortcutAction: 'go_invoice_dues' },
-      { to: '/reminders', label: 'Reminders & AMC', title: 'Payment Reminders & AMC', icon: BellRing },
-      // One page, both directions — the same shape as Invoices, which hosts
-      // purchases behind its own voucher toggle.
-      { to: '/credit-notes', label: 'Credit / Debit Notes', title: 'Credit / Debit Notes', icon: FileMinus2, shortcutAction: 'go_credit_notes' },
-      {
-        to: '/cash-bank',
-        label: 'Cash & Bank',
-        icon: Wallet,
-        alsoTitles: [{ path: '/cash-bank/accounts', title: 'Bank Accounts' }],
-      },
+      { to: '/credit-notes', label: 'Credit Notes', title: 'Credit Notes', icon: FileMinus2, shortcutAction: 'go_credit_notes' },
     ],
   },
   {
     kind: 'section',
     id: 'purchase',
-    label: 'Purchase',
+    label: 'Purchases',
     icon: ShoppingCart,
     children: [
       { to: '/purchase-orders', label: 'Purchase Orders', title: 'Purchase Orders', icon: ClipboardList },
-      { to: '/invoices?type=purchase', label: 'Purchase Bills', title: 'Purchase Bills', icon: FileText },
+      { to: '/invoices?type=purchase', label: 'Purchase Composer', title: 'Purchase Bills Composer', icon: FileText },
+      { to: '/invoices-view?type=purchase', label: 'Purchase Feed', title: 'Purchase Bills Feed', icon: LayoutList },
       { to: '/payables', label: 'Payables & Dues', title: 'Supplier Payables', icon: AlarmClock },
-    ],
-  },
-  {
-    kind: 'section',
-    id: 'catalogue',
-    label: 'Catalogue',
-    icon: Boxes,
-    children: [
-      /* One entry, not three. Products, Inventory and Products & Inventory were
-         three views of one record — stock is a column on a product — so the
-         sidebar made "where do I change a price?" a guess. */
-      { to: '/catalogue', label: 'Products & Stock', icon: Package, shortcutAction: 'go_products' },
-      { to: '/produce-items', label: 'Produce Items', icon: Factory },
-    ],
-  },
-  {
-    kind: 'section',
-    id: 'reports',
-    label: 'Reports',
-    icon: ChartColumn,
-    children: [
-      { to: '/analytics', label: 'Analytics', icon: ChartColumn, shortcutAction: 'open_reports' },
-      { to: '/day-book', label: 'Day Book', icon: BookOpen, shortcutAction: 'go_day_book' },
-      { to: '/tax-ledger', label: 'Tax Ledger', icon: Percent, shortcutAction: 'go_tax_ledger' },
-      // Was the second tab of /tax-ledger. A three-step filing wizard is a
-      // destination, not a view of the ledger beside it — and buried in a tab
-      // it was unreachable from the rail, unlinkable, and lost on reload.
-      { to: '/gstr1', label: 'GSTR-1 Filing', icon: FileCheck2, shortcutAction: 'go_gstr1' },
-      // "Worksheet", not "Filing": it estimates from the books and files nothing.
-      { to: '/gstr3b', label: 'GSTR-3B Worksheet', icon: ClipboardList, shortcutAction: 'go_gstr3b' },
-      { to: '/gstr2b', label: 'GSTR-2B / ITC', title: 'GSTR-2B / ITC Reconciliation', icon: FileCheck2 },
-      { to: '/tds', label: 'TDS', icon: Percent },
-      { to: '/reports/tcs-collected', label: 'TCS Collected', icon: Percent, tcsOnly: true },
-    ],
-  },
-  {
-    kind: 'section',
-    id: 'accounting',
-    label: 'Accounting',
-    icon: Wallet,
-    children: [
-      { to: '/accounting', end: true, label: 'Overview & P&L', title: 'Accounting Overview & P&L', icon: ChartColumn },
-      { to: '/accounting/journal', label: 'Journal & Contra', title: 'Journal & Contra Entries', icon: BookOpen },
-      { to: '/accounting/trial-balance', label: 'Trial Balance', title: 'Trial Balance', icon: ClipboardList },
-      { to: '/accounting/balance-sheet', label: 'Balance Sheet', title: 'Balance Sheet', icon: FileCheck2 },
-      { to: '/accounting/cash-bank', label: 'Cash & Bank', title: 'Cash, Bank & Reconcile', icon: Wallet },
-      { to: '/accounting/expenses', label: 'Expenses', title: 'Expense & Overhead Tracker', icon: ReceiptText },
+      { to: '/credit-notes?note_type=debit', label: 'Debit Notes', title: 'Debit Notes', icon: FileMinus2 },
     ],
   },
   {
@@ -225,11 +177,64 @@ export const PRIMARY_NAV: NavEntry[] = [
     ],
   },
   {
-    kind: 'link',
-    to: '/ledgers',
-    label: 'Customers & Suppliers',
-    icon: BookUser,
-    shortcutAction: 'go_ledgers',
+    kind: 'section',
+    id: 'amc-reminders',
+    label: 'AMC & Reminders',
+    icon: BellRing,
+    children: [
+      { to: '/reminders', end: true, label: 'Due Queue', title: 'Payment Reminders & AMC', icon: BellRing },
+      { to: '/reminders?tab=amc', label: 'AMC Contracts', title: 'AMC Contracts & Visits', icon: CalendarClock },
+      { to: '/reminders?tab=settings', label: 'Schedule & Logs', title: 'Reminder Schedule & Logs', icon: Settings2 },
+    ],
+  },
+  {
+    kind: 'section',
+    id: 'catalogue',
+    label: 'Catalogue / Items',
+    icon: Boxes,
+    children: [
+      { to: '/catalogue', label: 'Products & Stock', icon: Package, shortcutAction: 'go_products' },
+      { to: '/produce-items', label: 'Produce Items', icon: Factory },
+    ],
+  },
+  {
+    kind: 'section',
+    id: 'accounting',
+    label: 'Accounting',
+    icon: Wallet,
+    children: [
+      { to: '/accounting', end: true, label: 'Overview & P&L', title: 'Accounting Overview & P&L', icon: ChartColumn },
+      { to: '/accounting/journal', label: 'Journal & Contra', title: 'Journal & Contra Entries', icon: BookOpen },
+      { to: '/accounting/trial-balance', label: 'Trial Balance', title: 'Trial Balance', icon: ClipboardList },
+      { to: '/accounting/balance-sheet', label: 'Balance Sheet', title: 'Balance Sheet', icon: FileCheck2 },
+      {
+        to: '/accounting/cash-bank',
+        label: 'Cash & Bank',
+        title: 'Cash, Bank & Reconcile',
+        icon: Wallet,
+        alsoTitles: [
+          { path: '/cash-bank', title: 'Cash & Bank' },
+          { path: '/cash-bank/accounts', title: 'Bank Accounts' },
+        ],
+      },
+      { to: '/accounting/expenses', label: 'Expenses', title: 'Expense & Overhead Tracker', icon: ReceiptText },
+    ],
+  },
+  {
+    kind: 'section',
+    id: 'reports',
+    label: 'Reports',
+    icon: ChartColumn,
+    children: [
+      { to: '/analytics', label: 'Analytics', icon: ChartColumn, shortcutAction: 'open_reports' },
+      { to: '/day-book', label: 'Day Book', icon: BookOpen, shortcutAction: 'go_day_book' },
+      { to: '/tax-ledger', label: 'Tax Ledger', icon: Percent, shortcutAction: 'go_tax_ledger' },
+      { to: '/gstr1', label: 'GSTR-1 Filing', icon: FileCheck2, shortcutAction: 'go_gstr1' },
+      { to: '/gstr3b', label: 'GSTR-3B Worksheet', icon: ClipboardList, shortcutAction: 'go_gstr3b' },
+      { to: '/gstr2b', label: 'GSTR-2B / ITC', title: 'GSTR-2B / ITC Reconciliation', icon: FileCheck2 },
+      { to: '/tds', label: 'TDS', icon: Percent },
+      { to: '/reports/tcs-collected', label: 'TCS Collected', icon: Percent, tcsOnly: true },
+    ],
   },
 ];
 
@@ -351,6 +356,14 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
         platformOnly: true,
         description: 'Take a snapshot of the database, or restore one you took earlier.',
       },
+      {
+        to: '/settings/import-export',
+        label: 'CSV Import / Export',
+        title: 'Unified CSV Import & Export',
+        icon: FileText,
+        adminOnly: true,
+        description: 'Import or export customers, suppliers, and items from one CSV template.',
+      },
     ],
   },
 ];
@@ -421,19 +434,33 @@ export function visibleSettingsGroups(
  * Longest match wins: /marketplace/listings has to beat /marketplace, which is
  * a prefix of it. Returns null for the plain links and for /settings.
  */
-export function sectionIdForPath(pathname: string): string | null {
+export function sectionIdForPath(pathname: string, search = ''): string | null {
   let bestId: string | null = null;
   let bestLength = 0;
+  const fullPath = `${pathname}${search}`;
 
   for (const entry of PRIMARY_NAV) {
     if (entry.kind !== 'section') continue;
     for (const child of entry.children) {
-      const matches = child.end
-        ? pathname === child.to
-        : pathname === child.to || pathname.startsWith(`${child.to}/`);
-      if (matches && child.to.length >= bestLength) {
+      const [childPath, childQuery] = child.to.split('?');
+      if (childQuery && fullPath === child.to && child.to.length >= bestLength) {
         bestId = entry.id;
         bestLength = child.to.length;
+        continue;
+      }
+      const matches = child.end
+        ? pathname === childPath
+        : pathname === childPath || pathname.startsWith(`${childPath}/`);
+      if (matches && !childQuery && childPath.length >= bestLength) {
+        bestId = entry.id;
+        bestLength = childPath.length;
+      }
+      for (const also of child.alsoTitles ?? []) {
+        const alsoMatches = pathname === also.path || pathname.startsWith(`${also.path}/`);
+        if (alsoMatches && also.path.length >= bestLength) {
+          bestId = entry.id;
+          bestLength = also.path.length;
+        }
       }
     }
   }

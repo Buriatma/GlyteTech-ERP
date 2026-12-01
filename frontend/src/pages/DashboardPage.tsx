@@ -107,15 +107,53 @@ function nextGstDeadline() {
   };
 }
 
-let _dashboardCache: {
+type DashboardCacheEntry = {
   ts: number;
   metrics: DashboardMetrics;
   lowStock: InventoryRow[];
   recentInvoices: Invoice[];
-} | null = null;
+};
+
+const _dashboardMemoryCache = new Map<string, DashboardCacheEntry>();
+
+function dashboardCacheKey(): string {
+  try {
+    return localStorage.getItem('active_company_id') || 'default';
+  } catch {
+    return 'default';
+  }
+}
+
+function readDashboardCache(): DashboardCacheEntry | null {
+  const key = dashboardCacheKey();
+  const mem = _dashboardMemoryCache.get(key);
+  if (mem) return mem;
+  try {
+    const raw = sessionStorage.getItem(`glytetech_dashboard_cache_${key}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as DashboardCacheEntry;
+    if (parsed && parsed.metrics) {
+      _dashboardMemoryCache.set(key, parsed);
+      return parsed;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writeDashboardCache(entry: DashboardCacheEntry): void {
+  const key = dashboardCacheKey();
+  _dashboardMemoryCache.set(key, entry);
+  try {
+    sessionStorage.setItem(`glytetech_dashboard_cache_${key}`, JSON.stringify(entry));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 export default function DashboardPage() {
-  const cached = _dashboardCache;
+  const cached = readDashboardCache();
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(
     cached?.metrics ? normalizeDashboardMetrics(cached.metrics) : null,
   );
@@ -134,8 +172,10 @@ export default function DashboardPage() {
     let active = true;
 
     async function loadDashboard() {
+      const currentCached = readDashboardCache();
       try {
-        if (!_dashboardCache || Date.now() - _dashboardCache.ts >= 120_000) setLoading(true);
+        // Stale-while-revalidate: never flash the skeleton when cached data is already on screen.
+        if (!currentCached) setLoading(true);
         setError('');
         setLoadFailed(false);
         const [metricsRes, inventoryRes, invoicesRes] = await Promise.all([
@@ -155,14 +195,14 @@ export default function DashboardPage() {
         setMetrics(normMetrics);
         setLowStock(normLow);
         setRecentInvoices(invoicesRes.data.items);
-        _dashboardCache = {
+        writeDashboardCache({
           ts: Date.now(),
           metrics: normMetrics,
           lowStock: normLow,
           recentInvoices: invoicesRes.data.items,
-        };
+        });
       } catch (err) {
-        if (active) {
+        if (active && !currentCached) {
           setError(getApiErrorMessage(err, 'Unable to load dashboard data'));
           setLoadFailed(true);
         }

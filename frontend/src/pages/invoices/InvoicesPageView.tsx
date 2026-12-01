@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { invoiceToastMessage } from '../../utils/invoiceToast';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Boxes, Lock, Plus, Trash2 } from 'lucide-react';
+import { Boxes, ChevronDown, ChevronUp, GripVertical, Lock, Plus, Trash2 } from 'lucide-react';
 import api, { getApiErrorCode, getApiErrorMessage } from '../../api/client';
 import type { CompanyAccount, CompanyProfile, DiscountMode, Invoice, InvoiceCreate, Ledger, LedgerAddress, Payment, PaymentCreate, Product, DeliveryChallanConversionDraft, Quotation, QuotationConversionDraft, QuotationFields } from '../../types/api';
 import InvoicePreview from '../../components/InvoicePreview';
@@ -635,7 +635,33 @@ export default function InvoicesPage() {
   }
 
   function removeItem(id: number) {
-    setItems((current) => (current.length === 1 ? current : current.filter((item) => item.id !== id)));
+    setItems((current) => {
+      if (current.length <= 1) {
+        const freshId = nextItemId;
+        setNextItemId((n) => n + 1);
+        return [createItem(freshId)];
+      }
+      return current.filter((item) => item.id !== id);
+    });
+  }
+
+  const [dragHandleItemId, setDragHandleItemId] = useState<number | null>(null);
+  const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+
+  function reorderItem(fromIndex: number, toIndex: number) {
+    if (fromIndex === toIndex) return;
+    setItems((current) => {
+      if (fromIndex < 0 || fromIndex >= current.length || toIndex < 0 || toIndex >= current.length) return current;
+      const next = [...current];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, moved);
+      return next;
+    });
+  }
+
+  function moveItem(index: number, delta: -1 | 1) {
+    reorderItem(index, index + delta);
   }
 
   function updateItem(id: number, key: 'productId' | 'quantity' | 'unit_price' | 'description' | 'discount_type' | 'discount_value', value: string) {
@@ -2276,6 +2302,10 @@ export default function InvoicesPage() {
                       }}
                       example={firstLineGstExample}
                     />
+                    <button type="button" className="link-button" onClick={addItem} disabled={products.length === 0}>
+                      <Plus size={13} />
+                      Add line
+                    </button>
                     <button type="button" className="link-button" onClick={openProductCreateModal}>
                       <Plus size={13} />
                       New product
@@ -2338,11 +2368,49 @@ export default function InvoicesPage() {
                     <div
                       key={item.id}
                       id={`invoice-line-${item.id}`}
-                      className="line-item line-item--discount"
+                      className={`line-item line-item--discount${draggedIndex === index ? ' is-dragging' : ''}${dragOverIndex === index && draggedIndex !== index ? ' is-drag-over' : ''}`}
                       data-flash={flashItemId === item.id ? 'on' : undefined}
+                      draggable={items.length > 1 && dragHandleItemId === item.id}
+                      onDragStart={(e) => {
+                        setDraggedIndex(index);
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', String(index));
+                      }}
+                      onDragOver={(e) => {
+                        if (draggedIndex === null) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        if (dragOverIndex !== index) setDragOverIndex(index);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        if (draggedIndex !== null && draggedIndex !== index) {
+                          reorderItem(draggedIndex, index);
+                        }
+                        setDraggedIndex(null);
+                        setDragOverIndex(null);
+                        setDragHandleItemId(null);
+                      }}
+                      onDragEnd={() => {
+                        setDraggedIndex(null);
+                        setDragOverIndex(null);
+                        setDragHandleItemId(null);
+                      }}
                     >
                       <div className="field">
-                        <label htmlFor={`invoice-product-${item.id}`}>Line {index + 1}</label>
+                        <label htmlFor={`invoice-product-${item.id}`} className="line-item__label-with-drag">
+                          {items.length > 1 ? (
+                            <span
+                              className="line-item__drag-handle"
+                              title="Drag to reorder line item"
+                              onMouseDown={() => setDragHandleItemId(item.id)}
+                              onMouseUp={() => setDragHandleItemId(null)}
+                            >
+                              <GripVertical size={14} aria-hidden="true" />
+                            </span>
+                          ) : null}
+                          <span>Line {index + 1}</span>
+                        </label>
                         {index === 0 && composerQuery.data && products.length === 0 ? (
                           <FirstItemButton id={`invoice-product-${item.id}`} onClick={() => openProductCreateFromLine('', item.id)} />
                         ) : (
@@ -2450,15 +2518,37 @@ export default function InvoicesPage() {
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        className="button button--danger button--icon"
-                        onClick={() => removeItem(item.id)}
-                        title={`Remove line item ${index + 1}`}
-                        aria-label={`Remove line item ${index + 1}`}
-                      >
-                        <Trash2 size={15} />
-                      </button>
+                      <div className="line-item__actions">
+                        <button
+                          type="button"
+                          className="button button--ghost button--icon"
+                          onClick={() => moveItem(index, -1)}
+                          disabled={index === 0}
+                          title={`Move line item ${index + 1} up`}
+                          aria-label={`Move line item ${index + 1} up`}
+                        >
+                          <ChevronUp size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="button button--ghost button--icon"
+                          onClick={() => moveItem(index, 1)}
+                          disabled={index === items.length - 1}
+                          title={`Move line item ${index + 1} down`}
+                          aria-label={`Move line item ${index + 1} down`}
+                        >
+                          <ChevronDown size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="button button--danger button--icon"
+                          onClick={() => removeItem(item.id)}
+                          title={items.length === 1 ? `Clear line item ${index + 1}` : `Remove line item ${index + 1}`}
+                          aria-label={`Remove line item ${index + 1}`}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
                       {tracked ? (
                         <div className="field field--full serial-line" data-blocked={serialBlocked && item.serials.length === 0 ? 'true' : undefined}>
                           <SerialChips
@@ -2507,6 +2597,19 @@ export default function InvoicesPage() {
                     </div>
                   );
                 })}
+                <div className="line-items__add-row">
+                  <button
+                    type="button"
+                    className="button button--secondary"
+                    onClick={addItem}
+                    disabled={products.length === 0}
+                    title="Add line item"
+                    aria-label="Add line item"
+                  >
+                    <Plus size={15} aria-hidden="true" />
+                    Add line item
+                  </button>
+                </div>
               </div>
             ) : null}
 
@@ -2621,11 +2724,6 @@ export default function InvoicesPage() {
             ) : null}
 
             <div className="button-row">
-              {voucherType !== 'payment' && voucherType !== 'receipt' ? (
-                <button type="button" className="button button--ghost" onClick={addItem} disabled={products.length === 0} title="Add line item" aria-label="Add line item">
-                  Add line item
-                </button>
-              ) : null}
               {editingInvoiceId ? (
                 <button type="button" className="button button--secondary" onClick={resetInvoiceForm} title="Cancel invoice edit" aria-label="Cancel invoice edit">
                   Cancel edit

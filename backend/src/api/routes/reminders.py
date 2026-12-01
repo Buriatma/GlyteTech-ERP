@@ -18,6 +18,7 @@ from src.services.reminder_scheduler import (
     get_or_create_reminder_settings,
     list_expiring_amcs_for_company,
     list_overdue_invoices_for_company,
+    list_upcoming_amc_visits_for_company,
     run_reminders_for_company,
     send_single_reminder,
 )
@@ -48,6 +49,10 @@ class AmcContractCreate(BaseModel):
     end_date: date
     auto_remind: bool = True
     notes: str | None = None
+    next_visit_date: date | None = None
+    next_visit_time: str | None = None
+    visit_frequency: Literal["none", "one_time", "monthly", "quarterly", "half_yearly", "yearly"] = "none"
+    visit_notes: str | None = None
 
 
 class AmcContractUpdate(AmcContractCreate):
@@ -55,9 +60,22 @@ class AmcContractUpdate(AmcContractCreate):
 
 
 class SingleReminderRequest(BaseModel):
-    reminder_type: Literal["overdue_invoice", "amc_renewal"]
+    reminder_type: Literal["overdue_invoice", "amc_renewal", "amc_visit"]
     channel: Literal["email", "whatsapp"]
     reference_id: int
+
+
+def _normalize_visit_schedule(
+    next_visit_date: date | None,
+    next_visit_time: str | None,
+    visit_frequency: str,
+    visit_notes: str | None,
+) -> tuple[date | None, str | None, str, str | None]:
+    if not next_visit_date:
+        return None, None, "none", (visit_notes or "").strip() or None
+    cleaned_time = (next_visit_time or "").strip() or None
+    freq = visit_frequency if visit_frequency != "none" else "one_time"
+    return next_visit_date, cleaned_time, freq, (visit_notes or "").strip() or None
 
 
 def _serialize_amc(row: AmcContract, company_name: str) -> dict:
@@ -66,6 +84,14 @@ def _serialize_amc(row: AmcContract, company_name: str) -> dict:
         f"Hello {row.customer_name}, your AMC '{row.contract_title}' with {company_name} "
         f"is due for renewal on {row.end_date.isoformat()} (₹{float(row.amount or 0):,.2f})."
     )
+    visit_whatsapp_url = None
+    if row.next_visit_date:
+        time_part = f" at {row.next_visit_time}" if row.next_visit_time else ""
+        visit_msg = (
+            f"Hello {row.customer_name}, reminder from {company_name}: your AMC service visit "
+            f"for '{row.contract_title}' is scheduled on {row.next_visit_date.isoformat()}{time_part}."
+        )
+        visit_whatsapp_url = build_whatsapp_url(row.customer_phone, visit_msg)
     return {
         "id": row.id,
         "ledger_id": row.ledger_id,
@@ -81,8 +107,15 @@ def _serialize_amc(row: AmcContract, company_name: str) -> dict:
         "status": row.status,
         "auto_remind": bool(row.auto_remind),
         "notes": row.notes,
+        "next_visit_date": row.next_visit_date.isoformat() if row.next_visit_date else None,
+        "next_visit_time": row.next_visit_time,
+        "visit_frequency": row.visit_frequency or "none",
+        "visit_notes": row.visit_notes,
+        "last_visit_at": row.last_visit_at.isoformat() if row.last_visit_at else None,
+        "company_name": company_name,
         "last_reminded_at": row.last_reminded_at.isoformat() if row.last_reminded_at else None,
         "whatsapp_url": build_whatsapp_url(row.customer_phone, msg),
+        "visit_whatsapp_url": visit_whatsapp_url,
     }
 
 
@@ -146,6 +179,10 @@ def get_overview(
         _serialize_amc(a, active_company.name)
         for a in list_expiring_amcs_for_company(db, active_company.id, cfg.amc_days_before)
     ]
+    upcoming_visits = [
+        _serialize_amc(a, active_company.name)
+        for a in list_upcoming_amc_visits_for_company(db, active_company.id, cfg.amc_days_before)
+    ]
     logs = (
         db.query(ReminderLog)
         .filter(ReminderLog.company_id == active_company.id)
@@ -156,6 +193,7 @@ def get_overview(
     return {
         "overdue_invoices": overdue,
         "expiring_amcs": expiring_amcs,
+        "upcoming_visits": upcoming_visits,
         "logs": [
             {
                 "id": l.id,
@@ -245,6 +283,12 @@ def create_amc_contract(
             customer_phone = customer_phone or ledger.phone_number
             customer_email = customer_email or ledger.email
 
+    v_date, v_time, v_freq, v_notes = _normalize_visit_schedule(
+        payload.next_visit_date,
+        payload.next_visit_time,
+        payload.visit_frequency,
+        payload.visit_notes,
+    )
     row = AmcContract(
         company_id=active_company.id,
         ledger_id=payload.ledger_id,
@@ -258,6 +302,10 @@ def create_amc_contract(
         end_date=payload.end_date,
         auto_remind=payload.auto_remind,
         notes=(payload.notes or "").strip() or None,
+        next_visit_date=v_date,
+        next_visit_time=v_time,
+        visit_frequency=v_freq,
+        visit_notes=v_notes,
     )
     db.add(row)
     db.commit()
@@ -285,9 +333,43 @@ def update_amc_contract(
     row.billing_cycle = payload.billing_cycle
     row.start_date = payload.start_date
     row.end_date = payload.end_date
+    v_date, v_time, v_freq, v_notes = _normalize_visit_schedule(
+        payload.next_visit_date,
+        payload.next_visit_time,
+        payload.visit_frequency,
+        payload.visit_notes,
+    )
     row.status = payload.status
     row.auto_remind = payload.auto_remind
     row.notes = (payload.notes or "").strip() or None
+    row.next_visit_date = v_date
+    row.next_visit_time = v_time
+    row.visit_frequency = v_freq
+    row.visit_notes = v_notes
+    db.commit()
+    db.refresh(row)
+    return _serialize_amc(row, active_company.name)
+
+
+@router.post("/amc/{amc_id}/complete-visit")
+def complete_amc_visit(
+    amc_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    row = db.query(AmcContract).filter(AmcContract.id == amc_id, AmcContract.company_id == active_company.id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="AMC contract not found")
+    row.last_visit_at = date.today()
+    cycle_days = {"monthly": 30, "quarterly": 90, "half_yearly": 182, "yearly": 365}.get(row.visit_frequency or "")
+    if cycle_days:
+        base_date = max(row.next_visit_date or date.today(), date.today())
+        row.next_visit_date = base_date + timedelta(days=cycle_days)
+    else:
+        row.next_visit_date = None
+        row.next_visit_time = None
+        row.visit_frequency = "none"
     db.commit()
     db.refresh(row)
     return _serialize_amc(row, active_company.name)

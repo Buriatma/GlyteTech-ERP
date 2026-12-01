@@ -1,14 +1,16 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
-import { Camera, ChevronDown, CircleUserRound, KeyRound, Save, UserRound, X } from 'lucide-react';
+import { Camera, ChevronDown, CircleUserRound, KeyRound, LogOut, Save, Settings, UserRound, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api, { getApiErrorMessage } from '../api/client';
 import { fetchMe } from '../api/auth';
+import { useAuth } from '../context/AuthContext';
 import type { UserProfile } from '../types/api';
 
 const EMPTY_PROFILE = { full_name: '', phone_number: '', birthday: '', address: '', avatar_data: '' };
 
 export default function ProfileMenu() {
+  const { isAdmin, logout } = useAuth();
   const queryClient = useQueryClient();
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -102,7 +104,9 @@ export default function ProfileMenu() {
         <div className="profile-menu__dropdown" role="menu">
           <div className="profile-menu__identity">
             <span className="profile-menu__identity-name">{displayName}</span>
-            <span className="profile-menu__identity-email">{me.data?.email}</span>
+            <span className="profile-menu__identity-email">
+              {me.data?.email} · {isAdmin ? 'Admin' : 'User'}
+            </span>
           </div>
           <button type="button" className="profile-menu__item" role="menuitem" onClick={() => { setEditing(true); setOpen(false); }}>
             <UserRound size={16} aria-hidden="true" /> Edit profile
@@ -110,6 +114,17 @@ export default function ProfileMenu() {
           <Link to="/settings/security" className="profile-menu__item" role="menuitem" onClick={() => setOpen(false)}>
             <KeyRound size={16} aria-hidden="true" /> Change password
           </Link>
+          <Link to="/settings" className="profile-menu__item" role="menuitem" onClick={() => setOpen(false)}>
+            <Settings size={16} aria-hidden="true" /> Settings
+          </Link>
+          <button
+            type="button"
+            className="profile-menu__item profile-menu__item--danger"
+            role="menuitem"
+            onClick={() => { setOpen(false); logout(); }}
+          >
+            <LogOut size={16} aria-hidden="true" /> Logout
+          </button>
         </div>
       )}
 

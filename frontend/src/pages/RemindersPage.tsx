@@ -1,5 +1,23 @@
 import { useEffect, useState } from 'react';
-import { BellRing, CalendarClock, Mail, MessageCircle, Play, Plus, RefreshCw, Settings2, Trash2 } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import {
+  Bell,
+  BellRing,
+  Calendar,
+  CalendarCheck2,
+  CalendarClock,
+  CalendarPlus,
+  CheckSquare,
+  ListChecks,
+  Mail,
+  MessageCircle,
+  Pencil,
+  Play,
+  Plus,
+  RefreshCw,
+  Settings2,
+  Trash2,
+} from 'lucide-react';
 import api, { getApiErrorMessage } from '../api/client';
 import StatusToasts from '../components/StatusToasts';
 import ModalCloseButton from '../components/ModalCloseButton';
@@ -8,6 +26,16 @@ import EmptyState from '../components/EmptyState';
 import LoadingState from '../components/LoadingState';
 import type { Ledger } from '../types/api';
 import formatCurrency from '../utils/formatting';
+import {
+  GOOGLE_TASKS_URL,
+  buildAppleCalendarIcs,
+  buildAppleReminderIcs,
+  buildGoogleCalendarUrl,
+  buildGoogleTaskText,
+  downloadIcsFile,
+  type AmcVisitEventInput,
+  type VisitFrequency,
+} from '../utils/amcCalendar';
 
 type TabKey = 'queue' | 'amc' | 'settings';
 
@@ -39,8 +67,15 @@ interface AmcContractItem {
   status: 'active' | 'renewed' | 'expired' | 'cancelled';
   auto_remind: boolean;
   notes: string | null;
+  next_visit_date: string | null;
+  next_visit_time: string | null;
+  visit_frequency: VisitFrequency;
+  visit_notes: string | null;
+  last_visit_at: string | null;
+  company_name?: string;
   last_reminded_at: string | null;
   whatsapp_url: string | null;
+  visit_whatsapp_url?: string | null;
 }
 
 interface ReminderLogItem {
@@ -72,7 +107,25 @@ interface ReminderSettingsData {
 }
 
 export default function RemindersPage() {
-  const [tab, setTab] = useState<TabKey>('queue');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const paramTab = searchParams.get('tab');
+  const initialTab: TabKey = paramTab === 'amc' || paramTab === 'settings' ? paramTab : 'queue';
+  const [tab, setTabState] = useState<TabKey>(initialTab);
+
+  useEffect(() => {
+    const nextTab: TabKey = paramTab === 'amc' || paramTab === 'settings' ? paramTab : 'queue';
+    setTabState(nextTab);
+  }, [paramTab]);
+
+  function setTab(next: TabKey) {
+    setTabState(next);
+    if (next === 'queue') {
+      searchParams.delete('tab');
+      setSearchParams(searchParams, { replace: true });
+    } else {
+      setSearchParams({ tab: next }, { replace: true });
+    }
+  }
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
@@ -80,6 +133,8 @@ export default function RemindersPage() {
 
   const [overdueInvoices, setOverdueInvoices] = useState<OverdueInvoiceItem[]>([]);
   const [expiringAmcs, setExpiringAmcs] = useState<AmcContractItem[]>([]);
+  const [upcomingVisits, setUpcomingVisits] = useState<AmcContractItem[]>([]);
+  const [visitWindow, setVisitWindow] = useState<'week' | 'month' | 'all'>('month');
   const [allAmcs, setAllAmcs] = useState<AmcContractItem[]>([]);
   const [logs, setLogs] = useState<ReminderLogItem[]>([]);
   const [ledgers, setLedgers] = useState<Ledger[]>([]);
@@ -97,8 +152,9 @@ export default function RemindersPage() {
   });
 
   const [amcModalOpen, setAmcModalOpen] = useState(false);
+  const [editingAmc, setEditingAmc] = useState<AmcContractItem | null>(null);
   const [deleteAmcTarget, setDeleteAmcTarget] = useState<AmcContractItem | null>(null);
-  const [amcForm, setAmcForm] = useState({
+  const defaultAmcForm = () => ({
     ledger_id: '',
     customer_name: '',
     customer_phone: '',
@@ -110,19 +166,25 @@ export default function RemindersPage() {
     end_date: new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10),
     auto_remind: true,
     notes: '',
+    next_visit_date: '',
+    next_visit_time: '10:00',
+    visit_frequency: 'none' as VisitFrequency,
+    visit_notes: '',
   });
+  const [amcForm, setAmcForm] = useState(defaultAmcForm);
 
   async function loadAll() {
     try {
       setLoading(true);
       const [ovRes, amcRes, cfgRes, ledRes] = await Promise.all([
-        api.get<{ overdue_invoices: OverdueInvoiceItem[]; expiring_amcs: AmcContractItem[]; logs: ReminderLogItem[] }>('/reminders/overview'),
+        api.get<{ overdue_invoices: OverdueInvoiceItem[]; expiring_amcs: AmcContractItem[]; upcoming_visits?: AmcContractItem[]; logs: ReminderLogItem[] }>('/reminders/overview'),
         api.get<AmcContractItem[]>('/reminders/amc'),
         api.get<ReminderSettingsData>('/reminders/settings'),
         api.get<{ items: Ledger[] }>('/ledgers/', { params: { page: 1, page_size: 200 } }),
       ]);
       setOverdueInvoices(ovRes.data.overdue_invoices);
       setExpiringAmcs(ovRes.data.expiring_amcs);
+      setUpcomingVisits(ovRes.data.upcoming_visits || []);
       setLogs(ovRes.data.logs);
       setAllAmcs(amcRes.data);
       setSettings(cfgRes.data);
@@ -152,7 +214,7 @@ export default function RemindersPage() {
     }
   }
 
-  async function handleSendSingle(reminderType: 'overdue_invoice' | 'amc_renewal', channel: 'email' | 'whatsapp', referenceId: number) {
+  async function handleSendSingle(reminderType: 'overdue_invoice' | 'amc_renewal' | 'amc_visit', channel: 'email' | 'whatsapp', referenceId: number) {
     try {
       setError('');
       const res = await api.post<{ status: string; detail: string; whatsapp_url: string | null }>('/reminders/send-single', {
@@ -182,11 +244,39 @@ export default function RemindersPage() {
     }
   }
 
-  async function handleCreateAmc(e: React.FormEvent) {
+  function openNewAmcModal() {
+    setEditingAmc(null);
+    setAmcForm(defaultAmcForm());
+    setAmcModalOpen(true);
+  }
+
+  function openEditAmcModal(amc: AmcContractItem) {
+    setEditingAmc(amc);
+    setAmcForm({
+      ledger_id: amc.ledger_id ? String(amc.ledger_id) : '',
+      customer_name: amc.customer_name,
+      customer_phone: amc.customer_phone || '',
+      customer_email: amc.customer_email || '',
+      contract_title: amc.contract_title,
+      amount: String(amc.amount ?? 0),
+      billing_cycle: amc.billing_cycle,
+      start_date: amc.start_date,
+      end_date: amc.end_date,
+      auto_remind: amc.auto_remind,
+      notes: amc.notes || '',
+      next_visit_date: amc.next_visit_date || '',
+      next_visit_time: amc.next_visit_time || '10:00',
+      visit_frequency: amc.visit_frequency || 'none',
+      visit_notes: amc.visit_notes || '',
+    });
+    setAmcModalOpen(true);
+  }
+
+  async function handleSaveAmc(e: React.FormEvent) {
     e.preventDefault();
     try {
       setError('');
-      await api.post('/reminders/amc', {
+      const payload = {
         ledger_id: amcForm.ledger_id ? Number(amcForm.ledger_id) : null,
         customer_name: amcForm.customer_name,
         customer_phone: amcForm.customer_phone,
@@ -198,12 +288,92 @@ export default function RemindersPage() {
         end_date: amcForm.end_date,
         auto_remind: amcForm.auto_remind,
         notes: amcForm.notes,
-      });
+        next_visit_date: amcForm.next_visit_date || null,
+        next_visit_time: amcForm.next_visit_date ? (amcForm.next_visit_time || null) : null,
+        visit_frequency: amcForm.next_visit_date
+          ? (amcForm.visit_frequency === 'none' ? 'one_time' : amcForm.visit_frequency)
+          : 'none',
+        visit_notes: amcForm.visit_notes || null,
+      };
+      if (editingAmc) {
+        await api.put(`/reminders/amc/${editingAmc.id}`, { ...payload, status: editingAmc.status });
+        setSuccess('AMC contract updated.');
+      } else {
+        await api.post('/reminders/amc', payload);
+        setSuccess('AMC contract created.');
+      }
       setAmcModalOpen(false);
-      setSuccess('AMC contract created.');
+      setEditingAmc(null);
       await loadAll();
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Unable to create AMC contract'));
+      setError(getApiErrorMessage(err, editingAmc ? 'Unable to update AMC contract' : 'Unable to create AMC contract'));
+    }
+  }
+
+  async function handleCompleteVisit(amcId: number) {
+    try {
+      setError('');
+      await api.post(`/reminders/amc/${amcId}/complete-visit`);
+      setSuccess('Visit marked complete.');
+      await loadAll();
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Unable to update visit status'));
+    }
+  }
+
+  function toVisitInput(amc: AmcContractItem): AmcVisitEventInput | null {
+    if (!amc.next_visit_date) return null;
+    return {
+      id: amc.id,
+      contract_title: amc.contract_title,
+      customer_name: amc.customer_name,
+      customer_phone: amc.customer_phone,
+      customer_email: amc.customer_email,
+      company_name: amc.company_name,
+      next_visit_date: amc.next_visit_date,
+      next_visit_time: amc.next_visit_time,
+      visit_frequency: amc.visit_frequency,
+      visit_notes: amc.visit_notes,
+    };
+  }
+
+  async function handleGoogleTask(amc: AmcContractItem) {
+    const visit = toVisitInput(amc);
+    if (!visit) return;
+    const text = buildGoogleTaskText(visit);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        setSuccess('Visit task copied to clipboard — paste into Google Tasks.');
+      }
+    } catch {
+      setSuccess('Opening Google Tasks...');
+    }
+    window.open(GOOGLE_TASKS_URL, '_blank', 'noopener,noreferrer');
+  }
+
+  async function handleBrowserReminder(amc: AmcContractItem) {
+    const visit = toVisitInput(amc);
+    if (!visit) return;
+    const summary = buildGoogleTaskText(visit);
+    if (typeof Notification !== 'undefined') {
+      const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+      if (perm === 'granted') {
+        new Notification(`AMC Visit Reminder — ${amc.customer_name}`, {
+          body: `${amc.contract_title} on ${amc.next_visit_date}${amc.next_visit_time ? ` at ${amc.next_visit_time}` : ''}`,
+        });
+        setSuccess('Reminder notification triggered.');
+        return;
+      }
+    }
+    if (amc.visit_whatsapp_url) {
+      window.open(amc.visit_whatsapp_url, '_blank', 'noopener,noreferrer');
+      setSuccess('Opened WhatsApp visit reminder.');
+      return;
+    }
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(summary);
+      setSuccess('Visit reminder details copied to clipboard.');
     }
   }
 
@@ -240,7 +410,7 @@ export default function RemindersPage() {
           </p>
         </div>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          <button type="button" className="button button--secondary" onClick={() => setAmcModalOpen(true)}>
+          <button type="button" className="button button--secondary" onClick={openNewAmcModal}>
             <Plus size={16} /> New AMC Contract
           </button>
           <button type="button" className="button button--primary" disabled={running} onClick={() => void handleRunNow()}>
@@ -357,17 +527,134 @@ export default function RemindersPage() {
               </div>
             )}
           </section>
+
+          <section className="panel stack">
+            <div className="panel__header">
+              <div>
+                <p className="eyebrow">Service Visits</p>
+                <h2 className="nav-panel__title">Upcoming AMC Visits ({upcomingVisits.length})</h2>
+              </div>
+            </div>
+            {upcomingVisits.length === 0 ? (
+              <EmptyState message="No AMC service visits due within your alert window." />
+            ) : (
+              <div className="table-list">
+                {upcomingVisits.map((amc) => (
+                  <article key={`visit-${amc.id}`} className="table-row">
+                    <div className="table-row__meta">
+                      <strong>{amc.contract_title} — {amc.customer_name}</strong>
+                      <p className="table-subtext">
+                        Visit {amc.next_visit_date}{amc.next_visit_time ? ` at ${amc.next_visit_time}` : ''}
+                        {amc.visit_notes ? ` · ${amc.visit_notes}` : ''}
+                      </p>
+                    </div>
+                    <div className="table-row__actions">
+                      <button
+                        type="button"
+                        className="button button--secondary"
+                        disabled={!amc.customer_email}
+                        onClick={() => void handleSendSingle('amc_visit', 'email', amc.id)}
+                      >
+                        <Mail size={14} /> Email
+                      </button>
+                      <button
+                        type="button"
+                        className="button button--primary"
+                        disabled={!amc.customer_phone}
+                        onClick={() => void handleSendSingle('amc_visit', 'whatsapp', amc.id)}
+                      >
+                        <MessageCircle size={14} /> WhatsApp
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
         </div>
       ) : null}
 
-      {!loading && tab === 'amc' ? (
+      {!loading && tab === 'amc' ? (() => {
+        const todayIso = new Date().toISOString().slice(0, 10);
+        const cutoffDays = visitWindow === 'week' ? 7 : visitWindow === 'month' ? 30 : 36500;
+        const cutoffIso = new Date(Date.now() + cutoffDays * 86400000).toISOString().slice(0, 10);
+        const scheduledVisits = allAmcs
+          .filter((a) => Boolean(a.next_visit_date) && (visitWindow === 'all' || (a.next_visit_date as string) <= cutoffIso))
+          .sort((a, b) => (a.next_visit_date || '').localeCompare(b.next_visit_date || ''));
+
+        return (
+        <div className="stack">
+          <section className="panel stack">
+            <div className="panel__header">
+              <div>
+                <p className="eyebrow">Visit Calendar</p>
+                <h2 className="nav-panel__title">Upcoming Visits Timeline ({scheduledVisits.length})</h2>
+              </div>
+              <div className="button-row">
+                <button
+                  type="button"
+                  className={`button button--small ${visitWindow === 'week' ? 'button--primary' : 'button--secondary'}`}
+                  onClick={() => setVisitWindow('week')}
+                >
+                  This Week (7d)
+                </button>
+                <button
+                  type="button"
+                  className={`button button--small ${visitWindow === 'month' ? 'button--primary' : 'button--secondary'}`}
+                  onClick={() => setVisitWindow('month')}
+                >
+                  This Month (30d)
+                </button>
+                <button
+                  type="button"
+                  className={`button button--small ${visitWindow === 'all' ? 'button--primary' : 'button--secondary'}`}
+                  onClick={() => setVisitWindow('all')}
+                >
+                  All Scheduled
+                </button>
+              </div>
+            </div>
+            {scheduledVisits.length === 0 ? (
+              <EmptyState message="No AMC visits scheduled in this window. Edit an AMC contract to schedule a visit." />
+            ) : (
+              <div className="table-list">
+                {scheduledVisits.map((amc) => {
+                  const vDate = amc.next_visit_date as string;
+                  const statusLabel = vDate < todayIso ? 'Overdue' : vDate === todayIso ? 'Today' : 'Upcoming';
+                  return (
+                    <article key={`timeline-${amc.id}`} className="table-row">
+                      <div className="table-row__meta">
+                        <strong>
+                          {vDate}{amc.next_visit_time ? ` · ${amc.next_visit_time}` : ''} — {amc.contract_title}
+                        </strong>
+                        <p className="table-subtext">
+                          [{statusLabel}] {amc.customer_name}
+                          {amc.visit_frequency && amc.visit_frequency !== 'none' ? ` · ${amc.visit_frequency.replace('_', ' ')}` : ''}
+                          {amc.visit_notes ? ` · ${amc.visit_notes}` : ''}
+                        </p>
+                      </div>
+                      <div className="table-row__actions">
+                        <a className="button button--secondary button--small" href={buildGoogleCalendarUrl(toVisitInput(amc)!)} target="_blank" rel="noopener noreferrer">
+                          <CalendarPlus size={13} /> Google Cal
+                        </a>
+                        <button type="button" className="button button--secondary button--small" onClick={() => void handleCompleteVisit(amc.id)}>
+                          <CalendarCheck2 size={13} /> Done
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
         <section className="panel stack">
           <div className="panel__header">
             <div>
               <p className="eyebrow">Contracts</p>
               <h2 className="nav-panel__title">All AMC Contracts</h2>
             </div>
-            <button type="button" className="button button--primary" onClick={() => setAmcModalOpen(true)}>
+            <button type="button" className="button button--primary" onClick={openNewAmcModal}>
               <Plus size={15} /> Add AMC
             </button>
           </div>
@@ -375,28 +662,99 @@ export default function RemindersPage() {
             <EmptyState message="No AMC contracts yet. Add your first contract to automate renewal reminders." />
           ) : (
             <div className="table-list">
-              {allAmcs.map((amc) => (
-                <article key={amc.id} className="table-row">
-                  <div className="table-row__meta">
-                    <strong>{amc.contract_title}</strong>
-                    <p className="table-subtext">
-                      {amc.customer_name} · {amc.billing_cycle} · {formatCurrency(amc.amount)} · Ends {amc.end_date}
-                    </p>
-                  </div>
-                  <div className="table-row__actions">
-                    <button type="button" className="button button--secondary" onClick={() => void handleRenewAmc(amc.id)}>
-                      <RefreshCw size={14} /> Renew
-                    </button>
-                    <button type="button" className="button button--danger" onClick={() => setDeleteAmcTarget(amc)}>
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </article>
-              ))}
+              {allAmcs.map((amc) => {
+                const visit = toVisitInput(amc);
+                return (
+                  <article key={amc.id} className="table-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: '10px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                      <div className="table-row__meta">
+                        <strong>{amc.contract_title}</strong>
+                        <p className="table-subtext">
+                          {amc.customer_name} · {amc.billing_cycle} · {formatCurrency(amc.amount)} · Ends {amc.end_date}
+                        </p>
+                        {amc.next_visit_date ? (
+                          <p className="table-subtext">
+                            <strong>Visit Scheduled:</strong> {amc.next_visit_date}
+                            {amc.next_visit_time ? ` at ${amc.next_visit_time}` : ''}
+                            {amc.visit_frequency && amc.visit_frequency !== 'none'
+                              ? ` (${amc.visit_frequency.replace('_', ' ')})`
+                              : ''}
+                            {amc.visit_notes ? ` · ${amc.visit_notes}` : ''}
+                          </p>
+                        ) : (
+                          <p className="table-subtext">
+                            No visit scheduled{amc.last_visit_at ? ` · Last visit: ${amc.last_visit_at}` : ''}
+                          </p>
+                        )}
+                      </div>
+                      <div className="table-row__actions">
+                        <button type="button" className="button button--secondary" onClick={() => openEditAmcModal(amc)}>
+                          <Pencil size={14} /> Edit / Visit
+                        </button>
+                        {amc.next_visit_date ? (
+                          <button type="button" className="button button--secondary" onClick={() => void handleCompleteVisit(amc.id)}>
+                            <CalendarCheck2 size={14} /> Mark Visit Done
+                          </button>
+                        ) : null}
+                        <button type="button" className="button button--secondary" onClick={() => void handleRenewAmc(amc.id)}>
+                          <RefreshCw size={14} /> Renew
+                        </button>
+                        <button type="button" className="button button--danger" onClick={() => setDeleteAmcTarget(amc)}>
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+                    {visit ? (
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', paddingTop: '6px', borderTop: '1px solid var(--border-subtle, var(--border-color))' }}>
+                        <a
+                          className="button button--secondary"
+                          href={buildGoogleCalendarUrl(visit)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          <CalendarPlus size={14} /> Google Calendar
+                        </a>
+                        <button type="button" className="button button--secondary" onClick={() => void handleGoogleTask(amc)}>
+                          <CheckSquare size={14} /> Google Tasks
+                        </button>
+                        <button type="button" className="button button--secondary" onClick={() => void handleBrowserReminder(amc)}>
+                          <Bell size={14} /> Reminder
+                        </button>
+                        <button
+                          type="button"
+                          className="button button--secondary"
+                          onClick={() => downloadIcsFile(`amc-visit-${amc.id}.ics`, buildAppleCalendarIcs(visit))}
+                        >
+                          <Calendar size={14} /> Apple Calendar
+                        </button>
+                        <button
+                          type="button"
+                          className="button button--secondary"
+                          onClick={() => downloadIcsFile(`amc-reminder-${amc.id}.ics`, buildAppleReminderIcs(visit))}
+                        >
+                          <ListChecks size={14} /> Apple Reminders
+                        </button>
+                        {amc.visit_whatsapp_url ? (
+                          <a
+                            className="button button--secondary"
+                            href={amc.visit_whatsapp_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            <MessageCircle size={14} /> WhatsApp Visit
+                          </a>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </article>
+                );
+              })}
             </div>
           )}
         </section>
-      ) : null}
+        </div>
+        );
+      })() : null}
 
       {!loading && tab === 'settings' ? (
         <div className="stack">
@@ -532,10 +890,10 @@ export default function RemindersPage() {
           <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
             <div className="panel stack">
               <div className="panel__header">
-                <h2 className="nav-panel__title">New AMC Contract</h2>
+                <h2 className="nav-panel__title">{editingAmc ? 'Edit AMC Contract & Visit Schedule' : 'New AMC Contract'}</h2>
                 <ModalCloseButton onClick={() => setAmcModalOpen(false)} label="Close AMC modal" />
               </div>
-              <form className="stack" onSubmit={(e) => void handleCreateAmc(e)}>
+              <form className="stack" onSubmit={(e) => void handleSaveAmc(e)}>
                 <div className="field">
                   <label htmlFor="amc-ledger">Link Customer (optional)</label>
                   <select
@@ -598,10 +956,63 @@ export default function RemindersPage() {
                     <label htmlFor="amc-end">Renewal due date</label>
                     <input id="amc-end" type="date" className="input" required value={amcForm.end_date} onChange={(e) => setAmcForm((f) => ({ ...f, end_date: e.target.value }))} />
                   </div>
+                  <div className="field">
+                    <label htmlFor="amc-visit-date">Visit schedule date (optional)</label>
+                    <input
+                      id="amc-visit-date"
+                      type="date"
+                      className="input"
+                      value={amcForm.next_visit_date}
+                      onChange={(e) =>
+                        setAmcForm((f) => ({
+                          ...f,
+                          next_visit_date: e.target.value,
+                          visit_frequency: e.target.value && f.visit_frequency === 'none' ? 'one_time' : f.visit_frequency,
+                        }))
+                      }
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="amc-visit-time">Visit time</label>
+                    <input
+                      id="amc-visit-time"
+                      type="time"
+                      className="input"
+                      disabled={!amcForm.next_visit_date}
+                      value={amcForm.next_visit_time}
+                      onChange={(e) => setAmcForm((f) => ({ ...f, next_visit_time: e.target.value }))}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="amc-visit-freq">Visit frequency</label>
+                    <select
+                      id="amc-visit-freq"
+                      className="select"
+                      disabled={!amcForm.next_visit_date}
+                      value={amcForm.visit_frequency}
+                      onChange={(e) => setAmcForm((f) => ({ ...f, visit_frequency: e.target.value as VisitFrequency }))}
+                    >
+                      <option value="one_time">One-time Visit</option>
+                      <option value="monthly">Monthly Visit</option>
+                      <option value="quarterly">Quarterly Visit</option>
+                      <option value="half_yearly">Half Yearly Visit</option>
+                      <option value="yearly">Yearly Visit</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="amc-visit-notes">Visit notes / technician instructions</label>
+                    <input
+                      id="amc-visit-notes"
+                      className="input"
+                      placeholder="e.g. Inspect DVR, clean cameras"
+                      value={amcForm.visit_notes}
+                      onChange={(e) => setAmcForm((f) => ({ ...f, visit_notes: e.target.value }))}
+                    />
+                  </div>
                 </div>
                 <div className="form-action-bar">
                   <button type="button" className="button button--secondary" onClick={() => setAmcModalOpen(false)}>Cancel</button>
-                  <button type="submit" className="button button--primary">Save AMC Contract</button>
+                  <button type="submit" className="button button--primary">{editingAmc ? 'Update AMC Contract' : 'Save AMC Contract'}</button>
                 </div>
               </form>
             </div>

@@ -271,6 +271,14 @@ export default function LedgersPage() {
           <button
             type="button"
             className="button button--secondary"
+            onClick={() => navigate('/settings/import-export')}
+            title="Import or export customers, suppliers, and items via unified CSV"
+          >
+            Import / Export CSV
+          </button>
+          <button
+            type="button"
+            className="button button--secondary"
             disabled={exporting || total === 0}
             onClick={() => void handleExportCsv()}
             title="Export ledgers as CSV"

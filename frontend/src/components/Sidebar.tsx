@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronsLeft, ChevronRight, LogOut, Users } from 'lucide-react';
+import { ChevronsLeft, ChevronRight } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import api from '../api/client';
@@ -23,10 +23,10 @@ function linkClass(isActive: boolean, extra = '') {
 }
 
 export default function Sidebar({ isOpen = false, onClose, onOpen }: SidebarProps) {
-  const { isAdmin, canManagePlatform, userEmail, logout, hasPermission } = useAuth();
+  const { isAdmin, canManagePlatform } = useAuth();
   const { collapsed, toggleCollapsed, openSection, toggleSection, openSectionFor } = useSidebarStore();
   const location = useLocation();
-  const currentSection = sectionIdForPath(location.pathname);
+  const currentSection = sectionIdForPath(location.pathname, location.search);
   const restoreDrawerAfterCompanyDialog = useRef(false);
 
   // Same key as the route guard, so saving the company (which invalidates it)
@@ -210,25 +210,6 @@ export default function Sidebar({ isOpen = false, onClose, onOpen }: SidebarProp
           restoreDrawerAfterCompanyDialog.current = false;
         }}
       />
-
-      <div className="sidebar__footer">
-        {hasPermission('settings_users', 'view') && renderLeaf({ to: '/settings/users', label: 'Users & Permissions', icon: Users }, ' sidebar__link--settings')}
-        {renderLeaf(SETTINGS_ENTRY, ' sidebar__link--settings')}
-
-        <div className="sidebar__user">
-          <div className="sidebar__user-avatar">
-            {userEmail ? userEmail[0].toUpperCase() : 'U'}
-          </div>
-          <div className="sidebar__user-meta">
-            <span className="sidebar__user-email" title={userEmail ?? undefined}>{userEmail ?? 'Active user'}</span>
-            <span className="sidebar__user-role">{isAdmin ? 'Admin' : 'User'}</span>
-          </div>
-        </div>
-        <button className="button button--ghost sidebar__logout" onClick={logout} title="Logout">
-          <LogOut size={16} aria-hidden="true" />
-          <span className="sidebar__link-label">Logout</span>
-        </button>
-      </div>
     </aside>
   );
 }

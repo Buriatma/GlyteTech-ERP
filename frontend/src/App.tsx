@@ -26,6 +26,7 @@ const ProduceItemsPage = lazy(() => import('./pages/ProduceItemsPage'));
 const JobSheetsPage = lazy(() => import('./pages/JobSheetsPage'));
 const AccountingPage = lazy(() => import('./pages/AccountingPage'));
 const RemindersPage = lazy(() => import('./pages/RemindersPage'));
+const ImportExportPage = lazy(() => import('./pages/settings/ImportExportPage'));
 const PurchaseOrdersPage = lazy(() => import('./pages/PurchaseOrdersPage'));
 const PayablesPage = lazy(() => import('./pages/PayablesPage'));
 const Gstr2bPage = lazy(() => import('./pages/Gstr2bPage'));
@@ -417,6 +418,7 @@ function AppRoutes() {
       {/* Per-user, not admin-only: a user manages the connectors they themselves consented to. */}
       <Route path="/settings/connected-apps" element={<SettingsRoute><ConnectedAppsPage /></SettingsRoute>} />
       <Route path="/settings/backups" element={<SettingsRoute platform><BackupsPage /></SettingsRoute>} />
+      <Route path="/settings/import-export" element={<SettingsRoute admin><ImportExportPage /></SettingsRoute>} />
 
       {/* Where those pages used to live. */}
       {Object.entries(LEGACY_REDIRECTS).map(([from, to]) => (

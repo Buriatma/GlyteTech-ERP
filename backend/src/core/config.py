@@ -207,6 +207,17 @@ class Settings(BaseSettings):
         return self.is_shared_hosting and self.google_auth_enabled
 
     @model_validator(mode="after")
+    def validate_secret_key_in_production(self):
+        if self.ENVIRONMENT == "production":
+            key = (self.SECRET_KEY or "").strip()
+            weak_values = {"secret", "changeme", "dev-secret", "your-secret-key", "supersecret", "password"}
+            if len(key) < 32 or key.lower() in weak_values:
+                raise ValueError(
+                    "SECRET_KEY must be at least 32 characters and not a placeholder in production"
+                )
+        return self
+
+    @model_validator(mode="after")
     def validate_smtp_key_in_production(self):
         if self.ENVIRONMENT == "production" and not self.SMTP_ENCRYPTION_KEY:
             raise ValueError("SMTP_ENCRYPTION_KEY is required in production environment")

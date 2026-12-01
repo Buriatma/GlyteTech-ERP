@@ -87,6 +87,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             <span className="sidebar-toggle__bar" />
             <span className="sidebar-toggle__bar" />
           </button>
+          <ProfileMenu />
           <button
             type="button"
             className="page-header__search-trigger"
@@ -106,7 +107,6 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             Press <kbd>?</kbd> for shortcuts
           </button>
           <NotificationCenter />
-          <ProfileMenu />
           <ThemeToggle />
         </header>
 

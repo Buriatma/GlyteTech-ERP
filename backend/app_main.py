@@ -27,6 +27,7 @@ from src.api.routes import purchase_orders as purchase_orders_routes
 from src.api.routes import journal_entries as journal_entries_routes
 from src.api.routes import audit_logs as audit_logs_routes
 from src.api.routes import reminders as reminders_routes
+from src.api.routes import import_export as import_export_routes
 from src.services.inventory_service import InsufficientStockError
 from src.core.analytics import (
     bind_request,
@@ -148,9 +149,14 @@ async def lifespan(_app: FastAPI):
     shutdown_analytics()
 
 
+_expose_docs = settings.ENVIRONMENT != "production" or settings.DEBUG
+
 app = FastAPI(
     title="GlyteTech-ERP API",
     version="0.1.0",
+    docs_url="/docs" if _expose_docs else None,
+    redoc_url="/redoc" if _expose_docs else None,
+    openapi_url="/openapi.json" if _expose_docs else None,
     description=(
         "API for GlyteTech-ERP: create and manage GST invoices, ledgers, "
         "payments, products, inventory, and related business documents. "
@@ -247,7 +253,6 @@ def get_cors_origins() -> list[str]:
     default_origins = [
         "http://localhost:5173",
         "http://127.0.0.1:5173",
-        "https://invoicing.nikhilbhatia.com",
     ]
 
     raw_origins = os.getenv("CORS_ORIGINS", "")
@@ -288,6 +293,21 @@ app.add_middleware(
     same_site="lax",
     https_only=settings.ENVIRONMENT == "production",
 )
+
+
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if not request.url.path.startswith("/s/"):
+        response.headers.setdefault("X-Frame-Options", "DENY")
+    if settings.ENVIRONMENT == "production":
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+        )
+    return response
 
 
 @app.middleware("http")
@@ -368,6 +388,7 @@ app.include_router(eway_bill_routes.router, prefix="/api", tags=["eway-bill"])
 app.include_router(support_routes.router, prefix="/api/support", tags=["support"])
 app.include_router(job_sheets_routes.router, prefix="/api/job-sheets", tags=["job-sheets"])
 app.include_router(reminders_routes.router, prefix="/api/reminders", tags=["reminders"])
+app.include_router(import_export_routes.router, prefix="/api/import-export", tags=["import-export"])
 app.include_router(expenses_routes.router, prefix="/api/expenses", tags=["expenses"])
 app.include_router(purchase_orders_routes.router, prefix="/api/purchase-orders", tags=["purchase-orders"])
 app.include_router(journal_entries_routes.router, prefix="/api/journal-entries", tags=["journal-entries"])

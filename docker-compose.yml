@@ -4,7 +4,7 @@ services:
   # PostgreSQL Database
   db:
     image: postgres:16-alpine
-    container_name: simple_invoicing_db
+    container_name: glytetech_erp_db
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -24,7 +24,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: simple_invoicing_backend
+    container_name: glytetech_erp_backend
     profiles: ["prod"]
     environment:
       ENVIRONMENT: production
@@ -46,7 +46,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile.dev
-    container_name: simple_invoicing_backend_dev
+    container_name: glytetech_erp_backend_dev
     profiles: ["dev"]
     environment:
       ENVIRONMENT: development
@@ -65,7 +65,7 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    container_name: simple_invoicing_frontend
+    container_name: glytetech_erp_frontend
     profiles: ["prod"]
     depends_on:
       - backend
@@ -82,7 +82,7 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile.dev
-    container_name: simple_invoicing_frontend_dev
+    container_name: glytetech_erp_frontend_dev
     profiles: ["dev"]
     environment:
       API_PROXY_TARGET: http://backend-dev:8000

@@ -85,7 +85,7 @@ describe('PRIMARY_NAV', () => {
   it('stays small enough to scan — the whole point of the two-level shape', () => {
     // 22 flat links is what this replaced. If a row is added here, ask whether
     // it belongs inside a section (or in settings) before raising this number.
-    expect(PRIMARY_NAV.length).toBeLessThanOrEqual(8);
+    expect(PRIMARY_NAV.length).toBeLessThanOrEqual(9);
   });
 
   it('keeps no settings page in the main rail', () => {
@@ -141,7 +141,9 @@ describe('visiblePrimaryNav', () => {
       expect(purchase?.kind === 'section' && purchase.children.map((c) => c.to)).toEqual([
         '/purchase-orders',
         '/invoices?type=purchase',
+        '/invoices-view?type=purchase',
         '/payables',
+        '/credit-notes?note_type=debit',
       ]);
     }
   });
@@ -292,7 +294,10 @@ describe('sectionIdForPath', () => {
   });
 
   it('follows a child route up to its section', () => {
-    expect(sectionIdForPath('/cash-bank/accounts')).toBe('sales');
+    expect(sectionIdForPath('/cash-bank/accounts')).toBe('accounting');
+    expect(sectionIdForPath('/reminders', '?tab=amc')).toBe('amc-reminders');
+    expect(sectionIdForPath('/credit-notes', '?note_type=debit')).toBe('purchase');
+    expect(sectionIdForPath('/credit-notes')).toBe('sales');
   });
 
   it('matches purchase and reports section routes', () => {

@@ -3274,20 +3274,33 @@ def gstr1_export_json(
     # A zero-value invoice reaches Table 13 and no other table.
     filed_sales = _filed_sales(invoices)
 
+    def _gstr1_doc_val(total: float, itms: list[dict]) -> float:
+        # GSTN advisory (Jan 2026): invoice/note `val` must never be less than sum(txval + tax)
+        tax_sum = sum(
+            det["itm_det"].get("txval", 0)
+            + det["itm_det"].get("iamt", 0)
+            + det["itm_det"].get("camt", 0)
+            + det["itm_det"].get("samt", 0)
+            + det["itm_det"].get("csamt", 0)
+            for det in itms
+        )
+        return round(max(float(total or 0), tax_sum), 2)
+
     # B2B (Table 4): grouped by customer GSTIN.
     b2b_by_ctin: dict[str, list[dict]] = {}
     for inv in filed_sales:
         if gstr1_section(inv, company_pos) != "B2B":
             continue
         ctin = inv.ledger_gst.strip().upper()
+        itms = _nested_items(inv.items)
         b2b_by_ctin.setdefault(ctin, []).append({
             "inum": inv.invoice_number or f"INV-{inv.id}",
             "idt": inv.invoice_date.strftime("%d-%m-%Y") if inv.invoice_date else "",
-            "val": round(float(inv.total_amount or 0), 2),
+            "val": _gstr1_doc_val(float(inv.total_amount or 0), itms),
             "pos": invoice_filing_pos(inv, company_pos),
             "rchrg": "N",
             "inv_typ": "R",
-            "itms": _nested_items(inv.items),
+            "itms": itms,
         })
     b2b_section = [{"ctin": ctin, "inv": invs} for ctin, invs in b2b_by_ctin.items()]
 
@@ -3297,11 +3310,12 @@ def gstr1_export_json(
     for inv in filed_sales:
         if gstr1_section(inv, company_pos) != "B2CL":
             continue
+        itms = _igst_only(_nested_items(inv.items))
         b2cl_by_pos.setdefault(invoice_filing_pos(inv, company_pos), []).append({
             "inum": inv.invoice_number or f"INV-{inv.id}",
             "idt": inv.invoice_date.strftime("%d-%m-%Y") if inv.invoice_date else "",
-            "val": round(float(inv.total_amount or 0), 2),
-            "itms": _igst_only(_nested_items(inv.items)),
+            "val": _gstr1_doc_val(float(inv.total_amount or 0), itms),
+            "itms": itms,
         })
     b2cl_section = [{"pos": pos, "inv": invs} for pos, invs in b2cl_by_pos.items()]
 
