@@ -1,7 +1,7 @@
 # ruff: noqa: EXE002
 import sys
 import types
-from datetime import UTC, date, datetime
+from datetime import date
 from types import SimpleNamespace
 
 # Ensure optional external dependencies do not block testing in environments missing system libraries
@@ -9,6 +9,7 @@ if "weasyprint" not in sys.modules:
     sys.modules["weasyprint"] = types.ModuleType("weasyprint")
 
 from src.services.series import _format_number
+from src.services.gst_tax_service import india_today
 
 
 def test_format_number_without_year():
@@ -109,7 +110,7 @@ def test_format_number_year_format_mm_yyyy_fallback_today():
         include_year=True,
         year_format="MM-YYYY",
     )
-    today = datetime.now(UTC).date()
+    today = india_today()
     expected_year_part = f"{today.strftime('%m')}-{today.year}"
 
     result = _format_number(series, seq=1, fy=None, invoice_date=None)
@@ -148,7 +149,7 @@ def test_format_number_year_format_other_fallback_today():
         include_year=True,
         year_format="YYYY",
     )
-    today_year = datetime.now(UTC).date().year
+    today_year = india_today().year
 
     result = _format_number(series, seq=1, fy=None, invoice_date=None)
     assert result == f"INV-{today_year}-0001"

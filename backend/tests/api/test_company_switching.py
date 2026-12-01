@@ -135,12 +135,7 @@ def test_second_single_tenant_company_starts_with_a_year_and_numbered_invoice(
     from src.core.config import settings
     from src.models.invoice import Invoice
 
-    class Today(date):
-        @classmethod
-        def today(cls):
-            return today
-
-    monkeypatch.setattr(company_routes, "date", Today)
+    monkeypatch.setattr(company_routes, "india_today", lambda: today)
     monkeypatch.setattr(settings, "DEPLOYMENT_MODE", "single_tenant")
     old_override = _with_persistent_user_override()
     try:
