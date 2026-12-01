@@ -269,7 +269,9 @@ def _apply_payload(
     _reject_lines_conversion_would_refuse(validated)
 
     items: list[QuotationItem] = []
-    for result in processor.calculate_totals(validated, payload.tax_inclusive):
+    for result in processor.calculate_totals(
+        validated, payload.tax_inclusive, currency_code=quotation.company_currency_code
+    ):
         require_money_fits(
             f"The total for {result['product'].name}",
             result["taxable_amount"],

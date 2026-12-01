@@ -112,10 +112,29 @@ class TestItemLevelDiscounts:
 
         assert _summary(db_session, invoice).item_discount_total == Decimal("25.00")
 
-    def test_net_discount_clamped_to_line_value(self, db_session, processor):
-        """A 100 discount on a 50 line is clamped to 50 by the write path.
+    def test_net_discount_equal_to_line_value(self, db_session, processor):
+        """A 50 discount on a 50 line takes the whole line off, and reports 50.
 
-        This is the case a discount_value-based derivation gets wrong — it would
+        The write path refuses a flat discount above the line amount (#1251),
+        so the full line is the most a flat discount can take.
+        """
+        _, ledger = _seed(db_session)
+        product = _product(db_session, price=50.0)
+        invoice = _apply(
+            db_session, processor, ledger,
+            tax_inclusive=False,
+            items=[InvoiceItemCreate(
+                product_id=product.id, quantity=1, unit_price=50.00,
+                discount_type="net", discount_value=50.00,
+            )],
+        )
+
+        assert _summary(db_session, invoice).item_discount_total == Decimal("50.00")
+
+    def test_stored_net_discount_over_line_value_reports_the_line(self, db_session, processor):
+        """A line saved before #1251 may still store more off than its amount.
+
+        The write path capped those at the line, so the report must too, not
         report 100 given away on a 50 line.
         """
         _, ledger = _seed(db_session)
@@ -125,9 +144,12 @@ class TestItemLevelDiscounts:
             tax_inclusive=False,
             items=[InvoiceItemCreate(
                 product_id=product.id, quantity=1, unit_price=50.00,
-                discount_type="net", discount_value=100.00,
+                discount_type="net", discount_value=50.00,
             )],
         )
+        # As an older version saved it: the typed 100, the line taken to 0.
+        invoice.items[0].discount_value = 100.00
+        db_session.flush()
 
         assert _summary(db_session, invoice).item_discount_total == Decimal("50.00")
 

@@ -362,7 +362,7 @@ def _apply_payload(
     _refuse_serial_products(validated)
 
     items: list[DeliveryChallanItem] = []
-    for result in processor.calculate_totals(validated, False):
+    for result in processor.calculate_totals(validated, False, currency_code=challan.company_currency_code):
         require_money_fits(
             f"The amounts for {result['product'].name}",
             result["unit_price"],

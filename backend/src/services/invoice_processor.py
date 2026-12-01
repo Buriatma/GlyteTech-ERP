@@ -42,6 +42,7 @@ from src.services.tcs import buyer_pan, resolve_tcs
 from src.services.inventory_service import InventoryManager
 from src.services.serial_service import SerialManager
 from src.core.config import settings
+from src.core.currency import format_currency
 from src.core.document_limits import QUANTITY_LIMIT
 from src.services.series import generate_next_number
 from src.services.company_access import company_scope, legacy_default_company
@@ -344,22 +345,41 @@ class InvoiceProcessor:
         discount_type: str | None,
         discount_value: Decimal | None,
         taxable_amount: Decimal,
+        *,
+        product_name: str | None = None,
+        currency_code: str | None = None,
     ) -> Decimal:
         """Compute the discount amount for a single line item.
 
-        Returns the discount as a positive Decimal (0 if no discount).
+        Returns the discount as a positive Decimal (0 if no discount). A flat
+        (net) discount larger than the line amount before GST is refused with
+        400 rather than capped (#1251): capping it made a 0 bill that still
+        stored the typed discount, which then no longer matched what came off.
         """
         if not discount_type or discount_value is None or discount_value <= 0:
             return Decimal("0")
         if discount_type == "percentage":
             return _money(taxable_amount * discount_value / Decimal("100"))
         # net discount
-        return min(_money(discount_value), taxable_amount)
+        discount = _money(discount_value)
+        if discount > taxable_amount:
+            label = f" on {product_name}" if product_name else ""
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"The discount{label} "
+                    f"({format_currency(float(discount), currency_code)}) can't be more than "
+                    f"the line amount ({format_currency(float(taxable_amount), currency_code)})."
+                ),
+            )
+        return discount
 
     def calculate_totals(
         self,
         validated_items: list[tuple],
         tax_inclusive: bool,
+        *,
+        currency_code: str | None = None,
     ) -> list[dict]:
         """Compute per-line tax and total amounts including item-level discounts.
 
@@ -408,7 +428,11 @@ class InvoiceProcessor:
                 else None
             )
             discount_amount = self._compute_item_discount(
-                item_discount_type, item_discount_value, taxable_amount
+                item_discount_type,
+                item_discount_value,
+                taxable_amount,
+                product_name=product.name,
+                currency_code=currency_code,
             )
 
             if discount_amount > 0:
@@ -620,7 +644,9 @@ class InvoiceProcessor:
             )
 
         # Calculate per-line totals
-        line_results = self.calculate_totals(validated, payload.tax_inclusive)
+        line_results = self.calculate_totals(
+            validated, payload.tax_inclusive, currency_code=invoice.company_currency_code
+        )
         # The serials are in place by now: on create just above, on an edit
         # before the old lines went.
         carries_serials = self.serials.linked_products(invoice)

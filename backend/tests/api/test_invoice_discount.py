@@ -5,6 +5,7 @@ from decimal import Decimal
 import json
 
 import pytest
+from fastapi import HTTPException
 
 from src.services.invoice_processor import InvoiceProcessor
 from src.models.buyer import Buyer
@@ -375,13 +376,14 @@ class TestDiscountEdgeCases:
                 discount_type="net", discount_value=100.00,
             )],
         )
-        processor.apply_payload(invoice, payload, created_by=user.id, regenerate_number=False)
-        db_session.flush()
-        db_session.refresh(invoice)
+        # Refused rather than capped at the taxable 50 (#1251).
+        with pytest.raises(HTTPException) as excinfo:
+            processor.apply_payload(invoice, payload, created_by=user.id, regenerate_number=False)
 
-        # Net discount capped at taxable (50); tax = 0; total = 0
-        assert float(invoice.items[0].taxable_amount) == pytest.approx(0.00)
-        assert float(invoice.items[0].line_total) == pytest.approx(0.00)
+        assert excinfo.value.status_code == 400
+        assert excinfo.value.detail == (
+            "The discount on Product SKU01 (₹100.00) can't be more than the line amount (₹50.00)."
+        )
 
     def test_zero_discount_value_is_ignored(self, db_session, processor):
         user, ledger = _seed(db_session)

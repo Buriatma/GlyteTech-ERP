@@ -107,8 +107,8 @@ def test_full_percentage_discount_still_accepted():
 
 
 def test_net_discount_over_100_still_accepted():
-    # A flat discount has no percentage cap; the processor clamps it to
-    # the line total, so it must keep passing schema validation.
+    # A flat discount has no percentage cap; whether it fits the line is
+    # checked by the processor (#1251), so it must keep passing schema validation.
     item = _item(discount_type="net", discount_value=1000)
     assert item.discount_value == 1000
 

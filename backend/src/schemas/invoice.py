@@ -14,8 +14,9 @@ def _validate_discount_value(
 
     The sibling ``discount_type`` field is declared before ``discount_value``
     in both models below, so it is already present in ``info.data``.
-    A net discount has no percentage cap: the processor clamps it to the
-    line or invoice total, so a large flat discount stays valid.
+    A net discount has no percentage cap here: whether it fits depends on the
+    line or bill amount, which only the processor knows, so the processor
+    refuses a flat discount larger than that amount (#1251).
     """
     if value is None:
         return value
