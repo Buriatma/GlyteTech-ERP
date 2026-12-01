@@ -149,26 +149,41 @@ type PdfPreviewProps = {
  */
 export default function PdfPreview({ preview, title }: PdfPreviewProps) {
   const { pdfUrl, loading, error, previewFailed, iframeRef, openInNewTab, markPreviewFailed } = preview;
+  const isMobile = typeof window !== 'undefined' && (
+    window.matchMedia?.('(max-width: 768px)').matches ||
+    /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '')
+  );
 
   return (
     <div className="invoice-pdf-viewer" aria-live="polite">
       {loading ? <p className="muted-text">Loading PDF preview...</p> : null}
       {!loading && error ? <p className="error-text">{error}</p> : null}
-      {!loading && previewFailed && pdfUrl ? (
-        <div style={{ display: 'grid', gap: '10px', justifyItems: 'center', textAlign: 'center', padding: '16px' }}>
-          <p className="muted-text">PDF preview is unavailable in this browser.</p>
-          <button
-            type="button"
-            className="button button--primary"
-            onClick={openInNewTab}
-            title="Open PDF in a new browser tab"
-            aria-label="Open PDF in a new browser tab"
-          >
-            Open in New Tab
-          </button>
+      {!loading && pdfUrl && (previewFailed || isMobile) ? (
+        <div style={{ display: 'grid', gap: '12px', justifyItems: 'center', textAlign: 'center', padding: '24px 16px' }}>
+          <p className="muted-text">
+            {isMobile ? 'Tap below to view or download the PDF on your mobile device.' : 'PDF preview is unavailable in this browser.'}
+          </p>
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', justifyContent: 'center' }}>
+            <button
+              type="button"
+              className="button button--primary"
+              onClick={openInNewTab}
+              title="Open PDF in a new browser tab"
+              aria-label="Open PDF in a new browser tab"
+            >
+              Open PDF
+            </button>
+            <a
+              href={pdfUrl}
+              download={`${title.replace(/[^a-zA-Z0-9_-]+/g, '_')}.pdf`}
+              className="button button--secondary"
+            >
+              Download PDF
+            </a>
+          </div>
         </div>
       ) : null}
-      {!loading && pdfUrl && !previewFailed ? (
+      {!loading && pdfUrl && !previewFailed && !isMobile ? (
         <iframe
           ref={iframeRef}
           title={title}

@@ -1,5 +1,6 @@
 import {
   AlarmClock,
+  BellRing,
   BookOpen,
   BookUser,
   Boxes,
@@ -139,6 +140,7 @@ export const PRIMARY_NAV: NavEntry[] = [
         alsoTitles: [{ path: '/delivery-challans/new', title: 'New Delivery Challan' }],
       },
       { to: '/invoice-dues', label: 'Invoice Dues', icon: AlarmClock, shortcutAction: 'go_invoice_dues' },
+      { to: '/reminders', label: 'Reminders & AMC', title: 'Payment Reminders & AMC', icon: BellRing },
       // One page, both directions — the same shape as Invoices, which hosts
       // purchases behind its own voucher toggle.
       { to: '/credit-notes', label: 'Credit / Debit Notes', title: 'Credit / Debit Notes', icon: FileMinus2, shortcutAction: 'go_credit_notes' },

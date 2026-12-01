@@ -851,11 +851,35 @@ def build_glytetech_invoice_html(
     due_date = _fmt_date(getattr(invoice, "due_date", None))
     place_of_supply = getattr(invoice, "place_of_supply", None) or ""
     party_label = "SUPPLIER" if voucher_type == "purchase" else "BILL TO"
-    party_name = getattr(invoice, "customer_name", None) or "Walk-in Customer"
-    party_address = getattr(invoice, "customer_address", None) or ""
-    party_phone = getattr(invoice, "customer_phone", None) or ""
-    party_email = getattr(invoice, "customer_email", None) or ""
-    party_gstin = getattr(invoice, "customer_gst", None) or ""
+    ledger_obj = getattr(invoice, "ledger", None)
+    party_name = (
+        getattr(invoice, "ledger_name", None)
+        or (getattr(ledger_obj, "name", None) if ledger_obj else None)
+        or getattr(invoice, "customer_name", None)
+        or "Walk-in Customer"
+    )
+    party_address = (
+        getattr(invoice, "ledger_address", None)
+        or (getattr(ledger_obj, "address", None) if ledger_obj else None)
+        or getattr(invoice, "customer_address", None)
+        or ""
+    )
+    party_phone = (
+        (getattr(ledger_obj, "phone_number", None) if ledger_obj else None)
+        or getattr(invoice, "customer_phone", None)
+        or ""
+    )
+    party_email = (
+        (getattr(ledger_obj, "email", None) if ledger_obj else None)
+        or getattr(invoice, "customer_email", None)
+        or ""
+    )
+    party_gstin = (
+        getattr(invoice, "ledger_gst", None)
+        or (getattr(ledger_obj, "gst", None) if ledger_obj else None)
+        or getattr(invoice, "customer_gst", None)
+        or ""
+    )
 
     ship_name = getattr(invoice, "shipping_name", None) or ""
     ship_address = getattr(invoice, "shipping_address", None) or ""

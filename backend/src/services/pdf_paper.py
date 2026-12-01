@@ -186,6 +186,35 @@ def _render_single_fallback(html: str) -> bytes:
 
 
 _WEASYPRINT_AVAILABLE: bool | None = None
+_PDF_CACHE_MAX = 64
+_PDF_CACHE: dict[tuple[str, str], bytes] = {}
+_PDF_CACHE_ORDER: list[tuple[str, str]] = []
+_PDF_CACHE_LOCK = None
+
+
+def _cache_key(html: str | list[str], paper: str) -> tuple[str, str]:
+    import hashlib
+    joined = html if isinstance(html, str) else "\n<!--SPLIT-->\n".join(html)
+    return (hashlib.sha256(joined.encode("utf-8")).hexdigest(), paper)
+
+
+def _get_cached_pdf(key: tuple[str, str]) -> bytes | None:
+    return _PDF_CACHE.get(key)
+
+
+def _set_cached_pdf(key: tuple[str, str], data: bytes) -> None:
+    import threading
+    global _PDF_CACHE_LOCK
+    if _PDF_CACHE_LOCK is None:
+        _PDF_CACHE_LOCK = threading.Lock()
+    with _PDF_CACHE_LOCK:
+        if key in _PDF_CACHE:
+            return
+        _PDF_CACHE[key] = data
+        _PDF_CACHE_ORDER.append(key)
+        while len(_PDF_CACHE_ORDER) > _PDF_CACHE_MAX:
+            oldest = _PDF_CACHE_ORDER.pop(0)
+            _PDF_CACHE.pop(oldest, None)
 
 
 def _render_pdf_fallback(html: str | list[str]) -> bytes:
@@ -220,8 +249,15 @@ def render_pdf(html: str | list[str], paper: Paper = DEFAULT_PAPER) -> bytes:
     as one page of exactly the length its content needs.
     """
     global _WEASYPRINT_AVAILABLE
+    key = _cache_key(html, paper)
+    cached = _get_cached_pdf(key)
+    if cached is not None:
+        return cached
+
     if _WEASYPRINT_AVAILABLE is False:
-        return _render_pdf_fallback(html)
+        out = _render_pdf_fallback(html)
+        _set_cached_pdf(key, out)
+        return out
 
     try:
         if is_thermal(paper):
@@ -230,16 +266,23 @@ def render_pdf(html: str | list[str], paper: Paper = DEFAULT_PAPER) -> bytes:
             documents = [_render_roll(h, width_mm) for h in htmls]
             pages = [page for document in documents for page in document.pages]
             _WEASYPRINT_AVAILABLE = True
-            return documents[0].copy(pages).write_pdf()
+            out = documents[0].copy(pages).write_pdf()
+            _set_cached_pdf(key, out)
+            return out
 
         if isinstance(html, str):
             out = _html(html).write_pdf()
             _WEASYPRINT_AVAILABLE = True
+            _set_cached_pdf(key, out)
             return out
         documents = [_html(h).render() for h in html]
         pages = [page for document in documents for page in document.pages]
         _WEASYPRINT_AVAILABLE = True
-        return documents[0].copy(pages).write_pdf()
+        out = documents[0].copy(pages).write_pdf()
+        _set_cached_pdf(key, out)
+        return out
     except OSError:
         _WEASYPRINT_AVAILABLE = False
-        return _render_pdf_fallback(html)
+        out = _render_pdf_fallback(html)
+        _set_cached_pdf(key, out)
+        return out

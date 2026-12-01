@@ -25,6 +25,7 @@ const CataloguePage = lazy(() => import('./pages/CataloguePage'));
 const ProduceItemsPage = lazy(() => import('./pages/ProduceItemsPage'));
 const JobSheetsPage = lazy(() => import('./pages/JobSheetsPage'));
 const AccountingPage = lazy(() => import('./pages/AccountingPage'));
+const RemindersPage = lazy(() => import('./pages/RemindersPage'));
 const PurchaseOrdersPage = lazy(() => import('./pages/PurchaseOrdersPage'));
 const PayablesPage = lazy(() => import('./pages/PayablesPage'));
 const Gstr2bPage = lazy(() => import('./pages/Gstr2bPage'));
@@ -372,6 +373,7 @@ function AppRoutes() {
       <Route path="/job-sheets/*" element={<Protected><CompanyRequired><Layout><JobSheetsPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/accounting" element={<Protected><CompanyRequired><Layout><AccountingPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/accounting/*" element={<Protected><CompanyRequired><Layout><AccountingPage /></Layout></CompanyRequired></Protected>} />
+      <Route path="/reminders" element={<Protected><CompanyRequired><Layout><RemindersPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/purchase-orders" element={<Protected><CompanyRequired><Layout><PurchaseOrdersPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/payables" element={<Protected><CompanyRequired><Layout><PayablesPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/gstr2b" element={<Protected><CompanyRequired><Layout><Gstr2bPage /></Layout></CompanyRequired></Protected>} />

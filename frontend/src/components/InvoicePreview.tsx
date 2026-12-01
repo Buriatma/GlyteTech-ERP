@@ -42,9 +42,14 @@ export default function InvoicePreview({ invoice, onClose, onError, onPaymentRec
   const [copies, setCopies] = useState(1);
   const [paper, setPaper, requestPaper] = usePaperChoice();
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [mobileHtml, setMobileHtml] = useState<string | null>(null);
   const [loadingPdf, setLoadingPdf] = useState(true);
   const [pdfError, setPdfError] = useState('');
   const [previewFailed, setPreviewFailed] = useState(false);
+  const isMobile = typeof window !== 'undefined' && (
+    window.matchMedia?.('(max-width: 768px)').matches ||
+    /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '')
+  );
   const [ewaySettings, setEwaySettings] = useState<EwayBillSettings | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<'idle' | 'copied' | 'error'>('idle');
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -105,9 +110,18 @@ export default function InvoicePreview({ invoice, onClose, onError, onPaymentRec
       setLoadingPdf(true);
       setPdfError('');
       setPdfUrl(null);
+      setMobileHtml(null);
       setPreviewFailed(false);
 
       try {
+        if (isMobile) {
+          const htmlResp = await api.get<string>(`/invoices/${invoice.id}/html?copies=${copies}${requestPaper ? `&paper=${requestPaper}` : ''}`, {
+            responseType: 'text',
+          });
+          if (!isMounted) return;
+          setMobileHtml(htmlResp.data);
+          return;
+        }
         const response = await api.get(`/invoices/${invoice.id}/pdf?copies=${copies}${requestPaper ? `&paper=${requestPaper}` : ''}`, {
           responseType: 'blob',
         });
@@ -317,7 +331,15 @@ export default function InvoicePreview({ invoice, onClose, onError, onPaymentRec
               </button>
             </div>
           ) : null}
-          {!loadingPdf && pdfUrl && !previewFailed ? (
+          {!loadingPdf && isMobile && mobileHtml ? (
+            <iframe
+              ref={iframeRef}
+              title={`Invoice ${invoice.invoice_number || invoice.id} preview`}
+              srcDoc={mobileHtml}
+              className="invoice-pdf-viewer__frame"
+            />
+          ) : null}
+          {!loadingPdf && !isMobile && pdfUrl && !previewFailed ? (
             <iframe
               ref={iframeRef}
               title={`Invoice ${invoice.invoice_number || invoice.id} PDF preview`}

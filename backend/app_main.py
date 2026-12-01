@@ -26,6 +26,7 @@ from src.api.routes import expenses as expenses_routes
 from src.api.routes import purchase_orders as purchase_orders_routes
 from src.api.routes import journal_entries as journal_entries_routes
 from src.api.routes import audit_logs as audit_logs_routes
+from src.api.routes import reminders as reminders_routes
 from src.services.inventory_service import InsufficientStockError
 from src.core.analytics import (
     bind_request,
@@ -37,6 +38,7 @@ from src.core.analytics import (
 from src.core.config import settings
 from src.core.request_text_safety import reject_nul_characters
 from src.services.backup_scheduler import start_scheduler, stop_scheduler
+from src.services.reminder_scheduler import start_reminder_scheduler, stop_reminder_scheduler
 from src.db.base import Base
 from src.db.rls import check_app_role_or_raise, ensure_row_level_security
 from src.db.session import engine, migration_engine
@@ -139,7 +141,9 @@ async def lifespan(_app: FastAPI):
     for the scheduler: a test suite must not start dumping the database on a timer.
     """
     start_scheduler()
+    start_reminder_scheduler()
     yield
+    await stop_reminder_scheduler()
     await stop_scheduler()
     shutdown_analytics()
 
@@ -363,6 +367,7 @@ app.include_router(share_routes.router, prefix="/api/share", tags=["share"])
 app.include_router(eway_bill_routes.router, prefix="/api", tags=["eway-bill"])
 app.include_router(support_routes.router, prefix="/api/support", tags=["support"])
 app.include_router(job_sheets_routes.router, prefix="/api/job-sheets", tags=["job-sheets"])
+app.include_router(reminders_routes.router, prefix="/api/reminders", tags=["reminders"])
 app.include_router(expenses_routes.router, prefix="/api/expenses", tags=["expenses"])
 app.include_router(purchase_orders_routes.router, prefix="/api/purchase-orders", tags=["purchase-orders"])
 app.include_router(journal_entries_routes.router, prefix="/api/journal-entries", tags=["journal-entries"])

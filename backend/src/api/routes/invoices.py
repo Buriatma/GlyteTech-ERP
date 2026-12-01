@@ -972,6 +972,31 @@ def download_invoice_pdf(
     )
 
 
+@router.get("/{invoice_id}/html")
+def preview_invoice_html(
+    invoice_id: int,
+    copies: int = Query(default=1, ge=1, le=10),
+    paper: Paper | None = Query(None),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """Fast HTML preview of the invoice for mobile browsers where inline PDF iframes fail."""
+    from fastapi.responses import HTMLResponse
+    from src.services.share_documents import build_invoice_html
+
+    resolved_paper = resolve_paper(paper, active_company)
+    html_or_list = build_invoice_html(
+        db,
+        active_company.id,
+        invoice_id,
+        copies=copies,
+        paper=resolved_paper,
+    )
+    html = "\n<div style='page-break-after:always'></div>\n".join(html_or_list) if isinstance(html_or_list, list) else html_or_list
+    return HTMLResponse(content=html)
+
+
 @router.delete("/{invoice_id}", response_model=InvoiceOut)
 def cancel_invoice(
     invoice_id: int,
