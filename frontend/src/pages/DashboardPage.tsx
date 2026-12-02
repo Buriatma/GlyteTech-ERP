@@ -11,7 +11,7 @@ import { MonthlyTrendChart, PaymentStatusDonut, TopProductsBars } from '../compo
 import type { DashboardMetrics, InventoryRow, Invoice, PaginatedInventoryOut } from '../types/api';
 import formatCurrency, { formatCompactCurrency, plural } from '../utils/formatting';
 import { formatInvoiceDateLabel } from '../utils/invoiceDueDate.ts';
-import { needsStockAttention } from '../utils/stockAttention';
+import { lowStockCard, needsStockAttention } from '../utils/stockAttention';
 
 function normalizeInventoryRows(payload: PaginatedInventoryOut | InventoryRow[] | unknown): InventoryRow[] {
   if (Array.isArray(payload)) {
@@ -299,11 +299,11 @@ export default function DashboardPage() {
       eyebrow: 'Low stock',
       /* Straight to the filtered view rather than the whole list. */
       to: '/catalogue?view=low',
-      toLabel: 'low stock items',
-      value: metrics ? String(metrics.inventory.low_stock_count) : null,
+      toLabel: 'products to refill',
       width: '50px',
-      copy: `${metrics?.inventory.out_of_stock_count ?? 0} ${(metrics?.inventory.out_of_stock_count ?? 0) === 1 ? 'product is' : 'products are'} out of stock.`,
-      tone: (metrics?.inventory.low_stock_count ?? 0) > 0 ? 'warning' : undefined,
+      ...(metrics
+        ? lowStockCard(metrics.inventory.out_of_stock_count, metrics.inventory.low_stock_count)
+        : { value: null, copy: 'All products are in stock.' }),
     },
     {
       eyebrow: 'Avg invoice',

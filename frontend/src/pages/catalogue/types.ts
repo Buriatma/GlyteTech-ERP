@@ -1,3 +1,5 @@
+import { needsStockAttention } from '../../utils/stockAttention';
+
 /**
  * The single row shape behind the Catalogue page.
  *
@@ -78,13 +80,11 @@ export type CatalogueFilters = {
 };
 
 /**
- * Stock is below the level at which it should be reordered.
- *
- * A reorder level of 0 means "not tracked for reordering" — without this guard
- * every zero-stock product with no threshold set would flag as low.
+ * Stock needs refilling: tracked product at or below zero, or at or below a
+ * positive reorder level. Mirrors the backend `low_stock` filter.
  */
 export function isLowStock(row: CatalogueRow): boolean {
-  return row.reorder_level > 0 && row.current_stock <= row.reorder_level;
+  return row.maintain_inventory && needsStockAttention(row.current_stock, row.reorder_level);
 }
 
 /** Quantities render as integers unless the product opts into fractions. */

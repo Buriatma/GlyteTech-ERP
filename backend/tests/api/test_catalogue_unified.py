@@ -291,8 +291,8 @@ class TestLowStockFilter:
         self._seed(client)
 
         payload = _catalogue(client, search="CAT-LOW", low_stock=True)
-        assert sorted(_skus(payload)) == ["CAT-LOW-1", "CAT-LOW-2"]
-        assert payload["total"] == 2
+        assert sorted(_skus(payload)) == ["CAT-LOW-1", "CAT-LOW-2", "CAT-LOW-4"]
+        assert payload["total"] == 3
 
     def test_low_stock_defaults_to_off(self, client):
         self._seed(client)
@@ -300,11 +300,14 @@ class TestLowStockFilter:
         payload = _catalogue(client, search="CAT-LOW")
         assert payload["total"] == 4
 
-    def test_low_stock_excludes_products_without_a_reorder_level(self, client):
+    def test_low_stock_includes_zero_stock_without_reorder_level_and_excludes_in_stock(self, client):
         self._seed(client)
+        _create_product(client, "CAT-LOW-IN-STOCK", "In Stock No Threshold", reorder_level=0.0, initial_quantity=3)
 
         payload = _catalogue(client, search="CAT-LOW", low_stock=True)
-        assert "CAT-LOW-4" not in _skus(payload)
+        skus = _skus(payload)
+        assert "CAT-LOW-4" in skus
+        assert "CAT-LOW-IN-STOCK" not in skus
 
     def test_low_stock_composes_with_search(self, client):
         self._seed(client)
@@ -324,8 +327,8 @@ class TestLowStockFilter:
         )
 
         active = _catalogue(client, search="CAT-LOW", status="active", low_stock=True)
-        assert sorted(_skus(active)) == ["CAT-LOW-1", "CAT-LOW-2"]
-        assert active["total"] == 2
+        assert sorted(_skus(active)) == ["CAT-LOW-1", "CAT-LOW-2", "CAT-LOW-4"]
+        assert active["total"] == 3
 
         # An inactive product never maintains inventory, so it never keeps
         # stock to be low on — CAT-LOW-5 has a reorder level but no stock row.
@@ -335,6 +338,7 @@ class TestLowStockFilter:
 
     def test_low_stock_excludes_products_that_do_not_maintain_inventory(self, client):
         _create_product(client, "CAT-LOW-STOCKED", "Low Stocked", reorder_level=5.0, initial_quantity=2)
+        _create_product(client, "CAT-LOW-ZERO", "Zero No Threshold", reorder_level=0.0, initial_quantity=0)
         _create_product(
             client,
             "CAT-LOW-SERVICE",
@@ -344,15 +348,15 @@ class TestLowStockFilter:
         )
 
         payload = _catalogue(client, search="CAT-LOW", low_stock=True)
-        assert _skus(payload) == ["CAT-LOW-STOCKED"]
-        assert payload["total"] == 1
+        assert sorted(_skus(payload)) == ["CAT-LOW-STOCKED", "CAT-LOW-ZERO"]
+        assert payload["total"] == 2
 
         res = client.get(
             "/api/products/export-csv", params={"search": "CAT-LOW", "low_stock": True}
         )
         assert res.status_code == 200, res.text
         codes = [row["Item Code"] for row in csv.DictReader(io.StringIO(res.text))]
-        assert codes == ["CAT-LOW-STOCKED"]
+        assert sorted(codes) == ["CAT-LOW-STOCKED", "CAT-LOW-ZERO"]
 
     def test_low_stock_does_not_reach_across_companies(self, client, db_session):
         self._seed(client)
@@ -369,8 +373,8 @@ class TestLowStockFilter:
         )
 
         mine = _catalogue(client, low_stock=True)
-        assert sorted(_skus(mine)) == ["CAT-LOW-1", "CAT-LOW-2"]
-        assert mine["total"] == 2
+        assert sorted(_skus(mine)) == ["CAT-LOW-1", "CAT-LOW-2", "CAT-LOW-4"]
+        assert mine["total"] == 3
 
         res = client.get("/api/products/with-inventory", params={"low_stock": True}, headers=headers)
         assert res.status_code == 200, res.text
