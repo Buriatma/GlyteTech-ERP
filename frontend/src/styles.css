@@ -1473,7 +1473,7 @@ input[type='radio'] {
     minmax(88px, 0.6fr) minmax(150px, 1.4fr) minmax(110px, 1.15fr) minmax(130px, 1.6fr) minmax(96px, 0.8fr) minmax(96px, 0.8fr);
   gap: 12px 14px;
   align-items: baseline;
-  padding: 11px 14px;
+  padding: 11px 34px 11px 14px;
 }
 
 /* The voucher kind and its number read as one label, so they share a cell and
@@ -1509,6 +1509,8 @@ input[type='radio'] {
 }
 
 .register__row {
+  position: relative;
+  min-height: 44px;
   border-bottom: 1px solid rgb(var(--rgb-info) / 0.08);
   transition: background 140ms ease;
 }
@@ -1520,8 +1522,27 @@ input[type='radio'] {
   min-width: 0;
 }
 
-.register__row:hover {
+.register__row--link {
+  cursor: pointer;
+}
+
+.register__row--link:hover {
   background: rgb(var(--rgb-accent) / 0.06);
+}
+
+.register__chevron {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  font-size: 1rem;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.register__row--link:hover .register__chevron {
+  color: var(--accent);
 }
 
 /* One line per day, the way a day book is actually read. Without it a hundred

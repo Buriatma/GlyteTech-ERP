@@ -953,7 +953,7 @@ export type LedgerStatement = {
 
 export type DayBookEntry = {
   entry_id: number;
-  entry_type: 'invoice' | 'payment' | 'credit_note';
+  entry_type: 'invoice' | 'payment' | 'credit_note' | 'tds';
   date: string;
   voucher_type: string;
   reference_number?: string | null;

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/client';
 import StatusToasts from '../components/StatusToasts';
 import PaperSizePicker from '../components/PaperSizePicker';
@@ -43,7 +43,121 @@ function groupByDay(entries: DayBookEntry[]) {
   return days;
 }
 
+export function dayBookEntryHref(
+  entry: Pick<DayBookEntry, 'entry_type' | 'entry_id' | 'reference_number'>,
+): string | null {
+  if (!entry.reference_number) return null;
+  if (entry.entry_type === 'invoice') return `/invoices-view?invoice_id=${entry.entry_id}`;
+  if (entry.entry_type === 'credit_note') return `/credit-notes?cn_id=${entry.entry_id}`;
+  return null;
+}
+
+type DayBookRegisterProps = {
+  days: { date: string; entries: DayBookEntry[] }[];
+  activeCurrencyCode: string;
+  filtered: boolean;
+  visibleTotals: { debit: number; credit: number };
+  onOpenEntry: (href: string) => void;
+};
+
+export function DayBookRegister({
+  days,
+  activeCurrencyCode,
+  filtered,
+  visibleTotals,
+  onOpenEntry,
+}: DayBookRegisterProps) {
+  return (
+    <div className="register-scroll">
+      <div className="register">
+        <div className="register__head" role="row">
+          <span className="register__date">Date</span>
+          <span>Voucher</span>
+          <span>Ledger</span>
+          <span>Particulars</span>
+          <span className="register__num">Debit</span>
+          <span className="register__num">Credit</span>
+        </div>
+
+        {days.map((day) => (
+          <div key={day.date} className="register__day-group">
+            <div className="register__day">
+              <span>{formatDate(day.date)}</span>
+              <span className="register__day-count">
+                {day.entries.length} {day.entries.length === 1 ? 'voucher' : 'vouchers'}
+              </span>
+            </div>
+
+            {day.entries.map((entry, idx) => {
+              const href = dayBookEntryHref(entry);
+              return (
+                <div
+                  key={`${entry.entry_type}-${entry.entry_id}-${idx}`}
+                  className={href ? 'register__row register__row--link' : 'register__row'}
+                  onClick={href ? (e) => {
+                    if ((e.target as HTMLElement).closest('a')) return;
+                    onOpenEntry(href);
+                  } : undefined}
+                >
+                  <span className="register__date">{formatDate(entry.date)}</span>
+                  <span className="register__cell register__voucher">
+                    <span className={`register__tag register__tag--${tagModifier(entry.voucher_type)}`}>
+                      {entry.voucher_type}
+                    </span>
+                    {entry.reference_number ? (
+                      href ? (
+                        <Link
+                          to={href}
+                          className="register__ref ledger-contact-link"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {entry.reference_number}
+                        </Link>
+                      ) : (
+                        <span className="register__ref">{entry.reference_number}</span>
+                      )
+                    ) : null}
+                  </span>
+                  <span className="register__cell">{entry.ledger_name}</span>
+                  <span className="register__cell table-subtext">{entry.particulars}</span>
+                  <span className="register__num register__debit">
+                    {entry.debit > 0
+                      ? formatCurrency(entry.debit, activeCurrencyCode)
+                      : <span className="register__nil">—</span>}
+                  </span>
+                  <span className="register__num register__credit">
+                    {entry.credit > 0
+                      ? formatCurrency(entry.credit, activeCurrencyCode)
+                      : <span className="register__nil">—</span>}
+                  </span>
+                  {href ? <span className="register__chevron" aria-hidden="true">›</span> : null}
+                </div>
+              );
+            })}
+          </div>
+        ))}
+
+        <div className="register__foot">
+          {/* The date cell drops out of the grid on a narrow page, so
+              the footer's leading spacer has to drop with it. */}
+          <span className="register__date" />
+          <span />
+          <span />
+          <span>{filtered ? 'Filtered total' : 'Period total'}</span>
+          <span className="register__num register__debit">
+            {formatCurrency(visibleTotals.debit, activeCurrencyCode)}
+          </span>
+          <span className="register__num register__credit">
+            {formatCurrency(visibleTotals.credit, activeCurrencyCode)}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function DayBookPage() {
+  const navigate = useNavigate();
   const { activeFY } = useFY();
   const [period, setPeriod] = useState(() => ({
     fromDate: activeFY?.start_date ?? defaultDateRange().fromDate,
@@ -338,70 +452,13 @@ export default function DayBookPage() {
           ) : null}
 
           {!loading && entries.length > 0 ? (
-            <div className="register-scroll">
-              <div className="register">
-                <div className="register__head" role="row">
-                  <span className="register__date">Date</span>
-                  <span>Voucher</span>
-                  <span>Ledger</span>
-                  <span>Particulars</span>
-                  <span className="register__num">Debit</span>
-                  <span className="register__num">Credit</span>
-                </div>
-
-                {days.map((day) => (
-                  <div key={day.date} className="register__day-group">
-                    <div className="register__day">
-                      <span>{formatDate(day.date)}</span>
-                      <span className="register__day-count">
-                        {day.entries.length} {day.entries.length === 1 ? 'voucher' : 'vouchers'}
-                      </span>
-                    </div>
-
-                    {day.entries.map((entry, idx) => (
-                      <div key={`${entry.entry_type}-${entry.entry_id}-${idx}`} className="register__row">
-                        <span className="register__date">{formatDate(entry.date)}</span>
-                        <span className="register__cell register__voucher">
-                          <span className={`register__tag register__tag--${tagModifier(entry.voucher_type)}`}>
-                            {entry.voucher_type}
-                          </span>
-                          {entry.reference_number ? (
-                            <span className="register__ref">{entry.reference_number}</span>
-                          ) : null}
-                        </span>
-                        <span className="register__cell">{entry.ledger_name}</span>
-                        <span className="register__cell table-subtext">{entry.particulars}</span>
-                        <span className="register__num register__debit">
-                          {entry.debit > 0
-                            ? formatCurrency(entry.debit, activeCurrencyCode)
-                            : <span className="register__nil">—</span>}
-                        </span>
-                        <span className="register__num register__credit">
-                          {entry.credit > 0
-                            ? formatCurrency(entry.credit, activeCurrencyCode)
-                            : <span className="register__nil">—</span>}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                ))}
-
-                <div className="register__foot">
-                  {/* The date cell drops out of the grid on a narrow page, so
-                      the footer's leading spacer has to drop with it. */}
-                  <span className="register__date" />
-                  <span />
-                  <span />
-                  <span>{filtered ? 'Filtered total' : 'Period total'}</span>
-                  <span className="register__num register__debit">
-                    {formatCurrency(visibleTotals.debit, activeCurrencyCode)}
-                  </span>
-                  <span className="register__num register__credit">
-                    {formatCurrency(visibleTotals.credit, activeCurrencyCode)}
-                  </span>
-                </div>
-              </div>
-            </div>
+            <DayBookRegister
+              days={days}
+              activeCurrencyCode={activeCurrencyCode}
+              filtered={filtered}
+              visibleTotals={visibleTotals}
+              onOpenEntry={(href) => navigate(href)}
+            />
           ) : null}
         </article>
       </section>
