@@ -538,9 +538,12 @@ A5_DOCUMENT_CSS = """
   .invoice-sheet__footer, .sheet__footer { gap: 10px; }
   .invoice-sheet__totals, .sheet__totals { flex-basis: 165px; }
   .invoice-sheet__total-value, .sheet__total-value { font-size: 14px !important; }
-  .pay-qr { flex-basis: 104px; padding: 5px; }
+  /* Sized by its content: the padding must not eat into the QR's 100px. */
+  .pay-qr { flex: 0 0 auto; box-sizing: content-box; width: 100px; padding: 5px 8px 6px; }
+  .pay-qr__title { font-size: 9px; margin-bottom: 3px; }
   /* About 26mm: still above the ~25mm a printed QR needs to scan. */
-  .pay-qr__img { width: 100px; height: 100px; }
+  .pay-qr__img { width: 100px; height: 100px; max-width: 100%; }
+  .pay-qr__hint { font-size: 7px; line-height: 1.3; overflow-wrap: anywhere; }
   .invoice-sheet__pay-accounts { padding: 6px 7px; }
   .invoice-sheet__bank-rows th, .sheet__bank-rows th { width: 46px; }
   .invoice-sheet__terms, .sheet__terms { margin-top: 8px; padding-top: 6px; }

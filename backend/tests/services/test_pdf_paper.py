@@ -510,6 +510,24 @@ def test_a5_never_breaks_an_hsn_code(name):
     assert fragments == []
 
 
+@pytest.mark.parametrize("paper", ["a4", "a5"])
+def test_the_pay_qr_fits_inside_its_card(paper):
+    """On A5 the QR was wider than its card and covered the card's right border."""
+    def with_class(root, name):
+        return [
+            box for box in _walk(root)
+            if getattr(box, "element", None) is not None and box.element.get("class") == name
+            and hasattr(box, "border_width")
+        ]
+
+    document = _documents(invoice_html(paper, count=2), paper)[0]
+    (card,) = [box for page in document.pages for box in with_class(page._page_box, "pay-qr")]
+    (image,) = with_class(card, "pay-qr__img")
+    assert image.width >= 25 * PX_PER_MM, "too small to scan"
+    assert image.content_box_x() >= card.content_box_x() - 0.5
+    assert image.content_box_x() + image.width <= card.content_box_x() + card.width + 0.5
+
+
 def _walk(box):
     stack = [box]
     while stack:
