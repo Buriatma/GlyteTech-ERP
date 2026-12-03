@@ -1,6 +1,6 @@
 import { Component, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { isChunkLoadError, reportError } from '../lib/chunkReload';
+import { hardReloadPage, isChunkLoadError, reportError } from '../lib/chunkReload';
 
 export type PageErrorKind = 'chunk' | 'offline' | 'other';
 
@@ -34,7 +34,7 @@ export function PageErrorCard({ kind }: { kind: PageErrorKind }) {
       <h2 className="nav-panel__title">{title}</h2>
       <p className="section-copy">{text}</p>
       <div className="button-row">
-        <button type="button" className="button button--primary" onClick={() => window.location.reload()}>
+        <button type="button" className="button button--primary" onClick={() => void hardReloadPage()}>
           Reload page
         </button>
         <button type="button" className="button button--ghost" onClick={() => navigate('/')}>

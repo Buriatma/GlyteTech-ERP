@@ -62,6 +62,19 @@ export function reportError(error: unknown) {
 }
 
 /**
+ * Forces the browser to bypass disk-cached index.html before reloading so a
+ * stale SPA HTML entry never loops on missing chunks after a deploy.
+ */
+export async function hardReloadPage() {
+  try {
+    await fetch(window.location.href, { cache: 'reload', credentials: 'same-origin' });
+  } catch {
+    // Offline or blocked: still fall back to a standard reload below.
+  }
+  window.location.reload();
+}
+
+/**
  * Listens for Vite's `vite:preloadError`. Reloads once so the user lands on the
  * page they tapped; if a reload just happened, leaves the error to the page
  * error boundary instead.
@@ -78,6 +91,6 @@ export function installPreloadErrorHandler() {
     reportError((event as Event & { payload?: unknown }).payload ?? new Error('vite:preloadError'));
     event.preventDefault();
     writeLastReload(Date.now());
-    window.location.reload();
+    void hardReloadPage();
   });
 }
