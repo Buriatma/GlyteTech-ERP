@@ -127,7 +127,7 @@ describe('GetStartedCard', () => {
       </MemoryRouter>,
     );
 
-  it('lists the steps, marks bank optional and links the Quick start', () => {
+  it('lists the steps and marks bank optional', () => {
     const html = render({ address: false, customer: false, product: false, invoice: false, bank: false });
     expect(html).toContain('Add your business address');
     expect(html).toContain('href="/settings/company?focus=address"');
@@ -139,7 +139,7 @@ describe('GetStartedCard', () => {
     expect(html).toContain('Create your first invoice');
     expect(html).toContain('(optional)');
     expect(html).toContain('href="/cash-bank/accounts"');
-    expect(html).toContain('https://guide.gstbill.in/getting-started/');
+    expect(html).not.toContain('guide.gstbill.in');
   });
 
   it('sends "Add a product" to the composer, where the product goes on Line 1', () => {

@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { BookOpen, Check, Copy, CirclePlay } from 'lucide-react';
+import { Check, Copy, CirclePlay } from 'lucide-react';
 import { copyTextToClipboard } from '../../utils/clipboard';
 
-export const MCP_GUIDE_URL = 'https://guide.gstbill.in/integrations/ai-assistants';
 /** 1.5-minute walkthrough (Hinglish, subtitled): connecting ChatGPT, then using it on real invoices. */
 export const MCP_VIDEO_URL = 'https://youtu.be/5uzLToAxPwo';
 
@@ -28,12 +27,6 @@ export default function McpConnectPanel({ mcpUrl, isLoading = false }: McpConnec
       setTimeout(() => setCopied(false), 2000);
     }
   }
-
-  const guideLink = (
-    <a className="button button--secondary" href={MCP_GUIDE_URL} target="_blank" rel="noopener noreferrer">
-      <BookOpen size={15} aria-hidden="true" /> How to connect
-    </a>
-  );
 
   return (
     <section className="panel stack" aria-labelledby="mcp-connect-title" style={{ gap: '12px' }}>
@@ -77,20 +70,15 @@ export default function McpConnectPanel({ mcpUrl, isLoading = false }: McpConnec
             </button>
           </div>
           <div className="button-row">
-            {guideLink}
             <a className="button button--secondary" href={MCP_VIDEO_URL} target="_blank" rel="noopener noreferrer">
               <CirclePlay size={15} aria-hidden="true" /> Watch: connect ChatGPT
             </a>
           </div>
         </>
       ) : (
-        <>
-          <p className="section-copy">
-            Connecting AI assistants is switched off on this server. The guide explains how
-            to turn it on for your own copy.
-          </p>
-          <div className="button-row">{guideLink}</div>
-        </>
+        <p className="section-copy">
+          Connecting AI assistants is switched off on this server.
+        </p>
       )}
     </section>
   );

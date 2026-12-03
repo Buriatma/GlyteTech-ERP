@@ -1,7 +1,7 @@
 import { defineConfig, type HeadConfig } from 'vitepress';
 
-const SITE = 'https://guide.gstbill.in';
-const SITE_NAME = 'Simple Invoicing Guide';
+const SITE = 'https://books.glyte.tech/guide';
+const SITE_NAME = 'GlyteTech-ERP Guide';
 const OG_IMAGE = `${SITE}/og.png`;
 
 /** `sales/invoices.md` → `/sales/invoices`, `ledgers/index.md` → `/ledgers/`, matching `cleanUrls`. */

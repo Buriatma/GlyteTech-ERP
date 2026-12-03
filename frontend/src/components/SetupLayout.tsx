@@ -1,15 +1,12 @@
 import { useEffect } from 'react';
-import { CircleHelp } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import BrandMark from './BrandMark';
 import UpdateAvailableToast from './UpdateAvailableToast';
 
-export const GUIDE_URL = 'https://guide.gstbill.in';
-
 /**
  * The frame around "Add your business" while the user has no company (#963).
  *
- * Only the brand, "Sign out" and help. No sidebar or hamburger, no settings
+ * Only the brand and "Sign out". No sidebar or hamburger, no settings
  * sub-navigation, GitHub star, "Request a feature", theme toggle or shortcuts
  * hint: new users on phones spent their time in those (one for 23 minutes) and
  * never typed in the one field that gets them in. Hiding beats locking: the
@@ -31,16 +28,6 @@ export function SetupFrame({ onSignOut, children }: { onSignOut: () => void; chi
           <button type="button" className="link-button link-button--tap" onClick={onSignOut}>
             Sign out
           </button>
-          <a
-            className="button button--ghost button--small setup-header__help"
-            href={GUIDE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Open the user guide"
-            title="Open the user guide"
-          >
-            <CircleHelp size={16} aria-hidden="true" />
-          </a>
         </div>
       </header>
       <main className="page-frame setup-shell__main">{children}</main>

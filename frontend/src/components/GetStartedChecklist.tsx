@@ -20,8 +20,6 @@ import {
   type GetStartedStatus,
 } from '../utils/getStarted';
 
-const QUICK_START_URL = 'https://guide.gstbill.in/getting-started/';
-
 const STEPS: Array<{
   id: keyof GetStartedStatus;
   title: string;
@@ -100,16 +98,12 @@ export function GetStartedCard({ status, onDismiss, onStartTour }: Props) {
         })}
       </ol>
 
-      <p className="table-subtext">
-        New to this?{' '}
-        {onStartTour ? (
-          <>
-            <button type="button" className="link-button" onClick={onStartTour}>Walk me through it</button>
-            {' or '}
-          </>
-        ) : null}
-        <a href={QUICK_START_URL} target="_blank" rel="noreferrer">{onStartTour ? 'read the Quick start' : 'Read the Quick start'}</a>
-      </p>
+      {onStartTour ? (
+        <p className="table-subtext">
+          New to this?{' '}
+          <button type="button" className="link-button" onClick={onStartTour}>Walk me through it</button>
+        </p>
+      ) : null}
     </section>
   );
 }
