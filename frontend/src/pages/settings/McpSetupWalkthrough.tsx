@@ -61,7 +61,7 @@ export function McpSetupWalkthrough({ mcpUrl, onClose }: McpSetupWalkthroughProp
   const [stepIndex, setStepIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
 
-  const displayUrl = mcpUrl || 'https://books-api.glyte.tech/mcp';
+  const displayUrl = mcpUrl || 'https://books.glyte.tech/mcp';
   const step = MCP_WALKTHROUGH_STEPS[stepIndex];
   const total = MCP_WALKTHROUGH_STEPS.length;
 

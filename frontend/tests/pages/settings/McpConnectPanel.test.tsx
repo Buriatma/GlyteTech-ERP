@@ -5,15 +5,15 @@ import { MCP_WALKTHROUGH_STEPS, McpSetupWalkthrough } from '../../../src/pages/s
 
 describe('McpConnectPanel', () => {
   it('shows the URL to paste, a copy button and interactive guide button', () => {
-    const html = renderToStaticMarkup(<McpConnectPanel mcpUrl="https://books-api.glyte.tech/mcp" />);
-    expect(html).toContain('https://books-api.glyte.tech/mcp');
+    const html = renderToStaticMarkup(<McpConnectPanel mcpUrl="https://books.glyte.tech/mcp" />);
+    expect(html).toContain('https://books.glyte.tech/mcp');
     expect(html).toContain('Copy MCP server URL');
     expect(html).toContain('Interactive setup guide');
     expect(html).not.toContain('guide.gstbill.in');
   });
 
   it('links the ChatGPT video when MCP is on', () => {
-    const html = renderToStaticMarkup(<McpConnectPanel mcpUrl="https://books-api.glyte.tech/mcp" />);
+    const html = renderToStaticMarkup(<McpConnectPanel mcpUrl="https://books.glyte.tech/mcp" />);
     expect(html).toContain(`href="${MCP_VIDEO_URL}"`);
     expect(html).toContain('Watch: connect ChatGPT');
     expect(MCP_VIDEO_URL).toBe('https://youtu.be/5uzLToAxPwo');
@@ -41,12 +41,12 @@ describe('McpConnectPanel', () => {
 
 describe('McpSetupWalkthrough', () => {
   it('renders 4 clickable steps, play/pause and prev/next controls', () => {
-    const html = renderToStaticMarkup(<McpSetupWalkthrough mcpUrl="https://books-api.glyte.tech/mcp" />);
+    const html = renderToStaticMarkup(<McpSetupWalkthrough mcpUrl="https://books.glyte.tech/mcp" />);
     expect(MCP_WALKTHROUGH_STEPS).toHaveLength(4);
     for (const step of MCP_WALKTHROUGH_STEPS) {
       expect(html).toContain(step.shortTitle.replace('&', '&amp;'));
     }
-    expect(html).toContain('https://books-api.glyte.tech/mcp');
+    expect(html).toContain('https://books.glyte.tech/mcp');
     expect(html).toContain('Pause');
     expect(html).toContain('Prev');
     expect(html).toContain('Next');
