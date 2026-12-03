@@ -26,7 +26,13 @@ export default function UpdateAvailableToast() {
           <button
             type="button"
             className="toast__action"
-            onClick={() => window.location.reload()}
+            onClick={() => {
+              if (typeof window.caches !== 'undefined') {
+                void window.caches.keys().then((keys) => Promise.all(keys.map((k) => window.caches.delete(k)))).finally(() => window.location.reload());
+              } else {
+                window.location.reload();
+              }
+            }}
           >
             Reload now
           </button>

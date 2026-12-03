@@ -23,10 +23,11 @@ type VersionCheck = {
 export function useVersionCheck(): VersionCheck {
   const [updateVersion, setUpdateVersion] = useState<string | null>(null);
   const inFlight = useRef(false);
-  const dismissed = useRef<string | null>(null);
+  const dismissed = useRef<string | null>(
+    typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('glyte_dismissed_update_version') : null,
+  );
 
   const check = useCallback(() => {
-    if (import.meta.env.DEV) return;
     if (inFlight.current) return;
     // Nobody is looking at a hidden tab, and it gets a check on the way back in.
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
@@ -73,6 +74,9 @@ export function useVersionCheck(): VersionCheck {
   const dismiss = useCallback(() => {
     setUpdateVersion(current => {
       dismissed.current = current;
+      if (current && typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem('glyte_dismissed_update_version', current);
+      }
       return null;
     });
   }, []);
