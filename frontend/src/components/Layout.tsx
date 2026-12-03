@@ -57,9 +57,11 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [shortcutsMap]);
 
+  const pageTitle = resolveDocumentTitle(location.pathname);
+
   useEffect(() => {
-    document.title = `${resolveDocumentTitle(location.pathname)} | GlyteTech-ERP`;
-  }, [location.pathname]);
+    document.title = `${pageTitle} | GlyteTech-ERP`;
+  }, [pageTitle]);
 
   return (
     <div className={`app-shell${collapsed ? ' app-shell--rail' : ''}`}>
@@ -88,6 +90,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             <span className="sidebar-toggle__bar" />
           </button>
           <ProfileMenu />
+          <span className="page-header__mobile-title" aria-hidden="true">{pageTitle}</span>
           <button
             type="button"
             className="page-header__search-trigger"

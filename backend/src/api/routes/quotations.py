@@ -524,18 +524,42 @@ def download_pdf(
         from src.services.pdf_paper import render_pdf
         from src.services.pdf_templates.glytetech_template import build_glytetech_generic_doc_html
 
-        q_items = [
+        raw_items = getattr(quotation, "items", None) or []
+        prod_ids = {it.product_id for it in raw_items if getattr(it, "product_id", None)}
+        products_by_id = (
             {
-                "name": getattr(it, "product_name", None) or "Item",
-                "hsn": getattr(it, "hsn_sac", None) or "—",
-                "qty": float(getattr(it, "quantity", 1) or 1),
-                "rate": float(getattr(it, "unit_price", 0) or 0),
-                "total": float(getattr(it, "line_total", 0) or 0),
+                p.id: p
+                for p in db.query(Product).filter(
+                    Product.id.in_(prod_ids),
+                    company_scope(Product.company_id, active_company.id),
+                )
             }
-            for it in (getattr(quotation, "items", None) or [])
-        ]
+            if prod_ids
+            else {}
+        )
+        q_items = []
+        for it in raw_items:
+            prod = products_by_id.get(getattr(it, "product_id", None))
+            item_name = (prod.name if prod else None) or getattr(it, "description", None) or "Item"
+            item_hsn = (prod.hsn_sac if prod else None) or "—"
+            q_items.append(
+                {
+                    "name": item_name,
+                    "hsn": item_hsn,
+                    "qty": float(getattr(it, "quantity", 1) or 1),
+                    "rate": float(getattr(it, "unit_price", 0) or 0),
+                    "total": float(getattr(it, "line_total", 0) or 0),
+                }
+            )
+        doc_title = (
+            "PROFORMA INVOICE"
+            if quotation.document_type == "proforma"
+            else "ESTIMATE"
+            if quotation.document_type == "estimate"
+            else "QUOTATION"
+        )
         html = build_glytetech_generic_doc_html(
-            doc_title="ESTIMATE" if quotation.document_type == "estimate" else "QUOTATION",
+            doc_title=doc_title,
             doc_number=quotation.quotation_number,
             doc_date=str(getattr(quotation, "quotation_date", "") or ""),
             party_name=getattr(quotation, "ledger_name", None) or "Customer",

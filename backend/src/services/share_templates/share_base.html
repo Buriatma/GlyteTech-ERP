@@ -411,18 +411,14 @@
 {% if ad.enabled %}
   <section class="promo" aria-label="About {{ ad.brand_name }}">
     <div class="promo-id">
-      {# Inline SVG, not an <img>: the CSP forbids third-party images and this
-         costs no extra request on a two-bar connection. #}
-      <svg class="promo-mark" width="30" height="30" viewBox="0 0 32 32" role="img" aria-label="{{ ad.brand_name }}">
-        <defs>
-          <linearGradient id="gtMark" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stop-color="#10b981"/>
-            <stop offset="100%" stop-color="#06b6d4"/>
-          </linearGradient>
-        </defs>
-        <rect width="32" height="32" rx="9" fill="url(#gtMark)"/>
-        <path d="M21.5 12.2A6.5 6.5 0 1 0 22 17.5h-5.8v-2.4h8.2v1.6a8.9 8.9 0 1 1-1.3-6.1l-1.6 1.6Z" fill="#090d16"/>
-      </svg>
+      <img
+        class="promo-mark"
+        src="https://ik.imagekit.io/ecuuhbi4w/favicon.png?updatedAt=1745346751624"
+        alt="{{ ad.brand_name }}"
+        width="30"
+        height="30"
+        style="border-radius:8px;object-fit:contain;"
+      />
       <span class="name">{{ ad.brand_name }}</span>
     </div>
 

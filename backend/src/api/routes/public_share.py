@@ -84,7 +84,7 @@ _PUBLIC_HEADERS = {
 
 # The page needs no JavaScript whatsoever, so say so and let the browser enforce it.
 _HTML_CSP = (
-    "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+    "default-src 'self'; img-src 'self' data: https://ik.imagekit.io; style-src 'self' 'unsafe-inline'; "
     "script-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
 )
 

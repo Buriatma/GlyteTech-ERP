@@ -64,10 +64,10 @@ export default function AuthLayout({ title, children }: AuthLayoutProps) {
         <section className="login-hero">
           <div className="login-hero__topline">
             <a className="login-brand" href="https://glyte.tech" target="_blank" rel="noreferrer" aria-label="GlyteTech home">
-              <img className="login-brand__mark" src="/logo.webp" alt="GlyteTech" />
+              <img className="login-brand__mark" src="https://ik.imagekit.io/ecuuhbi4w/favicon.png?updatedAt=1745346751624" alt="GlyteTech" />
               <span className="login-brand__copy">
                 <strong>GlyteTech-ERP</strong>
-                <span>ENTERPRISE BUSINESS SYSTEMS</span>
+                <span>GLYTETECH ENGINEERING</span>
               </span>
             </a>
             <span className="login-hero__status"><i aria-hidden="true" /> System online</span>
@@ -79,7 +79,7 @@ export default function AuthLayout({ title, children }: AuthLayoutProps) {
             animate={{ opacity: 1, x: 0 }}
             transition={{ delay: 0.08, duration: 0.3 }}
           >
-            Precision Engineering · Navi Mumbai
+            GlyteTech Engineering · Navi Mumbai
           </motion.p>
           <motion.h1
             className="login-hero__title"
@@ -95,8 +95,8 @@ export default function AuthLayout({ title, children }: AuthLayoutProps) {
             animate={{ opacity: 1 }}
             transition={{ delay: 0.2, duration: 0.35 }}
           >
-            Full-stack GST billing, double-entry accounting, repair job sheets, inventory, and
-            automated WhatsApp &amp; email follow-ups — engineered by GlyteTech.
+            Empowering businesses with GST billing, double-entry accounting, hardware repair job sheets,
+            and cloud engineering — Seawoods &amp; Ulwe, Navi Mumbai.
           </motion.p>
 
           <div className="login-hero__grid">
@@ -131,7 +131,7 @@ export default function AuthLayout({ title, children }: AuthLayoutProps) {
             <span className="login-hero__dot" aria-hidden="true">·</span>
             <a className="login-hero__site-link" href="mailto:info@glyte.tech">info@glyte.tech</a>
             <span className="login-hero__dot" aria-hidden="true">·</span>
-            <a className="login-hero__site-link" href="tel:+9188799839393">+91 88799839393</a>
+            <a className="login-hero__site-link" href="tel:+918879983939">+91 88799 83939</a>
           </div>
         </section>
 

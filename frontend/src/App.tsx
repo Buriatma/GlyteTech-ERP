@@ -36,7 +36,7 @@ const InvoicesPage = lazy(() => import('./pages/InvoicesPage'));
 const InvoiceDuesPage = lazy(() => import('./pages/InvoiceDuesPage'));
 const InvoicesAdvancedView = lazy(() => import('./pages/InvoicesAdvancedView'));
 const CreditNotesPage = lazy(() => import('./pages/CreditNotesPage'));
-const QuotationsPage = lazy(() => import('./pages/QuotationsPage'));
+import QuotationsPage from './pages/QuotationsPage';
 const DeliveryChallansPage = lazy(() => import('./pages/DeliveryChallansPage'));
 const DeliveryChallanFormPage = lazy(() => import('./pages/DeliveryChallanFormPage'));
 const LedgersPage = lazy(() => import('./pages/LedgersPage'));

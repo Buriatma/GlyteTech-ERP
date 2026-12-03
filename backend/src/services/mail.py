@@ -225,17 +225,26 @@ async def send_email(
         reserved = True
         deliver_args = (_deliver_platform, msg)
     else:
-        config = _get_active_smtp_config(db)
-        msg = _build_message(
-            to=to,
-            subject=subject,
-            html_body=html_body,
-            from_email=config.from_email,
-            from_name=config.from_name,
-            attachments=attachments,
-            cc=cc
-        )
-        deliver_args = (_send_sync, config, msg)
+        config = None
+        try:
+            config = _get_active_smtp_config(db)
+        except HTTPException:
+            if not settings.PLATFORM_SMTP_HOST:
+                raise
+        if config is not None:
+            msg = _build_message(
+                to=to,
+                subject=subject,
+                html_body=html_body,
+                from_email=config.from_email,
+                from_name=config.from_name,
+                attachments=attachments,
+                cc=cc,
+            )
+            deliver_args = (_send_sync, config, msg)
+        else:
+            msg = _build_platform_message(db, to, subject, html_body, attachments, cc, company_id)
+            deliver_args = (_deliver_platform, msg)
 
     exc_to_raise: Exception | None = None
     status = "sent"

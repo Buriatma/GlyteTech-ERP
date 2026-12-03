@@ -5,12 +5,12 @@ interface BrandMarkProps {
 }
 
 /**
- * GlyteTech-ERP brand mark, served from `/logo.webp` (fetched from glyte.tech).
+ * GlyteTech-ERP brand mark.
  */
 export default function BrandMark({ size = 28, className }: BrandMarkProps) {
   return (
     <img
-      src="/logo.webp"
+      src="https://ik.imagekit.io/ecuuhbi4w/favicon.png?updatedAt=1745346751624"
       alt="GlyteTech-ERP"
       width={size}
       height={size}
