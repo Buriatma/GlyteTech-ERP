@@ -6,7 +6,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session, joinedload
 from decimal import Decimal
@@ -57,8 +57,10 @@ from src.services.delivery_challan import (
     lock_source_challan,
     require_challan_restorable,
 )
+from src.schemas.quotation import DocumentType, QuotationCreate, QuotationItemCreate
 from src.services.quotation import (
     close_after_invoice_restored,
+    create_quotation,
     lock_invoice,
     lock_invoice_for_status_change,
     require_restorable,
@@ -222,6 +224,8 @@ def _apply_invoice_filters(
         query = query.filter(Invoice.financial_year_id == financial_year_id)
     if voucher_type is not None:
         query = query.filter(Invoice.voucher_type == voucher_type)
+    else:
+        query = query.filter(Invoice.voucher_type.in_(["sales", "purchase"]))
     if date_from is not None:
         query = query.filter(func.date(Invoice.invoice_date) >= date_from)
     if date_to is not None:
@@ -1035,6 +1039,94 @@ def cancel_invoice(
         },
     )
     return invoice
+
+
+class MoveToQuotationRequest(BaseModel):
+    document_type: DocumentType = "quotation"
+
+
+@router.post("/{invoice_id}/move-to-quotation")
+def move_invoice_to_quotation(
+    invoice_id: int,
+    payload: MoveToQuotationRequest = MoveToQuotationRequest(),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """Cancel an accidentally created sales invoice and re-create it as a Quotation or Proforma."""
+    invoice = (
+        db.query(Invoice)
+        .options(joinedload(Invoice.items))
+        .filter(Invoice.id == invoice_id, Invoice.company_id == active_company.id)
+        .first()
+    )
+    if not invoice:
+        raise HTTPException(status_code=404, detail=f"Invoice {invoice_id} not found")
+    if invoice.voucher_type != "sales":
+        raise HTTPException(status_code=400, detail="Only sales invoices can be moved to a quotation or proforma")
+    if invoice.status != "active":
+        raise HTTPException(status_code=400, detail="Only active invoices can be moved to a quotation or proforma")
+    if not invoice.ledger_id:
+        raise HTTPException(status_code=400, detail="Invoice must have a customer ledger to move to a quotation")
+
+    inv_date = invoice.invoice_date.date() if isinstance(invoice.invoice_date, datetime) else invoice.invoice_date
+    quotation_items = [
+        QuotationItemCreate(
+            product_id=item.product_id,
+            quantity=round(float(item.quantity or 0), 3),
+            unit_price=round(float(item.unit_price or 0), 2),
+            description=item.description,
+            discount_type=item.discount_type,
+            discount_value=round(float(item.discount_value), 2) if item.discount_value is not None else None,
+        )
+        for item in invoice.items
+    ]
+    quotation_payload = QuotationCreate(
+        document_type=payload.document_type,
+        ledger_id=invoice.ledger_id,
+        quotation_date=inv_date,
+        reference_notes=invoice.reference_notes,
+        tax_inclusive=bool(invoice.tax_inclusive),
+        apply_round_off=bool(invoice.apply_round_off),
+        discount_type=invoice.discount_type,
+        discount_value=round(float(invoice.discount_value), 2) if invoice.discount_value is not None else None,
+        discount_mode=invoice.discount_mode,
+        tcs_section_id=invoice.tcs_section_id,
+        tcs_rate=float(invoice.tcs_rate) if invoice.tcs_section_id and invoice.tcs_rate is not None else None,
+        tcs_amount=round(float(invoice.tcs_amount), 2) if invoice.tcs_section_id and invoice.tcs_amount is not None else None,
+        items=quotation_items,
+    )
+    kept_snapshot = (
+        (invoice.shipping_address_label or "Shipping", invoice.shipping_address)
+        if invoice.shipping_address
+        else None
+    )
+
+    try:
+        cancel_invoice_record(db, invoice)
+        quotation = create_quotation(
+            db,
+            quotation_payload,
+            created_by=current_user.id,
+            company=active_company,
+            kept_snapshot=kept_snapshot,
+        )
+        db.commit()
+        db.refresh(quotation)
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        logger.exception("Error moving invoice to quotation")
+        db.rollback()
+        raise HTTPException(status_code=500, detail="Failed to move invoice to quotation")
+
+    return {
+        "quotation_id": quotation.id,
+        "quotation_number": quotation.quotation_number,
+        "document_type": quotation.document_type,
+        "cancelled_invoice_number": invoice.invoice_number,
+    }
 
 
 @router.post("/{invoice_id}/restore", response_model=InvoiceOut)

@@ -18,6 +18,7 @@ import { useInvoiceModalStore } from '../store/useInvoiceModalStore';
 import { useInvoiceCancelStore } from '../store/useInvoiceCancelStore';
 import { exportInvoicesCsv, fetchCompanyProfile, fetchInvoicePage, fetchProducts } from '../features/invoices/api';
 import { invoiceQueryKeys } from '../features/invoices/queryKeys';
+import { quotationQueryKeys } from '../features/quotations/queryKeys';
 import EmptyState from '../components/EmptyState';
 import PageSizeSelect, { readStoredPageSize, storePageSize } from '../components/PageSizeSelect';
 import { numericParam, textParam } from '../utils/deepLink';
@@ -92,6 +93,22 @@ export default function InvoicesAdvancedView({ forcedVoucherType }: { forcedVouc
       void queryClient.invalidateQueries({ queryKey: invoiceQueryKeys.all });
     },
     onError: (err) => setActionError(getApiErrorMessage(err, 'Unable to restore invoice')),
+  });
+
+  const moveToQuotationMutation = useMutation({
+    mutationFn: (invoice: Invoice) =>
+      api.post<{ quotation_id: number; quotation_number: string; cancelled_invoice_number: string }>(
+        `/invoices/${invoice.id}/move-to-quotation`,
+        { document_type: 'quotation' },
+      ),
+    onSuccess: (res) => {
+      setActionSuccess(
+        `Moved ${res.data.cancelled_invoice_number} to Quotation ${res.data.quotation_number} (and cancelled the invoice).`,
+      );
+      void queryClient.invalidateQueries({ queryKey: invoiceQueryKeys.all });
+      void queryClient.invalidateQueries({ queryKey: quotationQueryKeys.all });
+    },
+    onError: (err) => setActionError(getApiErrorMessage(err, 'Unable to move invoice to quotation')),
   });
 
   function handlePaymentRecorded(message: string) {
@@ -728,6 +745,7 @@ export default function InvoicesAdvancedView({ forcedVoucherType }: { forcedVouc
             onDuplicate={handleDuplicate}
             onRecordPayment={setPaymentInvoice}
             onCreditNote={handleCreditNote}
+            onMoveToQuotation={(inv) => moveToQuotationMutation.mutate(inv)}
             onCancel={handleCancelRequest}
             onRestore={handleRestore}
           />
@@ -788,8 +806,9 @@ export default function InvoicesAdvancedView({ forcedVoucherType }: { forcedVouc
       {paymentInvoice && paymentInvoice.ledger_id ? (
         <ReceiptModal
           ledgerId={paymentInvoice.ledger_id}
-          ledgerName={paymentInvoice.ledger?.name || paymentInvoice.ledger_name || 'customer'}
+          ledgerName={paymentInvoice.ledger?.name || paymentInvoice.ledger_name || (paymentInvoice.voucher_type === 'purchase' ? 'supplier' : 'customer')}
           currencyCode={paymentInvoice.company_currency_code || 'INR'}
+          voucherType={paymentInvoice.voucher_type === 'purchase' ? 'payment' : 'receipt'}
           invoiceId={paymentInvoice.id}
           onClose={() => setPaymentInvoice(null)}
           onSuccess={handlePaymentRecorded}

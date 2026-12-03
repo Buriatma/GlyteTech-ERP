@@ -16,7 +16,7 @@ import CopiesStepper from './CopiesStepper';
 import PaperSizePicker from './PaperSizePicker';
 import { usePaperChoice } from '../hooks/usePaperChoice';
 import ReceiptModal from './ReceiptModal';
-import { canRecordPayment } from '../utils/invoicePayment';
+import { canRecordPayment, canRecordSupplierPayment } from '../utils/invoicePayment';
 import { lacksInvoiceBankDetails } from '../utils/invoiceBankNotice';
 import BankDetailsNotice from './BankDetailsNotice';
 import { useAuth } from '../context/AuthContext';
@@ -195,7 +195,7 @@ export default function InvoicePreview({ invoice, onClose, onError, onPaymentRec
   };
   // The backend reads voucher_type off the invoice, so one share button covers
   // both books — only the wording the customer reads has to change.
-  const showRecordPayment = Boolean(onPaymentRecorded) && canRecordPayment(invoice);
+  const showRecordPayment = Boolean(onPaymentRecorded) && (canRecordPayment(invoice) || canRecordSupplierPayment(invoice));
   const documentNoun = invoice.voucher_type === 'purchase' ? 'Purchase invoice' : 'Invoice';
   const canSend = invoice.status !== 'cancelled';
   const downloadAction = {
@@ -290,10 +290,10 @@ export default function InvoicePreview({ invoice, onClose, onError, onPaymentRec
             },
             ...(canSend ? [downloadAction] : []),
             ...(showRecordPayment ? [{
-              label: 'Record payment',
+              label: invoice.voucher_type === 'purchase' ? 'Pay bill' : 'Record payment',
               icon: <IndianRupee size={16} aria-hidden="true" />,
               onClick: () => setShowPaymentModal(true),
-              title: 'Record a payment received for this invoice',
+              title: invoice.voucher_type === 'purchase' ? 'Record a payment made for this purchase bill' : 'Record a payment received for this invoice',
             }] : []),
             // A fourth button, past PreviewToolbar's usual three: people open the
             // preview to do this, and nobody found it behind the "…".
@@ -379,8 +379,9 @@ export default function InvoicePreview({ invoice, onClose, onError, onPaymentRec
       {showPaymentModal && invoice.ledger_id ? (
         <ReceiptModal
           ledgerId={invoice.ledger_id}
-          ledgerName={invoice.ledger?.name || invoice.ledger_name || 'customer'}
+          ledgerName={invoice.ledger?.name || invoice.ledger_name || (invoice.voucher_type === 'purchase' ? 'supplier' : 'customer')}
           currencyCode={invoice.company_currency_code || 'INR'}
+          voucherType={invoice.voucher_type === 'purchase' ? 'payment' : 'receipt'}
           invoiceId={invoice.id}
           onClose={() => setShowPaymentModal(false)}
           onSuccess={(message) => {

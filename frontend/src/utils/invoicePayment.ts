@@ -14,3 +14,17 @@ export function canRecordPayment(invoice: Pick<Invoice, 'voucher_type' | 'status
     && Boolean(invoice.ledger_id)
   );
 }
+
+/**
+ * Whether "Pay bill" belongs on a purchase bill: a live purchase bill that
+ * still has supplier balance owing.
+ */
+export function canRecordSupplierPayment(invoice: Pick<Invoice, 'voucher_type' | 'status' | 'payment_status' | 'outstanding_amount' | 'ledger_id'>): boolean {
+  return (
+    invoice.voucher_type === 'purchase'
+    && invoice.status === 'active'
+    && invoice.payment_status !== 'paid'
+    && Number(invoice.outstanding_amount) > 0
+    && Boolean(invoice.ledger_id)
+  );
+}

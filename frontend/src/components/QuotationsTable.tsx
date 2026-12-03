@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import type { Quotation } from '../types/api';
+import type { Quotation, QuotationSettableStatus } from '../types/api';
 import formatCurrency, { formatDate } from '../utils/formatting';
 import {
   QUOTATION_DOCUMENT_LABELS,
@@ -12,9 +12,17 @@ type QuotationsTableProps = {
   quotations: Quotation[];
   onOpen: (quotation: Quotation) => void;
   onConvert: (quotation: Quotation) => void;
+  onStatusChange?: (quotation: Quotation, status: QuotationSettableStatus) => void;
+  statusChangingId?: number | null;
 };
 
-export default function QuotationsTable({ quotations, onOpen, onConvert }: QuotationsTableProps) {
+export default function QuotationsTable({
+  quotations,
+  onOpen,
+  onConvert,
+  onStatusChange,
+  statusChangingId = null,
+}: QuotationsTableProps) {
   return (
     <div className="invoice-feed-table-wrap">
       <table className="invoice-feed-table" data-testid="quotations-table">
@@ -51,9 +59,26 @@ export default function QuotationsTable({ quotations, onOpen, onConvert }: Quota
                   {quotation.valid_until ? formatDate(quotation.valid_until) : 'No expiry'}
                 </td>
                 <td>
-                  <span className={quotationStatusBadgeClass(quotation.display_status)}>
-                    {QUOTATION_STATUS_LABELS[quotation.display_status]}
-                  </span>
+                  {onStatusChange && (quotation.status === 'open' || quotation.status === 'accepted' || quotation.status === 'declined') ? (
+                    <select
+                      className="select"
+                      aria-label={`Status for ${quotation.quotation_number}`}
+                      value={quotation.status}
+                      disabled={statusChangingId === quotation.id}
+                      onChange={(event) => onStatusChange(quotation, event.target.value as QuotationSettableStatus)}
+                      style={{ minWidth: '115px', padding: '4px 8px', fontSize: '0.85rem' }}
+                    >
+                      <option value="open">
+                        {quotation.display_status === 'expired' ? 'Open (Expired)' : QUOTATION_STATUS_LABELS.open}
+                      </option>
+                      <option value="accepted">{QUOTATION_STATUS_LABELS.accepted}</option>
+                      <option value="declined">{QUOTATION_STATUS_LABELS.declined}</option>
+                    </select>
+                  ) : (
+                    <span className={quotationStatusBadgeClass(quotation.display_status)}>
+                      {QUOTATION_STATUS_LABELS[quotation.display_status]}
+                    </span>
+                  )}
                 </td>
                 <td style={{ whiteSpace: 'nowrap' }}>
                   {quotation.converted_invoice_number ? (

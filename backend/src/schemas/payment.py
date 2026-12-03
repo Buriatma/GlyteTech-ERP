@@ -117,6 +117,7 @@ class PaymentCreate(BaseModel):
 class PaymentOut(BaseModel):
     id: int
     ledger_id: int | None = None
+    ledger_name: str | None = None
     voucher_type: str
     amount: float
     account_id: int | None = None

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import api, { getApiErrorMessage } from '../api/client';
-import type { CompanyAccount, OutstandingInvoice, Payment, PaymentCreate, PaymentInvoiceAllocation } from '../types/api';
+import type { CompanyAccount, CreditNote, OutstandingInvoice, Payment, PaymentCreate, PaymentInvoiceAllocation } from '../types/api';
 import { fetchOutstandingInvoices } from '../features/invoices/api';
 import formatCurrency from '../utils/formatting';
 import { dueBadgeLabel, formatInvoiceDateLabel } from '../utils/invoiceDueDate';
@@ -20,8 +20,12 @@ interface ReceiptModalProps {
   ledgerId: number;
   ledgerName: string;
   currencyCode?: string;
+  /** 'receipt' for customer sales receipts, 'payment' for supplier purchase bill payments. */
+  voucherType?: 'receipt' | 'payment';
   /** Opens with this invoice ticked and its remaining amount filled in. */
   invoiceId?: number;
+  /** Opens with multiple bills pre-selected for bulk supplier settlement. */
+  initialBillIds?: number[];
   onClose: () => void;
   onSuccess: (message: string) => void;
   onError: (message: string) => void;
@@ -74,11 +78,14 @@ export default function ReceiptModal({
   ledgerId,
   ledgerName,
   currencyCode = 'INR',
+  voucherType = 'receipt',
   invoiceId,
+  initialBillIds,
   onClose,
   onSuccess,
   onError,
 }: ReceiptModalProps) {
+  const isSupplierPayment = voucherType === 'payment';
   const { activeFY } = useFY();
 
   const panelRef = useRef<HTMLDivElement>(null);
@@ -89,7 +96,7 @@ export default function ReceiptModal({
 
   const [form, setForm] = useState<PaymentCreate>({
     ledger_id: ledgerId,
-    voucher_type: 'receipt',
+    voucher_type: voucherType,
     amount: 0,
     account_id: null,
     date: toLocalDateTimeInput(new Date()),
@@ -101,6 +108,8 @@ export default function ReceiptModal({
   const [companyAccounts, setCompanyAccounts] = useState<CompanyAccount[]>([]);
   const [outstandingInvoices, setOutstandingInvoices] = useState<OutstandingInvoice[]>([]);
   const [loadingOutstanding, setLoadingOutstanding] = useState(false);
+  const [debitNotes, setDebitNotes] = useState<CreditNote[]>([]);
+  const [selectedDebitNoteIds, setSelectedDebitNoteIds] = useState<number[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const preselected = useRef(false);
@@ -130,7 +139,7 @@ export default function ReceiptModal({
         setLoadingOutstanding(true);
         const invoices = await fetchOutstandingInvoices({
           ledgerId,
-          voucherType: 'receipt',
+          voucherType,
           amount: form.amount > 0 ? form.amount : undefined,
         });
         if (!cancelled) {
@@ -149,20 +158,54 @@ export default function ReceiptModal({
     return () => { cancelled = true; };
   }, [ledgerId, form.amount]);
 
-  // Once the ledger's open invoices arrive, tick the one we were opened for and
-  // fill the amount with what is left on it. Done once, so later edits stick.
+  // Load open inward Debit Notes for supplier payment adjustment
   useEffect(() => {
-    if (invoiceId === undefined || preselected.current || outstandingInvoices.length === 0) return;
-    const target = outstandingInvoices.find((invoice) => invoice.id === invoiceId);
-    if (!target) return;
+    if (!isSupplierPayment) return;
+    let cancelled = false;
+    api
+      .get<{ items: CreditNote[] }>('/credit-notes/', {
+        params: { ledger_id: ledgerId, direction: 'inward', status: 'active', page_size: 100 },
+      })
+      .then((res) => {
+        if (!cancelled) {
+          const items = Array.isArray(res.data?.items) ? res.data.items : [];
+          setDebitNotes(items);
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [isSupplierPayment, ledgerId]);
+
+  // Once the ledger's open invoices arrive, tick the one(s) we were opened for and
+  // fill the amount with what is left on them. Done once, so later edits stick.
+  useEffect(() => {
+    if (preselected.current || outstandingInvoices.length === 0) return;
+    const ids = initialBillIds && initialBillIds.length > 0
+      ? initialBillIds
+      : invoiceId !== undefined
+        ? [invoiceId]
+        : [];
+    if (ids.length === 0) return;
+
+    const targets = outstandingInvoices.filter((invoice) => ids.includes(invoice.id));
+    if (targets.length === 0) return;
+
     preselected.current = true;
-    followAmount.current = true;
+    followAmount.current = targets.length === 1;
+    const initialAllocations: PaymentInvoiceAllocation[] = targets.map((inv) => ({
+      invoice_id: inv.id,
+      invoice_number: inv.invoice_number,
+      invoice_date: inv.invoice_date,
+      due_date: inv.due_date,
+      allocated_amount: inv.remaining_amount,
+    }));
+    const total = Math.round(targets.reduce((s, inv) => s + Number(inv.remaining_amount || 0), 0) * 100) / 100;
     setForm((f) => ({
       ...f,
-      amount: target.remaining_amount,
-      invoice_allocations: upsertAllocation(f.invoice_allocations, target, target.remaining_amount),
+      amount: total,
+      invoice_allocations: initialAllocations,
     }));
-  }, [invoiceId, outstandingInvoices]);
+  }, [invoiceId, initialBillIds, outstandingInvoices]);
 
   // Reset search when closing
   useEffect(() => {
@@ -181,7 +224,16 @@ export default function ReceiptModal({
     }
     try {
       setSubmitting(true);
-      const res = await api.post<Payment>('/payments/', form);
+      const selectedNotes = debitNotes.filter((dn) => selectedDebitNoteIds.includes(dn.id));
+      const dnNote = selectedNotes.length > 0
+        ? `Adjusted Debit Note(s): ${selectedNotes.map((dn) => `${dn.credit_note_number} (${formatCurrency(dn.total_amount, currencyCode)})`).join(', ')}`
+        : '';
+      const combinedNotes = [form.notes?.trim(), dnNote].filter(Boolean).join(' | ');
+      const res = await api.post<Payment>('/payments/', {
+        ...form,
+        notes: combinedNotes || undefined,
+        voucher_type: voucherType,
+      });
       if (andPrint && res.data?.id) {
         try {
           const pdfRes = await api.get<Blob>(`/payments/${res.data.id}/pdf`, { responseType: 'blob' });
@@ -212,6 +264,38 @@ export default function ReceiptModal({
   const allocatedTotal = sumAllocatedAmount(form.invoice_allocations);
   const remainingUnallocated = remainingAmount(form.amount, allocatedTotal);
   const tdsTotal = totalTds(form.invoice_allocations);
+  const selectedDebitNoteTotal = Math.round(
+    debitNotes
+      .filter((dn) => selectedDebitNoteIds.includes(dn.id))
+      .reduce((sum, dn) => sum + Number(dn.total_amount || 0), 0) * 100,
+  ) / 100;
+
+  function toggleDebitNote(dnId: number) {
+    const nextIds = selectedDebitNoteIds.includes(dnId)
+      ? selectedDebitNoteIds.filter((id) => id !== dnId)
+      : [...selectedDebitNoteIds, dnId];
+    setSelectedDebitNoteIds(nextIds);
+    const nextDnTotal = Math.round(
+      debitNotes
+        .filter((dn) => nextIds.includes(dn.id))
+        .reduce((sum, dn) => sum + Number(dn.total_amount || 0), 0) * 100,
+    ) / 100;
+    // Recompute net cash/bank payout from selected bills' (remaining - tds) minus debit note credit
+    setForm((f) => {
+      const allocs = f.invoice_allocations ?? [];
+      if (allocs.length === 0) return f;
+      let creditLeft = nextDnTotal;
+      const updatedAllocs = allocs.map((alloc) => {
+        const inv = outstandingInvoices.find((i) => i.id === alloc.invoice_id);
+        const maxSettle = Math.max(0, Number(inv?.remaining_amount ?? alloc.allocated_amount) - Number(alloc.tds_amount || 0));
+        const deduct = Math.min(maxSettle, creditLeft);
+        creditLeft = Math.round((creditLeft - deduct) * 100) / 100;
+        return { ...alloc, allocated_amount: Math.max(0, Math.round((maxSettle - deduct) * 100) / 100) };
+      });
+      const nextCash = Math.round(updatedAllocs.reduce((s, a) => s + Number(a.allocated_amount || 0), 0) * 100) / 100;
+      return { ...f, amount: nextCash, invoice_allocations: updatedAllocs };
+    });
+  }
   const filteredInvoices = searchQuery.trim()
     ? outstandingInvoices.filter((inv) =>
         (inv.invoice_number ?? '').toLowerCase().includes(searchQuery.trim().toLowerCase())
@@ -231,7 +315,9 @@ export default function ReceiptModal({
           <div className="panel__header">
             <div>
               <p className="eyebrow">Receipt</p>
-              <h2 className="nav-panel__title">{invoiceId !== undefined ? 'Record payment' : 'Record Receipt'} — {ledgerName}</h2>
+              <h2 className="nav-panel__title">
+                {isSupplierPayment ? 'Pay Supplier' : invoiceId !== undefined ? 'Record payment' : 'Record Receipt'} — {ledgerName}
+              </h2>
             </div>
             <ModalCloseButton onClick={onClose} label="Close record receipt" />
           </div>
@@ -327,6 +413,46 @@ export default function ReceiptModal({
                 onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
               />
             </div>
+
+            {/* Debit Note Adjustment (Supplier Payments only) */}
+            {isSupplierPayment && debitNotes.length > 0 ? (
+              <div className="summary-box stack" style={{ gap: '8px' }}>
+                <div>
+                  <p className="eyebrow">Debit Note Adjustment</p>
+                  <p className="muted-text" style={{ margin: 0 }}>
+                    Select open debit notes to deduct from the net cash/bank payout:
+                  </p>
+                </div>
+                <div className="stack" style={{ gap: '6px', maxHeight: '140px', overflowY: 'auto' }}>
+                  {debitNotes.map((dn) => {
+                    const checked = selectedDebitNoteIds.includes(dn.id);
+                    const linkedCount = dn.invoice_ids?.length ?? 0;
+                    return (
+                      <label key={dn.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', cursor: 'pointer' }}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleDebitNote(dn.id)}
+                          />
+                          <span>
+                            <strong>{dn.credit_note_number}</strong>
+                            {linkedCount > 0 ? ` (linked to ${linkedCount} bill${linkedCount === 1 ? '' : 's'})` : ' (unlinked)'}
+                          </span>
+                        </span>
+                        <strong>{formatCurrency(dn.total_amount, currencyCode)}</strong>
+                      </label>
+                    );
+                  })}
+                </div>
+                {selectedDebitNoteTotal > 0 ? (
+                  <p className="table-subtext" style={{ margin: 0 }}>
+                    Debit note credit applied: <strong>{formatCurrency(selectedDebitNoteTotal, currencyCode)}</strong>
+                    {form.amount <= 0 ? ' · Net payout must be > 0 for a payment voucher.' : ''}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
 
             {/* Invoice Allocation Section */}
             <div className="summary-box stack" style={{ gap: '12px' }}>
@@ -441,12 +567,26 @@ export default function ReceiptModal({
                               idPrefix={`rcpt-${invoice.id}`}
                               onChange={(patch) => {
                                 followAmount.current = false;
-                                setForm((f) => ({
-                                  ...f,
-                                  invoice_allocations: (f.invoice_allocations ?? []).map((allocation) =>
-                                    allocation.invoice_id === invoice.id ? { ...allocation, ...patch } : allocation,
-                                  ),
-                                }));
+                                setForm((f) => {
+                                  const nextAllocs = (f.invoice_allocations ?? []).map((allocation) => {
+                                    if (allocation.invoice_id !== invoice.id) return allocation;
+                                    const nextTds = Number(patch.tds_amount ?? allocation.tds_amount ?? 0);
+                                    const maxCash = Math.max(0, Math.round((invoice.remaining_amount - nextTds) * 100) / 100);
+                                    const nextCash = Number(allocation.allocated_amount || 0) + nextTds > invoice.remaining_amount
+                                      ? maxCash
+                                      : allocation.allocated_amount;
+                                    return { ...allocation, ...patch, allocated_amount: nextCash };
+                                  });
+                                  const nextTotal = Math.max(
+                                    0,
+                                    Math.round((sumAllocatedAmount(nextAllocs) - selectedDebitNoteTotal) * 100) / 100,
+                                  );
+                                  return {
+                                    ...f,
+                                    amount: nextAllocs.length > 0 ? nextTotal : f.amount,
+                                    invoice_allocations: nextAllocs,
+                                  };
+                                });
                               }}
                             />
                           ) : null}
@@ -464,12 +604,12 @@ export default function ReceiptModal({
                 className="button button--secondary"
                 disabled={submitting}
                 onClick={() => void submitReceipt(true)}
-                title="Save and open payment receipt PDF"
+                title={isSupplierPayment ? 'Save and open payment voucher PDF' : 'Save and open payment receipt PDF'}
               >
-                {submitting ? 'Saving...' : 'Save & Print Receipt'}
+                {submitting ? 'Saving...' : isSupplierPayment ? 'Save & Print Voucher' : 'Save & Print Receipt'}
               </button>
-              <button type="submit" className="button button--primary" disabled={submitting} title="Save receipt" aria-label="Save receipt">
-                {submitting ? 'Saving...' : 'Save Receipt'}
+              <button type="submit" className="button button--primary" disabled={submitting} title={isSupplierPayment ? 'Save payment' : 'Save receipt'} aria-label={isSupplierPayment ? 'Save payment' : 'Save receipt'}>
+                {submitting ? 'Saving...' : isSupplierPayment ? 'Save Payment' : 'Save Receipt'}
               </button>
             </div>
           </form>

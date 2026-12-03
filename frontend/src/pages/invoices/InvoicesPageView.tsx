@@ -129,7 +129,7 @@ function useComposerBarHeight(): (element: HTMLElement | null) => void {
   return setBar;
 }
 
-export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?: 'sales' | 'purchase' }) {
+export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?: 'sales' | 'purchase' | 'quotation' | 'proforma' }) {
   const composerBarRef = useComposerBarHeight();
   const { activeFY } = useFY();
   const queryClient = useQueryClient();
@@ -408,6 +408,18 @@ export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?
 
   // Handle ?edit=<id> query param — triggered from invoice feed or any other page
   useEffect(() => {
+    const newDoc = searchParams.get('new');
+    if (newDoc === 'quotation' || newDoc === 'proforma') return;
+    if (
+      searchParams.get('edit_quotation') ||
+      searchParams.get('from_quotation') ||
+      searchParams.get('edit') ||
+      searchParams.get('duplicate') ||
+      searchParams.get('from_challan')
+    ) {
+      return;
+    }
+    if (editingQuotation || editingInvoiceId || conversion) return;
     if (forcedVoucherType) {
       setVoucherType(forcedVoucherType);
       return;
@@ -416,7 +428,7 @@ export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?
     if (typeParam === 'purchase' || typeParam === 'sales') {
       setVoucherType(typeParam);
     }
-  }, [forcedVoucherType, searchParams]);
+  }, [forcedVoucherType, searchParams, editingQuotation, editingInvoiceId, conversion]);
 
   useEffect(() => {
     const editId = searchParams.get('edit');
@@ -1721,8 +1733,8 @@ export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?
               : 'Pick who you are billing, add the items they bought, and save. Prices and tax come from your product list.'}
           </p>
           <p className="section-copy composer-show-phone">{COMPOSER_PHONE_DESCRIPTION}</p>
-          <Link className="button button--ghost composer-saved-link" to={savedDocumentsRoute(isQuote)}>
-            {savedDocumentsLabel(isQuote)}
+          <Link className="button button--ghost composer-saved-link" to={savedDocumentsRoute(isQuote, voucherType)}>
+            {savedDocumentsLabel(isQuote, voucherType)}
           </Link>
         </div>
         <div className="status-chip composer-hide-phone">{plural(invoiceTotal, 'invoice')} listed</div>

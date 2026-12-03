@@ -42,6 +42,8 @@ def _get_active_account(db: Session, account_id: int, company_id: int | None) ->
 
 def _to_payment_out(payment: Payment) -> PaymentOut:
     result = PaymentOut.model_validate(payment)
+    if payment.ledger is not None:
+        result.ledger_name = payment.ledger.name
     if payment.account is not None:
         result.account_display_name = payment.account.display_name
         result.account_type = payment.account.account_type
@@ -221,6 +223,7 @@ def create_payment(
 @router.get("/", response_model=list[PaymentOut])
 def list_payments(
     ledger_id: int | None = Query(None),
+    voucher_type: str | None = Query(None),
     include_cancelled: bool = Query(False),
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
@@ -228,6 +231,7 @@ def list_payments(
 ):
     company_id = getattr(active_company, "id", None)
     query = db.query(Payment).options(
+        joinedload(Payment.ledger),
         joinedload(Payment.account),
         joinedload(Payment.invoice_allocations).joinedload(PaymentInvoiceAllocation.invoice),
     )
@@ -235,6 +239,8 @@ def list_payments(
       query = query.filter(company_scope(Payment.company_id, company_id))
     if ledger_id is not None:
         query = query.filter(Payment.ledger_id == ledger_id)
+    if voucher_type is not None:
+        query = query.filter(Payment.voucher_type == voucher_type)
     if not include_cancelled:
         query = query.filter(Payment.status == "active")
     return [_to_payment_out(payment) for payment in query.order_by(Payment.date.desc()).all()]

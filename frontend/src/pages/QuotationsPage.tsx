@@ -56,13 +56,17 @@ const STATUS_ACTION_TITLES: Record<QuotationSettableStatus, string> = {
   open: 'Reopen',
 };
 
-export default function QuotationsPage() {
+export default function QuotationsPage({ forcedDocumentType }: { forcedDocumentType?: QuotationDocumentType } = {}) {
   const companyHasInvoice = useCompanyHasInvoice();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const status = readStatus(searchParams.get('status'));
-  const documentType = readDocumentType(searchParams.get('type'));
+  const documentType = forcedDocumentType ?? readDocumentType(searchParams.get('type'));
+  const isProformaOnly = forcedDocumentType === 'proforma';
+  const isQuotationOnly = forcedDocumentType === 'quotation';
+  const docPluralLabel = isProformaOnly ? 'Proforma Invoices' : isQuotationOnly ? 'Quotations' : 'Quotations';
+  const docSingularLabel = isProformaOnly ? 'proforma invoice' : isQuotationOnly ? 'quotation' : 'quotation';
   const search = searchParams.get('search') ?? '';
   const page = Math.max(1, Number(searchParams.get('page')) || 1);
 
@@ -203,19 +207,27 @@ export default function QuotationsPage() {
       <section className="page-hero">
         <div>
           <p className="eyebrow">Sales</p>
-          <h1 className="page-title">Quotations</h1>
+          <h1 className="page-title">{docPluralLabel}</h1>
           <p className="section-copy">
-            Quotations and proforma invoices. Offers only: nothing here affects stock, ledgers, reports or returns until you convert it to an invoice.
+            {isProformaOnly
+              ? 'Proforma invoices for customer confirmation or advance billing. Offers only: nothing here affects stock, ledgers, reports or returns until you convert it to an invoice.'
+              : isQuotationOnly
+                ? 'Sales quotations and estimates. Offers only: nothing here affects stock, ledgers, reports or returns until you convert it to an invoice.'
+                : 'Quotations and proforma invoices. Offers only: nothing here affects stock, ledgers, reports or returns until you convert it to an invoice.'}
           </p>
           {isFirstRun(companyHasInvoice) ? <QuotationsFirstRunNote /> : null}
         </div>
         <div className="button-row">
-          <Link className="button button--primary" to="/invoices?new=quotation">
-            <Plus size={14} /> New quotation
-          </Link>
-          <Link className="button button--secondary" to="/invoices?new=proforma">
-            <Plus size={14} /> New proforma
-          </Link>
+          {!isProformaOnly ? (
+            <Link className="button button--primary" to="/quotations/new">
+              <Plus size={14} /> New quotation
+            </Link>
+          ) : null}
+          {!isQuotationOnly ? (
+            <Link className={`button ${isProformaOnly ? 'button--primary' : 'button--secondary'}`} to="/proforma-invoices/new">
+              <Plus size={14} /> New proforma
+            </Link>
+          ) : null}
         </div>
       </section>
 
@@ -255,7 +267,7 @@ export default function QuotationsPage() {
             <div className="field">
               <SearchInput
                 id="quotation-search"
-                label="Search quotations"
+                label={`Search ${docPluralLabel.toLowerCase()}`}
                 wrapperClassName="ledger-search"
                 inputClassName="input ledger-search__input"
                 iconClassName="ledger-search__icon"
@@ -265,33 +277,41 @@ export default function QuotationsPage() {
                 placeholder="Number or party"
               />
             </div>
-            <div className="field">
-              <label htmlFor="quotation-type" className="sr-only">Document type</label>
-              <select
-                id="quotation-type"
-                className="select"
-                value={documentType ?? ''}
-                onChange={(event) => setFilter('type', event.target.value || undefined)}
-              >
-                <option value="">Quotations and proformas</option>
-                <option value="quotation">{QUOTATION_DOCUMENT_LABELS.quotation}</option>
-                <option value="proforma">{QUOTATION_DOCUMENT_LABELS.proforma}</option>
-              </select>
-            </div>
+            {!forcedDocumentType ? (
+              <div className="field">
+                <label htmlFor="quotation-type" className="sr-only">Document type</label>
+                <select
+                  id="quotation-type"
+                  className="select"
+                  value={documentType ?? ''}
+                  onChange={(event) => setFilter('type', event.target.value || undefined)}
+                >
+                  <option value="">Quotations and proformas</option>
+                  <option value="quotation">{QUOTATION_DOCUMENT_LABELS.quotation}</option>
+                  <option value="proforma">{QUOTATION_DOCUMENT_LABELS.proforma}</option>
+                </select>
+              </div>
+            ) : null}
           </div>
 
-          {listQuery.isLoading ? <LoadingState message="Loading quotations…" /> : null}
+          {listQuery.isLoading ? <LoadingState message={`Loading ${docPluralLabel.toLowerCase()}…`} /> : null}
 
           {showQuotationsEmptyState({ isLoading: listQuery.isLoading, isError: listQuery.isError, rowCount: rows.length }) ? (
             <EmptyState
               message={noFilters
-                ? 'No quotations yet. A quotation or proforma invoice is an offer: it moves no stock and reaches no report until you convert it to an invoice.'
+                ? `No ${docPluralLabel.toLowerCase()} yet. A ${docSingularLabel} is an offer: it moves no stock and reaches no report until you convert it to an invoice.`
                 : 'Nothing matches these filters. Try a different status or search.'}
             />
           ) : null}
 
           {rows.length > 0 ? (
-            <QuotationsTable quotations={rows} onOpen={setPreviewing} onConvert={convert} />
+            <QuotationsTable
+              quotations={rows}
+              onOpen={setPreviewing}
+              onConvert={convert}
+              onStatusChange={(quotation, target) => statusMutation.mutate({ quotation, status: target, note: '' })}
+              statusChangingId={statusMutation.isPending ? statusMutation.variables?.quotation.id ?? null : null}
+            />
           ) : null}
 
           {listQuery.data && listQuery.data.total_pages > 1 ? (

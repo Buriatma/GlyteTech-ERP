@@ -3,7 +3,7 @@ import type { Invoice } from '../types/api';
 import formatCurrency, { plural } from '../utils/formatting';
 import { formatInvoiceDateLabel } from '../utils/invoiceDueDate.ts';
 import OverdueBadge from './OverdueBadge';
-import { canRecordPayment } from '../utils/invoicePayment';
+import { canRecordPayment, canRecordSupplierPayment } from '../utils/invoicePayment';
 
 interface InvoicesCompactCardProps {
   invoice: Invoice;
@@ -104,14 +104,14 @@ interface InvoicesCompactCardProps {
 
           {/* Action Buttons */}
             <div className="invoice-compact-card__actions">
-            {onRecordPayment && canRecordPayment(invoice) ? (
+            {onRecordPayment && (canRecordPayment(invoice) || canRecordSupplierPayment(invoice)) ? (
               <button
                 type="button"
                 className="button button--secondary button--small"
                 onClick={() => onRecordPayment(invoice)}
-                aria-label={`Record payment for invoice ${invoice.invoice_number || `#${invoice.id}`}`}
+                aria-label={`${invoice.voucher_type === 'purchase' ? 'Pay bill' : 'Record payment for invoice'} ${invoice.invoice_number || `#${invoice.id}`}`}
               >
-                Record payment
+                {invoice.voucher_type === 'purchase' ? 'Pay bill' : 'Record payment'}
               </button>
             ) : null}
             <button

@@ -1136,6 +1136,7 @@ export type PaymentInvoiceAllocation = {
 export type Payment = {
   id: number;
   ledger_id: number | null;
+  ledger_name?: string | null;
   voucher_type: PaymentVoucherType;
   amount: number;
   account_id?: number | null;

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Copy, CreditCard, FileMinus2, MoreVertical, Pencil, Printer, RotateCcw, XCircle } from 'lucide-react';
+import { Copy, CreditCard, FileMinus2, FileSignature, MoreVertical, Pencil, Printer, RotateCcw, XCircle } from 'lucide-react';
 import type { Invoice } from '../types/api';
 import formatCurrency from '../utils/formatting';
 import { formatInvoiceDateLabel } from '../utils/invoiceDueDate.ts';
+import { canRecordPayment, canRecordSupplierPayment } from '../utils/invoicePayment';
 import OverdueBadge from './OverdueBadge';
 
 interface InvoicesTableProps {
@@ -13,6 +14,7 @@ interface InvoicesTableProps {
   onDuplicate?: (invoice: Invoice) => void;
   onRecordPayment?: (invoice: Invoice) => void;
   onCreditNote?: (invoice: Invoice) => void;
+  onMoveToQuotation?: (invoice: Invoice) => void;
   onCancel?: (invoice: Invoice) => void;
   onRestore?: (invoice: Invoice) => void;
 }
@@ -25,6 +27,7 @@ export default function InvoicesTable({
   onDuplicate,
   onRecordPayment,
   onCreditNote,
+  onMoveToQuotation,
   onCancel,
   onRestore,
 }: InvoicesTableProps) {
@@ -111,7 +114,7 @@ export default function InvoicesTable({
                 </td>
                 {hasActions ? (
                   <td className="text-right" onClick={(e) => e.stopPropagation()}>
-                    <div className="table-action-menu" ref={isOpen ? menuWrapRef : undefined}>
+                    <div className="table-action-menu" ref={isOpen ? menuWrapRef : undefined} style={isOpen ? { zIndex: 80 } : undefined}>
                       <button
                         type="button"
                         className="button button--ghost button--icon"
@@ -161,7 +164,7 @@ export default function InvoicesTable({
                               <Copy size={14} /> Duplicate
                             </button>
                           ) : null}
-                          {!isCancelled && onRecordPayment ? (
+                          {onRecordPayment && (canRecordPayment(invoice) || canRecordSupplierPayment(invoice)) ? (
                             <button
                               type="button"
                               role="menuitem"
@@ -171,7 +174,7 @@ export default function InvoicesTable({
                                 onRecordPayment(invoice);
                               }}
                             >
-                              <CreditCard size={14} /> Record Payment
+                              <CreditCard size={14} /> {invoice.voucher_type === 'purchase' ? 'Pay Bill' : 'Record Payment'}
                             </button>
                           ) : null}
                           {!isCancelled && onCreditNote ? (
@@ -185,6 +188,19 @@ export default function InvoicesTable({
                               }}
                             >
                               <FileMinus2 size={14} /> Credit / Debit Note
+                            </button>
+                          ) : null}
+                          {!isCancelled && invoice.voucher_type === 'sales' && onMoveToQuotation ? (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="table-action-menu__item"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                onMoveToQuotation(invoice);
+                              }}
+                            >
+                              <FileSignature size={14} /> Move to Quotation
                             </button>
                           ) : null}
                           {!isCancelled && onCancel ? (

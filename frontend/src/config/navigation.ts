@@ -138,7 +138,20 @@ export const PRIMARY_NAV: NavEntry[] = [
         title: 'Advanced Invoice View',
         icon: LayoutList,
       },
-      { to: '/quotations', label: 'Quotations', icon: FileSignature, shortcutAction: 'go_quotations' },
+      {
+        to: '/quotations',
+        label: 'Quotations',
+        icon: FileSignature,
+        shortcutAction: 'go_quotations',
+        alsoTitles: [{ path: '/quotations/new', title: 'New Quotation' }],
+      },
+      {
+        to: '/proforma-invoices',
+        label: 'Proforma Invoices',
+        title: 'Proforma Invoices',
+        icon: FileText,
+        alsoTitles: [{ path: '/proforma-invoices/new', title: 'New Proforma Invoice' }],
+      },
       {
         to: '/delivery-challans',
         label: 'Delivery Challans',

@@ -2,12 +2,16 @@
 
 export const COMPOSER_PHONE_DESCRIPTION = 'Pick the customer, add items, save.';
 
-/** Where "Saved invoices" goes: the list of saved bills, or of quotations. */
-export function savedDocumentsRoute(isQuote: boolean): string {
+/** Where "Saved invoices" goes: the list of saved bills, purchases, quotations, or proformas. */
+export function savedDocumentsRoute(isQuote: boolean, voucherType?: string): string {
+  if (voucherType === 'proforma') return '/proforma-invoices';
+  if (voucherType === 'purchase') return '/purchase-view';
   return isQuote ? '/quotations' : '/invoices-view';
 }
 
-export function savedDocumentsLabel(isQuote: boolean): string {
+export function savedDocumentsLabel(isQuote: boolean, voucherType?: string): string {
+  if (voucherType === 'proforma') return 'Saved proformas →';
+  if (voucherType === 'purchase') return 'Saved purchases →';
   return isQuote ? 'Saved quotations →' : 'Saved invoices →';
 }
 

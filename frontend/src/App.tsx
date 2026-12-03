@@ -8,6 +8,7 @@ import { FYProvider } from './context/FYContext';
 import { ShortcutsProvider } from './context/ShortcutsContext';
 import axios from 'axios';
 import api, { setSessionEndedHandler } from './api/client';
+import StatusToasts from './components/StatusToasts';
 import type { CompanyProfile } from './types/api';
 import BackupsPage from './pages/BackupsPage';
 import SmtpSettingsPage from './pages/SmtpSettingsPage';
@@ -337,6 +338,22 @@ function SessionEndedBridge() {
   return null;
 }
 
+function ReloadCacheToast() {
+  const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    if (typeof performance === 'undefined' || typeof performance.getEntriesByType !== 'function') return;
+    const [nav] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
+    if (nav?.type !== 'reload') return;
+    setMessage('Cache cleared');
+    const timer = window.setTimeout(() => setMessage(''), 1000);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  if (!message) return null;
+  return <StatusToasts error="" success={message} onClearError={() => {}} onClearSuccess={() => setMessage('')} />;
+}
+
 function AppRoutes() {
   return (
     <Suspense fallback={<div className="route-loading" role="status">Loading your workspace...</div>}>
@@ -396,7 +413,10 @@ function AppRoutes() {
       <Route path="/cash-bank/accounts" element={<Protected><CompanyRequired><Layout><CashBankAccountsPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/invoices" element={<Protected><CompanyRequired><Layout><InvoicesPage key="sales-composer" forcedVoucherType="sales" /></Layout></CompanyRequired></Protected>} />
       <Route path="/purchase-compose" element={<Protected><CompanyRequired><Layout><InvoicesPage key="purchase-composer" forcedVoucherType="purchase" /></Layout></CompanyRequired></Protected>} />
-      <Route path="/quotations" element={<Protected><CompanyRequired><Layout><QuotationsPage /></Layout></CompanyRequired></Protected>} />
+      <Route path="/quotations" element={<Protected><CompanyRequired><Layout><QuotationsPage key="quotations" forcedDocumentType="quotation" /></Layout></CompanyRequired></Protected>} />
+      <Route path="/quotations/new" element={<Protected><CompanyRequired><Layout><InvoicesPage key="quotation-composer" forcedVoucherType="quotation" /></Layout></CompanyRequired></Protected>} />
+      <Route path="/proforma-invoices" element={<Protected><CompanyRequired><Layout><QuotationsPage key="proformas" forcedDocumentType="proforma" /></Layout></CompanyRequired></Protected>} />
+      <Route path="/proforma-invoices/new" element={<Protected><CompanyRequired><Layout><InvoicesPage key="proforma-composer" forcedVoucherType="proforma" /></Layout></CompanyRequired></Protected>} />
       <Route path="/delivery-challans" element={<Protected><CompanyRequired><Layout><DeliveryChallansPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/delivery-challans/new" element={<Protected><CompanyRequired><Layout><DeliveryChallanFormPage /></Layout></CompanyRequired></Protected>} />
       <Route path="/delivery-challans/:id/edit" element={<Protected><CompanyRequired><Layout><DeliveryChallanFormPage /></Layout></CompanyRequired></Protected>} />
@@ -453,6 +473,7 @@ export default function App() {
         <FYProvider>
           <ShortcutsProvider>
             <SessionEndedBridge />
+            <ReloadCacheToast />
             <AppRoutes />
           </ShortcutsProvider>
         </FYProvider>
