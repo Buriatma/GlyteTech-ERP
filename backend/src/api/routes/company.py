@@ -26,6 +26,7 @@ from src.models.financial_year import FinancialYear
 from src.models.global_settings import GlobalSettings
 from src.models.user import User, UserRole
 from src.services.company_accounts import seed_default_cash_account
+from src.services.gst_tax_service import india_today
 from src.services.company_access import (
     accessible_company_ids,
     add_membership,
@@ -126,7 +127,7 @@ def _seed_current_financial_year(db: Session, company: CompanyProfile) -> Financ
     Without them its first invoice would fall back to the series-less numbering;
     with them it starts at INV-<year>-001 like any configured company.
     """
-    label, start_date, end_date = _current_indian_fy_bounds(date.today())
+    label, start_date, end_date = _current_indian_fy_bounds(india_today())
     fy = FinancialYear(
         company_id=company.id,
         label=label,

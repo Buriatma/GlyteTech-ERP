@@ -1990,6 +1990,34 @@ input[type='radio'] {
   transition: border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
 }
 
+/* iOS Safari draws date inputs wider than width: 100% and centres the value,
+   so the field ran past the card on iPhones (#1235). */
+.input[type='date'],
+.input[type='month'],
+.input[type='time'],
+.input[type='datetime-local'] {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Only iOS: drop the native control box, which ignores the field's width. */
+@supports (-webkit-touch-callout: none) {
+  .input[type='date'],
+  .input[type='month'],
+  .input[type='time'],
+  .input[type='datetime-local'] {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+}
+
+/* iOS centres the date by default; every other field starts on the left. */
+.input::-webkit-date-and-time-value {
+  text-align: left;
+  margin: 0;
+}
+
 .input:focus,
 .select:focus,
 .textarea:focus {
@@ -9526,6 +9554,59 @@ a.ledger-chip:focus-visible {
 /* The overflow trigger should read as the quietest thing in the row. */
 .preview-toolbar .action-dropdown .button--icon {
   border-radius: 999px;
+}
+
+/* Between the phone layout and the full-width dialog, the invoice's six
+   actions need to wrap. Keep the menu and close controls in the pinned header
+   corner, outside that wrapping row. */
+@media (min-width: 641px) and (max-width: 1019px) {
+  .preview-header:not(.preview-header--bar) .nav-panel__title {
+    overflow-wrap: anywhere;
+  }
+
+  .preview-header:not(.preview-header--bar) .preview-header__title,
+  .preview-header:not(.preview-header--bar) .preview-header__actions {
+    padding-right: 94px;
+  }
+
+  .preview-header:not(.preview-header--bar) .preview-header__actions {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .preview-header:not(.preview-header--bar) .preview-toolbar {
+    flex-direction: row;
+    width: auto;
+    max-width: 100%;
+  }
+
+  .preview-header:not(.preview-header--bar) > .preview-header__actions > .button--icon {
+    position: absolute;
+    top: 22px;
+    right: 22px;
+  }
+
+  .preview-header:not(.preview-header--bar) .preview-toolbar > .action-dropdown {
+    position: absolute;
+    top: 22px;
+    right: 70px;
+  }
+}
+
+@media (min-width: 641px) and (max-width: 1019px) and (pointer: coarse) {
+  .preview-header:not(.preview-header--bar) .preview-header__title,
+  .preview-header:not(.preview-header--bar) .preview-header__actions {
+    padding-right: 110px;
+  }
+
+  .preview-header:not(.preview-header--bar) .button--icon {
+    width: 44px;
+    height: 44px;
+  }
+
+  .preview-header:not(.preview-header--bar) .preview-toolbar > .action-dropdown {
+    right: 80px;
+  }
 }
 
 /* ── Copies stepper (invoice preview menu) ─────────────────────────────── */

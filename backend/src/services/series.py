@@ -13,6 +13,7 @@ from src.core.validation import (
 from src.models.invoice_series import InvoiceSeries
 from src.services.company_access import company_scope
 from src.services.financial_year import require_financial_year_for_date
+from src.services.gst_tax_service import india_today
 
 
 def _format_number(
@@ -29,12 +30,12 @@ def _format_number(
         if series.year_format == "FY":
             year_part = fy.label if fy else "FY"
         elif series.year_format == "MM-YYYY":
-            ref = invoice_date if invoice_date is not None else datetime.utcnow().date()
+            ref = invoice_date if invoice_date is not None else india_today()
             # Month plus calendar year is already unique across financial years,
             # so this format keeps the calendar year (01-2027 for January 2027).
             year_part = ref.strftime("%m") + sep + str(ref.year)
         else:
-            ref = invoice_date if invoice_date is not None else datetime.utcnow().date()
+            ref = invoice_date if invoice_date is not None else india_today()
             # Counters are per financial year, so a whole FY shares one label:
             # the year it starts in. Without a known FY, fall back to the calendar year.
             year_part = str(fy.start_date.year if fy else ref.year)

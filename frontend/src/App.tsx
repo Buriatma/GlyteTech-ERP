@@ -8,6 +8,7 @@ import { FYProvider } from './context/FYContext';
 import { ShortcutsProvider } from './context/ShortcutsContext';
 import axios from 'axios';
 import api, { setSessionEndedHandler } from './api/client';
+import ScrollToTop from './components/ScrollToTop';
 import StatusToasts from './components/StatusToasts';
 import type { CompanyProfile } from './types/api';
 import BackupsPage from './pages/BackupsPage';
@@ -473,6 +474,7 @@ export default function App() {
         <FYProvider>
           <ShortcutsProvider>
             <SessionEndedBridge />
+            <ScrollToTop />
             <ReloadCacheToast />
             <AppRoutes />
           </ShortcutsProvider>
