@@ -98,6 +98,7 @@ def _create_company_profile(db: Session, payload: CompanyProfileUpdate) -> Compa
         account_name=payload.account_name.strip() if payload.account_name else None,
         account_number=payload.account_number.strip() if payload.account_number else None,
         ifsc_code=payload.ifsc_code.strip().upper() if payload.ifsc_code else None,
+        additional_company_info=payload.additional_company_info,
         show_sku_on_pdf=payload.show_sku_on_pdf,
         allow_negative_stock=payload.allow_negative_stock,
         default_pdf_paper=payload.default_pdf_paper or "a4",

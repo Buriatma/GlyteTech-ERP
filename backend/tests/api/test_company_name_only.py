@@ -87,3 +87,20 @@ def test_update_without_address_keeps_the_saved_address(client, db_session):
         assert client.get("/api/company/", headers=headers).json()["address"] == ""
     finally:
         _restore_user_override(old_override)
+
+
+def test_create_company_keeps_the_additional_company_info(client, db_session):
+    """The field the profile update saves is saved on create too (it used to be dropped)."""
+    user = _ensure_admin_user(db_session)
+    user.email_verified_at = datetime(2026, 11, 23)
+    db_session.commit()
+    old_override = _with_persistent_user_override()
+    try:
+        info = "FSSAI 12345678901234"
+        created = client.post("/api/company/companies", json={"name": "FSSAI shop", "additional_company_info": info})
+        assert created.status_code == 200, created.text
+        assert created.json()["additional_company_info"] == info
+        headers = _headers(created.json()["id"])
+        assert client.get("/api/company/", headers=headers).json()["additional_company_info"] == info
+    finally:
+        _restore_user_override(old_override)
