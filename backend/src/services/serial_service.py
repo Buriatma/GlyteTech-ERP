@@ -34,6 +34,9 @@ from src.services.inventory_service import InventoryManager
 
 logger = logging.getLogger(__name__)
 
+# The width of product_serials.serial_number.
+MAX_SERIAL_LENGTH = ProductSerial.serial_number.type.length
+
 
 class SerialManager:
     """Centralises all serial-number operations for invoices."""
@@ -54,11 +57,25 @@ class SerialManager:
         """
         return " ".join((code or "").split())
 
+    @staticmethod
+    def _checked_length(codes: list[str]) -> list[str]:
+        """Refuse a serial longer than the column holds, instead of failing at flush with a 500."""
+        for code in codes:
+            if len(code) > MAX_SERIAL_LENGTH:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Serial {code[:20]}... is {len(code)} characters long; "
+                        f"a serial number can be at most {MAX_SERIAL_LENGTH} characters"
+                    ),
+                )
+        return codes
+
     @classmethod
     def _codes_for(cls, item_schema) -> list[str]:
         """Normalized, blank-free serial numbers carried by a line-item schema."""
         raw = getattr(item_schema, "serial_numbers", None) or []
-        return [code for code in (cls.normalize(value) for value in raw) if code]
+        return cls._checked_length([code for code in (cls.normalize(value) for value in raw) if code])
 
     # ------------------------------------------------------------------
     # Row-level lookups
@@ -853,7 +870,7 @@ class SerialManager:
     @classmethod
     def normalize_codes(cls, values: list[str] | None) -> list[str]:
         """Normalized, blank-free serial numbers from a raw payload list."""
-        return [code for code in (cls.normalize(value) for value in values or []) if code]
+        return cls._checked_length([code for code in (cls.normalize(value) for value in values or []) if code])
 
     def _require_no_duplicates(self, codes: list[str]) -> None:
         """Reject a code listed twice in the same request.

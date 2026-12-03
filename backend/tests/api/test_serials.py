@@ -1226,3 +1226,46 @@ def test_reenabling_tracking_still_asks_for_missing_serials(client, db_session):
     )
     assert response.status_code == 200, response.text
     assert assert_serial_invariant(db_session, product_id) == 3
+
+
+LONG_SERIAL = "356938035643809-356938035643817 / SN-MIXER-2026-12-03-PUNE-000001"
+
+
+def test_a_serial_longer_than_the_column_is_refused_with_a_400_on_a_purchase(client, db_session):
+    assert len(LONG_SERIAL) > 64
+    ledger_id = _create_ledger(client, name="Long Serial Supplier")
+    product_id = _create_product(client, db_session, sku="SER-LONG-1")
+
+    response = client.post(
+        "/api/invoices/",
+        json=_invoice_payload(ledger_id, "purchase", product_id, 1, [LONG_SERIAL]),
+    )
+    assert response.status_code == 400, response.text
+    detail = response.json()["detail"]
+    assert "356938035643809" in detail and "64 characters" in detail
+
+    db_session.expire_all()
+    assert db_session.query(ProductSerial).filter(ProductSerial.product_id == product_id).count() == 0
+
+
+def test_a_serial_longer_than_the_column_is_refused_with_a_400_on_a_stock_adjustment(client, db_session):
+    product_id = _create_product(client, db_session, sku="SER-LONG-2")
+
+    response = client.post(
+        "/api/inventory/adjust",
+        json={"product_id": product_id, "quantity": 1, "serial_numbers": [LONG_SERIAL]},
+    )
+    assert response.status_code == 400, response.text
+    assert "64 characters" in response.json()["detail"]
+    db_session.expire_all()
+    assert db_session.query(ProductSerial).filter(ProductSerial.product_id == product_id).count() == 0
+
+
+def test_a_serial_of_exactly_64_characters_is_accepted(client, db_session):
+    ledger_id = _create_ledger(client, name="Max Serial Supplier")
+    product_id = _create_product(client, db_session, sku="SER-LONG-3")
+    code = "A" * 64
+
+    _create_invoice(client, ledger_id, "purchase", product_id, 1, [code])
+    db_session.expire_all()
+    assert [row.serial_number for row in db_session.query(ProductSerial).filter(ProductSerial.product_id == product_id)] == [code]
