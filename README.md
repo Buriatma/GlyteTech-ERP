@@ -181,6 +181,24 @@ npm run dev -- --host 0.0.0.0 --port 5173
 
 </details>
 
+<details>
+<summary><strong>One-Command Update</strong> — Docker &amp; Bare-Metal</summary>
+
+- **Docker (VPS / `docker-compose.deploy.yml`)**:
+  ```bash
+  git fetch origin && git reset --hard origin/main && docker compose -f docker-compose.deploy.yml up -d --build --force-recreate --remove-orphans
+  ```
+- **Docker (Standard `docker-compose.yml`)**:
+  ```bash
+  git fetch origin && git reset --hard origin/main && docker compose --profile prod up -d --build --force-recreate --remove-orphans
+  ```
+- **Bare-Metal (Linux / macOS)**:
+  ```bash
+  git pull origin main && (cd backend && .venv/bin/pip install -r requirements.txt) && (cd frontend && npm ci && npm run build)
+  ```
+
+</details>
+
 ---
 
 ## Project Structure & Environment Reference
