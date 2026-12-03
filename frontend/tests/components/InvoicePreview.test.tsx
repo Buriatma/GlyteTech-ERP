@@ -48,3 +48,18 @@ describe('invoice preview overflow on phones', () => {
     expect(html).not.toContain('preview-header--bar');
   });
 });
+
+describe('invoice preview corner controls on tablets', () => {
+  it('keeps the menu in the toolbar and close directly beside it for the tablet CSS', () => {
+    const html = preview('active', 'sales');
+    // Neither control can gain another positioning wrapper: the tablet rules
+    // anchor them to the sticky header rather than the wrapping action row.
+    const withoutDivs = '(?:(?!</?div\\b)[\\s\\S])*';
+    expect(html).toMatch(new RegExp(
+      '<div class="preview-header__actions"><div class="button-row preview-toolbar">' +
+      withoutDivs + '<div class="action-dropdown">' + withoutDivs +
+      '</div></div><button[^>]*class="button button--ghost button--icon"' +
+      '[^>]*aria-label="Close invoice preview"',
+    ));
+  });
+});
