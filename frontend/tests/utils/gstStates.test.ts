@@ -8,7 +8,7 @@ import {
 } from '../../src/utils/gstStates';
 
 const HOME = '29AAAAA0000A1Z5';
-const BUYER = '27AAPFU0939F1ZV';
+const BUYER = '27ABCDE1234F1Z0';
 
 describe('resolvePlaceOfSupply', () => {
   test('an unregistered buyer defaults to the seller state', () => {

@@ -28,7 +28,7 @@ describe('optional ledger details disclosure', () => {
 });
 
 describe('duplicate GSTIN recovery', () => {
-  const gst = '27AAPFU0939F1ZV';
+  const gst = '27ABCDE1234F1Z0';
   afterEach(() => vi.restoreAllMocks());
 
   it('finds the exact GSTIN among other search matches', async () => {

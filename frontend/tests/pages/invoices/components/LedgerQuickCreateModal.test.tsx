@@ -21,7 +21,7 @@ vi.mock('../../../../src/store/useInvoiceComposerStore', () => {
 });
 
 describe('inline GSTIN feedback (issue 1036)', () => {
-  const gst = '27AAPFU0939F1ZV';
+  const gst = '27ABCDE1234F1Z0';
   function renderField(value: string, touched = false, duplicate?: ExistingGstinLedger | null, voucherType = 'sales') {
     return renderToStaticMarkup(<LedgerQuickCreateGstinField
       value={value} touched={touched} duplicate={duplicate} counterparty={counterpartyFor(voucherType)}
@@ -29,9 +29,9 @@ describe('inline GSTIN feedback (issue 1036)', () => {
     />);
   }
 
-  it.each(['27AAPFU0939F1Z', '00ABCDE1234F1ZG', '27ABCDE1234F1Z5'])('shows one accessible message for invalid %s', (value) => {
+  it.each(['27ABCDE1234F1Z', '00ABCDE1234F1ZG', '27ABCDE1234F1Z5'])('shows one accessible message for invalid %s', (value) => {
     const html = renderField(value, true);
-    expect(html).toContain('Enter the 15-character GSTIN, like 27AAPFU0939F1ZV, or leave it blank.');
+    expect(html).toContain('Enter the 15-character GSTIN, like 27ABCDE1234F1Z0, or leave it blank.');
     expect(tagFor(html, 'modal-ledger-gst')).toContain('aria-invalid="true"');
     expect(tagFor(html, 'modal-ledger-gst')).toContain('aria-describedby="modal-ledger-gst-error"');
     expect(html).toContain('id="modal-ledger-gst-error" class="field-error field-error--block"');

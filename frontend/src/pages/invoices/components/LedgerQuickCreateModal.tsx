@@ -51,7 +51,7 @@ export function LedgerQuickCreateGstinField({ value, touched, duplicate, counter
 }) {
   const invalid = (touched || value.length >= GSTIN_LENGTH) && gstinError(value);
   const message = invalid
-    ? 'Enter the 15-character GSTIN, like 27AAPFU0939F1ZV, or leave it blank.'
+    ? 'Enter the 15-character GSTIN, like 27ABCDE1234F1Z0, or leave it blank.'
     : duplicate !== undefined
       ? duplicate?.name
         ? `${duplicate.name} already has this GSTIN.`
@@ -67,7 +67,7 @@ export function LedgerQuickCreateGstinField({ value, touched, duplicate, counter
         value={value}
         onValueChange={onChange}
         onBlur={onBlur}
-        placeholder="27AAPFU0939F1ZV"
+        placeholder="27ABCDE1234F1Z0"
         aria-invalid={Boolean(message) || undefined}
         aria-describedby={message ? 'modal-ledger-gst-error' : undefined}
       />

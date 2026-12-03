@@ -19,7 +19,7 @@ describe('gstinError — accepted values', () => {
 
   test.each([
     '27ABCDE1234F1Z0',
-    '27AAPFU0939F1ZV',
+    '27AAAAA0000A1Z2',
     '29ABCDE1234F1ZW',
     '01ABCDE1234F1ZE',
     '38ABCDE1234F1ZX',

@@ -51,14 +51,14 @@ describe('year part follows the financial year', () => {
   });
 
   test('the GSTR-1 check sees the FY year, so a long prefix is judged as issued', () => {
-    const gst = '27AAPFU0939F1ZV';
+    const gst = '27ABCDE1234F1Z0';
     const original: InvoiceSeries = { ...format, id: 1, voucher_type: 'sales', created_at: null };
     expect(gstr1SeriesFormatError({ ...original, prefix: 'ABCDEF' }, original, gst, null, new Date(2027, 0, 5), 2026)).toBeNull();
   });
 });
 
 const saved: InvoiceSeries = { ...format, id: 1, voucher_type: 'sales', created_at: null };
-const gstin = '27AAPFU0939F1ZV';
+const gstin = '27ABCDE1234F1Z0';
 const errorFor = (patch: Partial<InvoiceSeriesUpdate>, original = saved, gst = gstin) =>
   gstr1SeriesFormatError({ ...original, ...patch }, original, gst, null, now);
 
