@@ -1,261 +1,247 @@
 <div align="center">
 
-<img src="frontend/public/logo.webp" alt="GlyteTech-ERP logo" width="96" height="96">
+<a href="https://books.glyte.tech">
+  <img src="docs/assets/hero-banner.svg" alt="GlyteTech-ERP Animated Banner" width="100%" />
+</a>
 
-# GlyteTech-ERP
+<br />
 
-**Full-Stack GST Billing, POS, Inventory, Repair Job Sheets & Double-Entry Accounting ERP**
+[![Live App](https://img.shields.io/badge/Live_App-books.glyte.tech-10b981?style=for-the-badge&logo=rocket&logoColor=white)](https://books.glyte.tech)
+[![Website](https://img.shields.io/badge/GlyteTech-glyte.tech-0f172a?style=for-the-badge&logo=vercel&logoColor=10b981)](https://glyte.tech)
+[![Support](https://img.shields.io/badge/Email-info@glyte.tech-06b6d4?style=for-the-badge&logo=gmail&logoColor=white)](mailto:info@glyte.tech)
+[![WhatsApp](https://img.shields.io/badge/Phone_+91_88799839393-25D366?style=for-the-badge&logo=whatsapp&logoColor=white)](tel:+9188799839393)
 
-Engineered by **[GlyteTech](https://glyte.tech)** — built for Indian businesses, IT & CCTV integrators, repair centres, traders, and manufacturers.
+<br />
 
-**[Live App](https://books.glyte.tech)** · **[Website](https://glyte.tech)** · **[Support Email](mailto:info@glyte.tech)** · **[Phone / WhatsApp](tel:+9188799839393)** (`+91 88799839393`)
-
-[![Backend: FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688?logo=fastapi)](https://fastapi.tiangolo.com/)
-[![Frontend: React + TypeScript](https://img.shields.io/badge/Frontend-React_TypeScript-3178C6?logo=react)](https://react.dev/)
-[![Database: PostgreSQL / Neon](https://img.shields.io/badge/Database-PostgreSQL-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](LICENSE)
+[![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688?style=flat-square&logo=fastapi)](https://fastapi.tiangolo.com/)
+[![React + TypeScript](https://img.shields.io/badge/Frontend-React_18_+_TS-3178C6?style=flat-square&logo=react)](https://react.dev/)
+[![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL_/_Neon-4169E1?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![MCP Ready](https://img.shields.io/badge/AI-MCP_Server-8b5cf6?style=flat-square&logo=anthropic&logoColor=white)](#-api-mcp--ai-integrations)
+[![License: MIT](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
 
 </div>
 
 ---
 
-## Table of Contents
-
-- [Key Features](#key-features)
-- [Architecture & Project Structure](#architecture--project-structure)
-- [Tech Stack](#tech-stack)
-- [Quick Start & Deployment](#quick-start--deployment)
-  - [Option 1: Docker (Recommended for VPS & Production)](#option-1-docker-setup)
-  - [Option 2: Bare-Metal (Linux / macOS)](#option-2-bare-metal-setup)
-  - [Option 3: 100% Offline / Local LAN Mode](#option-3-100-offline--local-lan-setup)
-- [Environment Configuration](#environment-configuration)
-- [Testing & Verification](#testing--verification)
-- [API, MCP & Integrations](#api-mcp--integrations)
+> [!TIP]
+> **Built for Indian Businesses, IT & CCTV Integrators, Repair Centres, Traders & Manufacturers.**
+> Run it in the cloud on **PostgreSQL / Neon**, deploy via **Docker** on your own VPS, or run **100% offline** across your shop's local Wi-Fi / LAN.
 
 ---
 
-## Key Features
+## Interactive Architecture Flow
 
-### 1. GST Billing, POS & Sales Workflow
-- **Sales & Purchase Invoices** — Drag-and-drop and up/down line reordering, per-line & bill-level discounts, rich-text item descriptions, automatic CGST/SGST/IGST & round-off calculation, cancel/restore/duplicate, and quick table actions.
-- **Quotations & Proforma Invoices** — Dedicated numbering series and 1-click conversion into tax invoices.
-- **Delivery Challans** — Track dispatched goods with 1-click conversion to invoices.
-- **Credit & Debit Notes** — Linked invoice adjustments with automatic stock and ledger reversals.
-- **Custom Invoice Series & Financial Years** — Multi-prefix numbering (`INV-2026-27/...`) with financial year rollover support.
-- **E-Way Bill JSON** — Generate GSTN-ready E-Way Bill JSON payloads directly from invoices and challans.
-
-### 2. Branded PDF Templates & Public Share Links
-- **ERPNext-Style & Thermal PDFs** — GlyteTech Green (`glytetech_innovations`), GlyteTech Blue (`glytetech_blue`), Custom Accent, Classic GST, and 58mm/80mm Thermal POS receipts.
-- **High-Performance Rendering** — WeasyPrint primary engine with headless Chromium/Thorium parallel multi-copy rendering, `xhtml2pdf` fallback, and LRU caching.
-- **Public Share Pages (`/s/{token}`)** — Server-rendered, mobile-first share links with live UPI QR payment codes, PDF download, and 1-click WhatsApp sharing (`script-src 'none'`).
-
-### 3. GST Compliance & Tax Reporting
-- **GSTR-1** — Built-in validation and GSTN-compliant JSON, CSV, and PDF exports (B2B, B2CL, B2CS, CDNR, HSN summary, Document summary).
-- **GSTR-2B & ITC Reconciliation** — Match supplier invoices against recorded purchase bills.
-- **GSTR-3B Worksheet** — Consolidated outward/inward tax summary worksheet.
-- **Tax Ledger, TDS & TCS** — Sales + Purchase tax ledger, TDS tracking, and TCS collected reports.
-
-### 4. Double-Entry Accounting & Banking
-- **Financial Statements** — Live Profit & Loss, Trial Balance, Balance Sheet, and Cross-Ledger Day Book.
-- **Journal & Contra Vouchers** — Manual double-entry vouchers for cash-to-bank deposits, capital, depreciation, and adjustments.
-- **Cash & Bank Accounts** — Manage multiple Cash & Bank accounts with UPI VPAs (`upi_vpa`) for dynamic invoice QR codes.
-- **Bank Reconciliation & Expenses** — Import bank statement CSVs, auto-match receipts/expenses, and track categorized business overheads.
-
-### 5. Repair Job Sheets, Inventory & Manufacturing (BOM)
-- **Repair / Service Job Sheets** — Track device intake, PIN/pattern/password, accessories, diagnosis, replacement parts, technician commissions/payouts, and printable customer slips.
-- **Real-Time Inventory & IMEI/Serial Tracking** — Automatic stock deduction/restoration on invoices, challans, and credit notes, plus per-unit serial/IMEI tracking.
-- **Bill of Materials (BOM)** — Define assemblies and manufacture/produce finished goods from raw components.
-- **Unified CSV Import & Export** — Bulk import/export Customers, Suppliers, and Products (with HSN/SAC, tax rates, and stock).
-
-### 6. Parties, Reminders & Communications
-- **Smart Party Registry** — Auto-decode PAN, State & Party Type from GSTIN (plus live GSTIN lookup when `GSTINCHECK_API_KEY` is configured), separate shipping addresses, and customer/vendor segregations (`Retail`, `Wholesale`, `Enterprise`, `Dealer`, `VIP`).
-- **Automated Payment & AMC Reminders** — Background checks for overdue invoices and expiring AMC contracts.
-- **Email & WhatsApp Delivery** — Per-company SMTP configuration (`smtp-configs`), platform-level global SMTP fallback (`PLATFORM_SMTP_*`), email delivery logs, and 1-click WhatsApp/`wa.me` sharing.
-
-### 7. Enterprise Administration, Security & Mobile PWA
-- **Multi-Company & Granular RBAC** — Manage multiple companies under one login with `Admin`, `Manager`, `Staff`, and `Viewer` roles plus per-module permissions (`/settings/users`).
-- **Audit Logs & Backups** — Activity audit trail and 1-click PostgreSQL database backups.
-- **Mobile PWA Shell** — Installable Progressive Web App (`manifest.webmanifest`) with adaptive navigation, mobile bottom tab bar, and instant mobile HTML invoice preview.
-- **API Keys, OAuth & MCP** — Programmatic REST API (`/docs`), scoped API keys, OAuth consent flow, and built-in MCP server for AI assistants.
+<div align="center">
+  <img src="docs/assets/architecture-flow.svg" alt="GlyteTech-ERP Animated Architecture Flow" width="100%" />
+</div>
 
 ---
 
-## Architecture & Project Structure
+## Explore Every Module *(Click to Expand)*
 
-```text
-.
-├── backend/                  # FastAPI + SQLAlchemy + PostgreSQL backend
-│   ├── app_main.py           # Application entry point & router registration
-│   └── src/
-│       ├── api/routes/       # REST endpoints (invoices, ledgers, gstr3b, job_sheets, bom, etc.)
-│       ├── core/             # Config, security, database, RLS & dependencies
-│       ├── models/           # SQLAlchemy ORM models
-│       ├── schemas/          # Pydantic request/response schemas
-│       └── services/         # PDF rendering, mail, GST exports, reminders, share pages
-├── frontend/                 # React 18 + TypeScript + Vite SPA & PWA
-│   ├── public/               # Icons, manifest.webmanifest, static assets
-│   ├── src/
-│   │   ├── api/              # Axios client & typed API modules
-│   │   ├── components/       # Shared UI, Layout, mobile nav, PDF/preview components
-│   │   ├── config/           # Navigation & app configuration
-│   │   ├── pages/            # Route views (Invoices, Accounting, Job Sheets, Settings, etc.)
-│   │   └── store/            # Zustand state stores
-│   └── tests/                # Vitest unit & SSR component tests
-├── guide/                    # VitePress user documentation source
-├── docker-compose.yml        # Docker Compose (dev & prod profiles)
-└── .github/workflows/        # CI (backend, frontend, e2e) & VPS deploy workflow
-```
+<details open>
+<summary><strong>1. GST Billing, POS &amp; Sales Pipeline</strong> — Invoices, Quotations, Challans, Credit Notes &amp; E-Way Bill</summary>
+
+- **Sales & Purchase Invoices**: Drag-and-drop & up/down line reordering, per-line and bill-level discounts, rich-text item descriptions, automatic CGST/SGST/IGST & round-off, cancel/restore/duplicate, and quick row actions.
+- **Quotations & Proforma Invoices**: Dedicated numbering series with 1-click conversion into tax invoices.
+- **Delivery Challans**: Track outward/inward goods movement and convert directly to invoices.
+- **Credit & Debit Notes**: Linked invoice adjustments with automatic stock and party ledger reversals.
+- **Custom Series & Financial Years**: Multi-prefix numbering (`INV-2026-27/...`) with financial year rollover.
+- **E-Way Bill JSON**: Generate GSTN-ready E-Way Bill JSON payloads directly from invoices and challans.
+
+</details>
+
+<details>
+<summary><strong>2. Branded PDF Engine &amp; Live Public Share Links</strong> — ERPNext-Style Templates, Thermal POS &amp; UPI QR</summary>
+
+- **Multi-Theme PDFs**: GlyteTech Green (`glytetech_innovations`), GlyteTech Blue (`glytetech_blue`), Custom Accent, Classic GST, and **58mm / 80mm Thermal POS** receipts.
+- **High-Speed Rendering**: WeasyPrint primary engine with parallel headless Chromium/Thorium multi-copy rendering (`ThreadPoolExecutor`), `xhtml2pdf` fallback, and LRU caching.
+- **Mobile-First Share Pages (`/s/{token}`)**: Server-rendered (`script-src 'none'`) public invoice/quotation pages with live UPI QR payment codes, PDF download, and 1-click WhatsApp sharing.
+
+</details>
+
+<details>
+<summary><strong>3. GST Compliance &amp; Tax Reporting</strong> — GSTR-1, GSTR-2B, GSTR-3B, TDS &amp; TCS</summary>
+
+- **GSTR-1**: Built-in validation and GSTN-compliant JSON, CSV, and PDF exports (B2B, B2CL, B2CS, CDNR, HSN summary, Document summary).
+- **GSTR-2B & ITC Reconciliation**: Match supplier portal filings against recorded purchase bills.
+- **GSTR-3B Worksheet**: Consolidated outward/inward tax liability and input credit summary.
+- **Tax Ledger, TDS & TCS**: Unified Sales + Purchase tax ledger, TDS deduction tracking, and TCS collected reports.
+
+</details>
+
+<details>
+<summary><strong>4. Double-Entry Accounting &amp; Banking</strong> — P&amp;L, Balance Sheet, Contra &amp; Bank Reconciliation</summary>
+
+- **Financial Statements**: Live Profit & Loss, Trial Balance, Balance Sheet, and Cross-Ledger Day Book.
+- **Journal & Contra Vouchers**: Manual double-entry vouchers for cash-to-bank deposits, capital, depreciation, and adjustments.
+- **Cash & Bank Accounts**: Manage multiple Cash & Bank accounts with UPI VPAs (`upi_vpa`) for dynamic invoice QR codes.
+- **Bank Reconciliation & Expenses**: Import bank statement CSVs, auto-match receipts/expenses, and categorize business overheads.
+
+</details>
+
+<details>
+<summary><strong>5. Repair Job Sheets, Inventory &amp; Manufacturing (BOM)</strong> — Device Service Desk, Serials &amp; Production</summary>
+
+- **Repair / Service Job Sheets**: Track device intake, PIN/pattern/password, accessories, diagnosis, replacement parts, technician commissions/payouts, and printable customer slips.
+- **Real-Time Stock & IMEI/Serial Tracking**: Automatic stock updates across invoices, challans, and credit notes with per-unit serial/IMEI history.
+- **Bill of Materials (BOM)**: Define component assemblies and manufacture/produce finished goods.
+- **Unified CSV Import & Export**: Bulk import/export Customers, Suppliers, and Products (with HSN/SAC, GST slabs, and opening stock).
+
+</details>
+
+<details>
+<summary><strong>6. Parties, Automated Reminders &amp; Communications</strong> — GSTIN Decode, AMC Alerts, Email &amp; WhatsApp</summary>
+
+- **Smart Party Registry**: Auto-decode PAN, State & Party Type from GSTIN (plus live GSTIN lookup when `GSTINCHECK_API_KEY` is configured), separate shipping addresses, and customer/vendor segregations (`Retail`, `Wholesale`, `Enterprise`, `Dealer`, `VIP`).
+- **Automated Payment & AMC Reminders**: Scheduled background checks for overdue invoices and expiring AMC contracts.
+- **Email & WhatsApp Delivery**: Per-company SMTP (`smtp-configs`) with global platform SMTP fallback (`PLATFORM_SMTP_*`), email delivery logs, and 1-click `wa.me` sharing.
+
+</details>
+
+<details>
+<summary><strong>7. Enterprise RBAC, Mobile PWA &amp; Built-in MCP AI</strong> — Multi-Company, Audit Trail &amp; AI Assistants</summary>
+
+- **Multi-Company & Granular RBAC**: Switch across companies under one login with `Admin`, `Manager`, `Staff`, and `Viewer` roles plus per-module permissions (`/settings/users`).
+- **Audit Logs & Backups**: Activity audit trail and 1-click PostgreSQL backups.
+- **Mobile PWA Shell**: Installable Progressive Web App (`manifest.webmanifest`) with adaptive sidebar, mobile bottom tab bar, and instant HTML invoice preview.
+- **Interactive MCP Setup Guide**: Built-in animated 4-step walkthrough inside **Settings -> Connect an AI assistant** to link Claude, ChatGPT, or Cursor via `/mcp`.
+
+</details>
 
 ---
 
-## Tech Stack
+## Choose Your Deployment Mode *(Click to Expand)*
 
-| Layer | Technology |
-| :--- | :--- |
-| **Backend** | Python 3.11+, FastAPI, SQLAlchemy, Pydantic, Uvicorn, HTTPX |
-| **Frontend** | React 18, TypeScript, Vite, TanStack Query, Zustand, Framer Motion, Lucide |
-| **Database** | PostgreSQL 15+ (or Neon DB) with Row-Level Security & SQL migrations |
-| **PDF Engine** | WeasyPrint / Headless Chromium (`ThreadPoolExecutor` multi-copy) + `xhtml2pdf` fallback |
-| **CI / Deploy** | GitHub Actions, Docker Compose, Nginx |
+<details open>
+<summary><strong>Option 1: Docker Setup</strong> — Recommended for VPS &amp; Production</summary>
 
----
-
-## Quick Start & Deployment
-
-Choose the setup that fits your environment:
-- [Option 1: Docker Setup](#option-1-docker-setup)
-- [Option 2: Bare-Metal Setup](#option-2-bare-metal-setup)
-- [Option 3: 100% Offline / Local LAN Setup](#option-3-100-offline--local-lan-setup)
-
-### Option 1: Docker Setup
-
-1. **Clone the repository and configure environment files**
+1. **Clone & configure environment files**
    ```bash
    git clone https://github.com/Buriatma/GlyteTech-ERP.git
    cd GlyteTech-ERP
    cp .env.example .env
    cp backend/.env.example backend/.env.production
    ```
-   Update `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` in `.env`, and set `DATABASE_URL` and a strong `SECRET_KEY` in `backend/.env.production`.
+   Update `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` in `.env`, and set `DATABASE_URL` + a strong `SECRET_KEY` in `backend/.env.production`.
 
-2. **Start in Production mode** (PostgreSQL + FastAPI + Nginx Frontend)
+2. **Launch Production stack** (PostgreSQL + FastAPI + Nginx Frontend)
    ```bash
    docker compose --profile prod up -d --build
    ```
-   - App UI: `http://localhost` (or `http://<your-server-ip>`)
-   - Backend API: `http://localhost:8000` (Swagger docs at `/docs`)
+   - App UI: `http://localhost` (or `https://books.glyte.tech`)
+   - Backend API & Swagger: `http://localhost:8000/docs`
 
-3. **Or start in Development mode** (hot-reload on `:5173` & `:8000`)
+3. **Or launch Development stack** (hot-reload on `:5173` & `:8000`)
    ```bash
    cp backend/.env.example backend/.env.development
    docker compose --profile dev up -d --build
    ```
 
----
+</details>
 
-### Option 2: Bare-Metal Setup
+<details>
+<summary><strong>Option 2: Bare-Metal Setup</strong> — Linux / macOS</summary>
 
-#### Prerequisites
-- **Python 3.11+**, **Node.js 20+**, **PostgreSQL 15+** (or Neon DB)
-- **WeasyPrint** system libraries (or **Chromium / Google Chrome** for PDF fallback)
+**Prerequisites**: Python 3.11+, Node.js 20+, PostgreSQL 15+ (or Neon DB), WeasyPrint libraries or Chrome/Chromium.
 
-#### 1. Backend
 ```bash
+# 1. Backend
 cd backend
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-
 cp .env.example .env.development
-# Edit .env.development with DATABASE_URL and SECRET_KEY
-
 uvicorn app_main:app --host 0.0.0.0 --port 8000
-```
 
-#### 2. Frontend
-```bash
+# 2. Frontend (new terminal)
 cd frontend
 npm ci
-
-# Development
 npm run dev -- --host 0.0.0.0 --port 5173
-
-# Production build (serve frontend/dist via Nginx)
-npm run build
 ```
 
----
+</details>
 
-### Option 3: 100% Offline / Local LAN Setup
+<details>
+<summary><strong>Option 3: 100% Offline / Local LAN Setup</strong> — Zero Internet Required</summary>
 
-GlyteTech-ERP can run **completely offline** on a single shop PC, Mac, or office server with zero internet dependency:
-
-1. **Use Local PostgreSQL**
+1. **Create a local PostgreSQL database**
    ```bash
    createdb glytetech_erp
    ```
-   In `backend/.env.production` (or `.env.development`):
+2. **Configure `backend/.env.production`**
    ```env
    DATABASE_URL=postgresql://postgres:yourpassword@localhost:5432/glytetech_erp
    SECRET_KEY=replace-with-a-long-random-secret
    DEPLOYMENT_MODE=single_tenant
    AUTO_BACKUP_EMAIL_ENABLED=false
    ```
+3. **Leave external cloud keys blank** (`GSTINCHECK_API_KEY`, `OAUTH_GOOGLE_*`, `PLATFORM_SMTP_*`). GSTIN checksum/PAN/state decoding, UPI QR codes, PDF rendering, accounting, job sheets, and backups all run 100% locally.
+4. **Share over shop Wi-Fi**: Bind backend to `0.0.0.0:8000` and frontend to `0.0.0.0:5173` (or Nginx on `:80`), then open `http://<server-lan-ip>` on any counter PC, tablet, or phone and tap **Add to Home Screen**.
 
-2. **Leave External Integrations Blank**
-   - Do not set `GSTINCHECK_API_KEY`, `OAUTH_GOOGLE_*`, or `PLATFORM_SMTP_*` — GSTIN checksum/PAN/state decoding, UPI QR codes, PDF rendering, double-entry accounting, job sheets, and backups all work locally.
-
-3. **Offline PDF Generation**
-   - Install WeasyPrint native libraries (on Linux: `libpango-1.0-0 libpangocairo-1.0-0 libgdk-pixbuf2.0-0 libffi-dev`) **or** have Chrome/Chromium installed locally. Logos and UPI QR codes are embedded as `data:` URIs.
-
-4. **Share Across Shop Wi-Fi / LAN**
-   - Run backend on `--host 0.0.0.0 --port 8000` and frontend on `--host 0.0.0.0 --port 5173` (or Nginx on port `80`).
-   - Open `http://<server-lan-ip>:5173` on any billing counter, tablet, or phone on the same Wi-Fi and use **Add to Home Screen** to install as a PWA.
+</details>
 
 ---
 
-## Environment Configuration
+## Project Structure & Environment Reference
 
-Key variables in `backend/.env.production` / `backend/.env.development`:
+<details>
+<summary><strong>Repository Layout &amp; Key Environment Variables</strong></summary>
+
+```text
+.
+├── backend/                  # FastAPI + SQLAlchemy + PostgreSQL backend
+│   ├── app_main.py           # Entry point & API router registration
+│   └── src/
+│       ├── api/routes/       # REST endpoints (invoices, ledgers, gstr3b, job_sheets, bom, etc.)
+│       ├── core/             # Config, security, DB, Row-Level Security & dependencies
+│       ├── models/           # SQLAlchemy ORM models
+│       ├── schemas/          # Pydantic schemas
+│       └── services/         # PDF engine, mail, GST exports, reminders, share pages
+├── frontend/                 # React 18 + TypeScript + Vite SPA & PWA
+│   ├── public/               # Icons, manifest.webmanifest, static assets
+│   ├── src/                  # API client, components, pages, Zustand stores
+│   └── tests/                # Vitest unit & SSR component tests
+├── docs/assets/              # Animated SVG banners & architecture diagrams
+├── guide/                    # VitePress documentation source
+└── .github/workflows/        # CI (backend, frontend, e2e) & VPS auto-deploy
+```
 
 | Variable | Purpose |
 | :--- | :--- |
 | `DATABASE_URL` | PostgreSQL / Neon connection string |
 | `SECRET_KEY` | JWT & session signing secret |
 | `DEPLOYMENT_MODE` | `single_tenant` or `multi_tenant` |
-| `PLATFORM_SMTP_HOST` / `PORT` / `USER` / `PASSWORD` / `FROM_EMAIL` | Global fallback SMTP when a company hasn't configured its own SMTP |
+| `PLATFORM_SMTP_HOST` / `PORT` / `USER` / `PASSWORD` / `FROM_EMAIL` | Global fallback SMTP when per-company SMTP is unset |
 | `GSTINCHECK_API_KEY` | Optional live GSTIN business name & address lookup |
 | `SHARE_AD_*` | Optional banner/CTA configuration for `/s/{token}` public share pages |
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for full local development environment details.
+</details>
 
 ---
 
 ## Testing & Verification
 
 ```bash
-# Frontend unit & SSR tests + production build
-cd frontend
-npm test -- --run
-npm run build
+# Frontend tests & production build
+cd frontend && npm test -- --run && npm run build
 
-# Backend test suite (requires PostgreSQL; see CONTRIBUTING.md)
-cd backend
-.venv/bin/python -m pytest tests/ -v
+# Backend tests (requires PostgreSQL; see CONTRIBUTING.md)
+cd backend && .venv/bin/python -m pytest tests/ -v
 ```
 
 ---
 
-## API, MCP & Integrations
+## API, MCP & AI Integrations
 
-- **Interactive API Docs**: Available at `/docs` (Swagger UI) when the backend is running.
-- **API Keys**: Generate scoped keys in **Settings -> API Keys** for external integrations.
-- **MCP Server**: Built-in Model Context Protocol endpoint (`/mcp`) for connecting AI assistants such as Claude or ChatGPT.
+- **Interactive Swagger Docs**: `/docs` when the backend is running.
+- **Scoped API Keys**: Generate keys in **Settings -> API Keys**.
+- **Built-in MCP Server (`/mcp`)**: Connect Claude, ChatGPT, or Cursor with OAuth consent and an interactive 4-step walkthrough built right into the app.
 
 ---
 
 <div align="center">
 
-Built by **[GlyteTech](https://glyte.tech)** · `info@glyte.tech` · `+91 88799839393` · Licensed under [MIT](LICENSE)
+Engineered with precision by **[GlyteTech](https://glyte.tech)** · `info@glyte.tech` · `+91 88799839393` · Licensed under [MIT](LICENSE)
 
 </div>

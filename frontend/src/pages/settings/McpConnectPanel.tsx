@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Check, Copy, CirclePlay } from 'lucide-react';
+import { Check, Copy, CirclePlay, Sparkles } from 'lucide-react';
 import { copyTextToClipboard } from '../../utils/clipboard';
+import { McpSetupWalkthrough } from './McpSetupWalkthrough';
 
 /** 1.5-minute walkthrough (Hinglish, subtitled): connecting ChatGPT, then using it on real invoices. */
 export const MCP_VIDEO_URL = 'https://youtu.be/5uzLToAxPwo';
@@ -20,6 +21,7 @@ type McpConnectPanelProps = {
  */
 export default function McpConnectPanel({ mcpUrl, isLoading = false }: McpConnectPanelProps) {
   const [copied, setCopied] = useState(false);
+  const [showWalkthrough, setShowWalkthrough] = useState(false);
 
   async function copyUrl() {
     if (mcpUrl && (await copyTextToClipboard(mcpUrl))) {
@@ -70,16 +72,40 @@ export default function McpConnectPanel({ mcpUrl, isLoading = false }: McpConnec
             </button>
           </div>
           <div className="button-row">
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={() => setShowWalkthrough((open) => !open)}
+              aria-expanded={showWalkthrough}
+            >
+              <Sparkles size={15} aria-hidden="true" /> {showWalkthrough ? 'Hide walkthrough' : 'Interactive setup guide'}
+            </button>
             <a className="button button--secondary" href={MCP_VIDEO_URL} target="_blank" rel="noopener noreferrer">
               <CirclePlay size={15} aria-hidden="true" /> Watch: connect ChatGPT
             </a>
           </div>
         </>
       ) : (
-        <p className="section-copy">
-          Connecting AI assistants is switched off on this server.
-        </p>
+        <>
+          <p className="section-copy">
+            Connecting AI assistants is switched off on this server.
+          </p>
+          <div className="button-row">
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={() => setShowWalkthrough((open) => !open)}
+              aria-expanded={showWalkthrough}
+            >
+              <Sparkles size={15} aria-hidden="true" /> {showWalkthrough ? 'Hide walkthrough' : 'Preview setup guide'}
+            </button>
+          </div>
+        </>
       )}
+
+      {showWalkthrough ? (
+        <McpSetupWalkthrough mcpUrl={mcpUrl} onClose={() => setShowWalkthrough(false)} />
+      ) : null}
     </section>
   );
 }

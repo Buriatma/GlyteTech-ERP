@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 260" width="1120" height="260" role="img" aria-label="GlyteTech-ERP Architecture Flow">
+  <defs>
+    <linearGradient id="flowBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#090e1a" />
+      <stop offset="100%" stop-color="#0f172a" />
+    </linearGradient>
+    <linearGradient id="lineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10b981" />
+      <stop offset="100%" stop-color="#06b6d4" />
+    </linearGradient>
+    <style>
+      .nodeTitle { font: 700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #f1f5f9; }
+      .nodeSub { font: 500 11px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #94a3b8; }
+      .tag { font: 700 10px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #34d399; letter-spacing: 0.08em; }
+      .wire { stroke: #1e293b; stroke-width: 2.5; fill: none; }
+      .pulseWire {
+        stroke: url(#lineGrad);
+        stroke-width: 2.5;
+        fill: none;
+        stroke-dasharray: 10 14;
+        animation: dashMove 1.6s linear infinite;
+      }
+      @keyframes dashMove {
+        to { stroke-dashoffset: -48; }
+      }
+    </style>
+  </defs>
+
+  <rect width="1120" height="260" rx="16" fill="url(#flowBg)" stroke="#1e293b" stroke-width="1.5" />
+
+  <!-- Connecting Animated Wires -->
+  <path class="wire" d="M 250 130 L 330 130" />
+  <path class="pulseWire" d="M 250 130 L 330 130" />
+
+  <path class="wire" d="M 570 130 L 650 130" />
+  <path class="pulseWire" d="M 570 130 L 650 130" />
+
+  <path class="wire" d="M 850 95 L 910 65" />
+  <path class="pulseWire" d="M 850 95 L 910 65" />
+
+  <path class="wire" d="M 850 130 L 910 130" />
+  <path class="pulseWire" d="M 850 130 L 910 130" />
+
+  <path class="wire" d="M 850 165 L 910 195" />
+  <path class="pulseWire" d="M 850 165 L 910 195" />
+
+  <!-- Node 1: Frontend -->
+  <g transform="translate(30, 74)">
+    <rect width="220" height="112" rx="14" fill="#0f172a" stroke="#10b981" stroke-opacity="0.55" stroke-width="1.5" />
+    <text x="16" y="28" class="tag">CLIENT · PWA</text>
+    <text x="16" y="54" class="nodeTitle">React 18 + TypeScript</text>
+    <text x="16" y="76" class="nodeSub">TanStack Query · Zustand</text>
+    <text x="16" y="94" class="nodeSub">Mobile Shell · Offline UI</text>
+  </g>
+
+  <!-- Node 2: Backend -->
+  <g transform="translate(330, 74)">
+    <rect width="240" height="112" rx="14" fill="#0f172a" stroke="#06b6d4" stroke-opacity="0.6" stroke-width="1.5" />
+    <text x="16" y="28" class="tag">API · RBAC · MCP</text>
+    <text x="16" y="54" class="nodeTitle">FastAPI + SQLAlchemy</text>
+    <text x="16" y="76" class="nodeSub">/api/* · /s/{token} · /mcp</text>
+    <text x="16" y="94" class="nodeSub">Multi-Company · Audit Logs</text>
+  </g>
+
+  <!-- Node 3: Database -->
+  <g transform="translate(650, 74)">
+    <rect width="200" height="112" rx="14" fill="#0f172a" stroke="#3b82f6" stroke-opacity="0.6" stroke-width="1.5" />
+    <text x="16" y="28" class="tag">PERSISTENCE</text>
+    <text x="16" y="54" class="nodeTitle">PostgreSQL / Neon</text>
+    <text x="16" y="76" class="nodeSub">Row-Level Security</text>
+    <text x="16" y="94" class="nodeSub">1-Click Backups</text>
+  </g>
+
+  <!-- Node 4a: PDF Engine -->
+  <g transform="translate(910, 26)">
+    <rect width="180" height="58" rx="10" fill="#0f172a" stroke="#1e293b" stroke-width="1.5" />
+    <text x="14" y="24" class="nodeTitle">PDF &amp; Thermal</text>
+    <text x="14" y="42" class="nodeSub">WeasyPrint / Chromium</text>
+  </g>
+
+  <!-- Node 4b: Email & WhatsApp -->
+  <g transform="translate(910, 101)">
+    <rect width="180" height="58" rx="10" fill="#0f172a" stroke="#1e293b" stroke-width="1.5" />
+    <text x="14" y="24" class="nodeTitle">SMTP &amp; Reminders</text>
+    <text x="14" y="42" class="nodeSub">Platform / Company Mail</text>
+  </g>
+
+  <!-- Node 4c: AI / GST -->
+  <g transform="translate(910, 176)">
+    <rect width="180" height="58" rx="10" fill="#0f172a" stroke="#1e293b" stroke-width="1.5" />
+    <text x="14" y="24" class="nodeTitle">GSTN &amp; AI Agents</text>
+    <text x="14" y="42" class="nodeSub">GSTR-1/2B/3B · MCP</text>
+  </g>
+</svg>

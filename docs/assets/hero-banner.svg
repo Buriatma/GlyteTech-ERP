@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-label="GlyteTech-ERP Animated Banner">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#070b14" />
+      <stop offset="55%" stop-color="#0d1526" />
+      <stop offset="100%" stop-color="#091a24" />
+    </linearGradient>
+    <linearGradient id="brandGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10b981" />
+      <stop offset="50%" stop-color="#06b6d4" />
+      <stop offset="100%" stop-color="#34d399" />
+    </linearGradient>
+    <radialGradient id="glowLeft" cx="20%" cy="30%" r="45%">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="glowRight" cx="85%" cy="70%" r="45%">
+      <stop offset="0%" stop-color="#06b6d4" stop-opacity="0.20" />
+      <stop offset="100%" stop-color="#06b6d4" stop-opacity="0" />
+    </radialGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1e293b" stroke-width="1" stroke-opacity="0.55" />
+    </pattern>
+    <style>
+      .title { font: 800 46px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #f8fafc; letter-spacing: -0.02em; }
+      .subtitle { font: 500 18px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #94a3b8; }
+      .eyebrow { font: 700 12px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #34d399; letter-spacing: 0.14em; }
+      .cardTitle { font: 700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #e2e8f0; }
+      .cardSub { font: 500 11px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #64748b; }
+      .badgeText { font: 700 11px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #10b981; }
+      @keyframes floatSlow {
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(-7px); }
+      }
+      @keyframes floatAlt {
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(6px); }
+      }
+      @keyframes pulseDot {
+        0%, 100% { opacity: 1; r: 4; }
+        50% { opacity: 0.4; r: 6.5; }
+      }
+      @keyframes scanLine {
+        0% { transform: translateX(-220px); opacity: 0; }
+        30% { opacity: 0.7; }
+        70% { opacity: 0.7; }
+        100% { transform: translateX(1220px); opacity: 0; }
+      }
+      .float-1 { animation: floatSlow 5.2s ease-in-out infinite; }
+      .float-2 { animation: floatAlt 6.0s ease-in-out infinite; }
+      .float-3 { animation: floatSlow 6.8s ease-in-out infinite; }
+      .pulse-dot { animation: pulseDot 2s ease-in-out infinite; }
+      .scan { animation: scanLine 5.5s linear infinite; }
+    </style>
+  </defs>
+
+  <rect width="1200" height="360" rx="20" fill="url(#bgGrad)" />
+  <rect width="1200" height="360" rx="20" fill="url(#grid)" />
+  <rect width="1200" height="360" rx="20" fill="url(#glowLeft)" />
+  <rect width="1200" height="360" rx="20" fill="url(#glowRight)" />
+
+  <!-- Animated accent scan line -->
+  <rect class="scan" x="0" y="0" width="220" height="2" fill="url(#brandGrad)" />
+
+  <!-- Monogram Badge -->
+  <g transform="translate(64, 72)">
+    <rect width="60" height="60" rx="16" fill="#0f172a" stroke="url(#brandGrad)" stroke-width="2" />
+    <text x="30" y="42" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-weight="900" font-size="34" fill="url(#brandGrad)">G</text>
+  </g>
+
+  <!-- Brand Header -->
+  <text x="142" y="92" class="eyebrow">ENGINEERED BY GLYTETECH · OPEN-SOURCE ERP</text>
+  <text x="142" y="138" class="title">GlyteTech-ERP</text>
+  <text x="64" y="192" class="subtitle">Full-Stack GST Billing, Double-Entry Accounting, Inventory,</text>
+  <text x="64" y="218" class="subtitle">Repair Job Sheets, Branded PDFs &amp; Built-in MCP AI Server.</text>
+
+  <!-- Status Pill -->
+  <g transform="translate(64, 254)">
+    <rect width="268" height="34" rx="17" fill="#0f172a" stroke="#1e293b" stroke-width="1.5" />
+    <circle cx="20" cy="17" r="4" fill="#10b981" class="pulse-dot" />
+    <text x="34" y="21" class="badgeText">PRODUCTION READY · FASTAPI + REACT</text>
+  </g>
+
+  <!-- Floating Telemetry Cards (Right Side) -->
+  <g class="float-1" transform="translate(730, 56)">
+    <rect width="205" height="86" rx="14" fill="#0f172a" fill-opacity="0.92" stroke="#1e293b" stroke-width="1.5" />
+    <rect x="14" y="14" width="8" height="8" rx="4" fill="#10b981" />
+    <text x="30" y="22" class="cardTitle">GST &amp; E-Way Bill</text>
+    <text x="14" y="46" class="cardSub">GSTR-1 · 2B · 3B JSON</text>
+    <rect x="14" y="58" width="177" height="6" rx="3" fill="#1e293b" />
+    <rect x="14" y="58" width="142" height="6" rx="3" fill="url(#brandGrad)" />
+  </g>
+
+  <g class="float-2" transform="translate(955, 92)">
+    <rect width="195" height="86" rx="14" fill="#0f172a" fill-opacity="0.92" stroke="#1e293b" stroke-width="1.5" />
+    <rect x="14" y="14" width="8" height="8" rx="4" fill="#06b6d4" />
+    <text x="30" y="22" class="cardTitle">Double-Entry Books</text>
+    <text x="14" y="46" class="cardSub">P&amp;L · Balance Sheet</text>
+    <rect x="14" y="58" width="167" height="6" rx="3" fill="#1e293b" />
+    <rect x="14" y="58" width="128" height="6" rx="3" fill="#06b6d4" />
+  </g>
+
+  <g class="float-3" transform="translate(790, 198)">
+    <rect width="265" height="92" rx="14" fill="#0f172a" fill-opacity="0.92" stroke="#10b981" stroke-opacity="0.45" stroke-width="1.5" />
+    <rect x="14" y="16" width="8" height="8" rx="4" fill="#34d399" />
+    <text x="30" y="24" class="cardTitle">Share Links + MCP AI</text>
+    <text x="14" y="48" class="cardSub">/s/{token} UPI QR · /mcp OAuth</text>
+    <text x="14" y="72" class="badgeText">100% SELF-HOSTABLE · OFFLINE LAN</text>
+  </g>
+
+  <rect width="1198" height="358" x="1" y="1" rx="19" fill="none" stroke="#1e293b" stroke-width="1.5" />
+</svg>
