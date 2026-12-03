@@ -12,5 +12,14 @@ export function useAuthConfig(): AuthConfig & { isLoading: boolean } {
     retry: false,
     staleTime: 5 * 60 * 1000,
   });
-  return { ...(query.data ?? NOTHING_ENABLED), isLoading: query.isLoading };
+  const validData =
+    query.data && typeof query.data === 'object' && Array.isArray(query.data.providers)
+      ? query.data
+      : NOTHING_ENABLED;
+  return {
+    ...NOTHING_ENABLED,
+    ...validData,
+    providers: Array.isArray(validData.providers) ? validData.providers : [],
+    isLoading: query.isLoading,
+  };
 }
