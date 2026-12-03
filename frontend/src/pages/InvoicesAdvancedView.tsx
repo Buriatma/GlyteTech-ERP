@@ -140,7 +140,8 @@ export default function InvoicesAdvancedView({ forcedVoucherType }: { forcedVouc
   }
 
   function handleCreditNote(invoice: Invoice) {
-    navigate(`/credit-notes?invoice=${invoice.id}`);
+    const base = invoice.voucher_type === 'purchase' ? '/debit-notes' : '/credit-notes';
+    navigate(`${base}?invoice=${invoice.id}`);
   }
 
   const duplicateMutation = useMutation({
@@ -393,6 +394,7 @@ export default function InvoicesAdvancedView({ forcedVoucherType }: { forcedVouc
 
   useEffect(() => {
     resetPage();
+    setSelectedInvoiceIds([]);
   }, [invoiceSearch, searchDescription, showCancelled, allowAllFY, activeFY?.id, productId, voucherType, dateFrom, dateTo]);
 
   const invoices = invoicesQuery.data?.items ?? [];

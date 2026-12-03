@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Printer } from 'lucide-react';
 import api, { getApiErrorMessage } from '../api/client';
+import { fetchCompanyProfile } from '../features/invoices/api';
 import ReceiptModal from '../components/ReceiptModal';
 import StatusToasts from '../components/StatusToasts';
 import type { Invoice, Payment } from '../types/api';
@@ -21,6 +22,7 @@ export default function PayablesPage() {
   const [payingBill, setPayingBill] = useState<Invoice | null>(null);
   const [selectedBillIds, setSelectedBillIds] = useState<number[]>([]);
   const [bulkPayingBills, setBulkPayingBills] = useState<Invoice[] | null>(null);
+  const [currencyCode, setCurrencyCode] = useState('INR');
 
   const loadBills = useCallback(async () => {
     setLoading(true);
@@ -51,6 +53,9 @@ export default function PayablesPage() {
   useEffect(() => {
     void loadBills();
     void loadPayments();
+    void fetchCompanyProfile().then((c) => {
+      if (c?.currency_code) setCurrencyCode(c.currency_code);
+    }).catch(() => {});
   }, [loadBills, loadPayments]);
 
   const billBalance = (b: Invoice) => Number(b.remaining_amount ?? b.outstanding_amount ?? b.total_amount ?? 0);
@@ -110,12 +115,12 @@ export default function PayablesPage() {
         </article>
         <article className="stat-card">
           <p className="eyebrow">Total Payable</p>
-          <div className="stat-card__value">{formatCurrency(totalPayable, 'INR')}</div>
+          <div className="stat-card__value">{formatCurrency(totalPayable, currencyCode)}</div>
           <p className="stat-card__copy">Outstanding vendor balance</p>
         </article>
         <article className="stat-card">
           <p className="eyebrow">Payments Made</p>
-          <div className="stat-card__value">{formatCurrency(totalPaid, 'INR')}</div>
+          <div className="stat-card__value">{formatCurrency(totalPaid, currencyCode)}</div>
           <p className="stat-card__copy">{payments.length} supplier payment voucher(s)</p>
         </article>
       </section>
@@ -257,9 +262,9 @@ export default function PayablesPage() {
                         </td>
                         <td>{billList || 'On account'}</td>
                         <td style={{ textAlign: 'right' }}>
-                          <strong>{formatCurrency(p.amount, 'INR')}</strong>
+                          <strong>{formatCurrency(p.amount, currencyCode)}</strong>
                           {tdsTotal > 0 ? (
-                            <div className="table-subtext">TDS: {formatCurrency(tdsTotal, 'INR')}</div>
+                            <div className="table-subtext">TDS: {formatCurrency(tdsTotal, currencyCode)}</div>
                           ) : null}
                         </td>
                         <td style={{ textAlign: 'right' }}>

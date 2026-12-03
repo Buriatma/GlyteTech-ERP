@@ -2753,7 +2753,7 @@ export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?
                   onClick={() => {
                     resetInvoiceForm();
                     clearQuotationParams();
-                    setVoucherType('sales');
+                    setVoucherType(forcedVoucherType ?? 'sales');
                   }}
                 >
                   {conversion || challanConversion ? 'Cancel conversion' : 'Cancel edit'}

@@ -338,6 +338,7 @@ export default function QuotationsPage({ forcedDocumentType }: { forcedDocumentT
               onRecordAdvance={(q) => setAdvanceProforma(q)}
               onStatusChange={(quotation, target) => statusMutation.mutate({ quotation, status: target, note: '' })}
               statusChangingId={statusMutation.isPending ? statusMutation.variables?.quotation.id ?? null : null}
+              hideTypeColumn={Boolean(forcedDocumentType)}
             />
           ) : null}
 

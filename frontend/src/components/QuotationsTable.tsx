@@ -16,6 +16,7 @@ type QuotationsTableProps = {
   onRecordAdvance?: (quotation: Quotation) => void;
   onStatusChange?: (quotation: Quotation, status: QuotationSettableStatus) => void;
   statusChangingId?: number | null;
+  hideTypeColumn?: boolean;
 };
 
 export default function QuotationsTable({
@@ -26,6 +27,7 @@ export default function QuotationsTable({
   onRecordAdvance,
   onStatusChange,
   statusChangingId = null,
+  hideTypeColumn = false,
 }: QuotationsTableProps) {
   return (
     <div className="invoice-feed-table-wrap">
@@ -33,7 +35,7 @@ export default function QuotationsTable({
         <thead>
           <tr>
             <th scope="col">Number</th>
-            <th scope="col">Type</th>
+            {!hideTypeColumn ? <th scope="col">Type</th> : null}
             <th scope="col">Date</th>
             <th scope="col">Party</th>
             <th scope="col" style={{ textAlign: 'right' }}>Amount</th>
@@ -53,7 +55,7 @@ export default function QuotationsTable({
                     {quotation.quotation_number}
                   </button>
                 </td>
-                <td>{QUOTATION_DOCUMENT_LABELS[quotation.document_type]}</td>
+                {!hideTypeColumn ? <td>{QUOTATION_DOCUMENT_LABELS[quotation.document_type]}</td> : null}
                 <td style={{ whiteSpace: 'nowrap' }}>{formatDate(quotation.quotation_date)}</td>
                 <td>{quotation.ledger_name || '—'}</td>
                 <td style={{ textAlign: 'right' }}>
@@ -107,7 +109,7 @@ export default function QuotationsTable({
                     >
                       View
                     </button>
-                    {canConvert && onRecordAdvance && quotation.document_type === 'proforma' ? (
+                    {canConvert && onRecordAdvance && quotation.document_type === 'proforma' && (quotation.advance_received ?? 0) < quotation.total_amount ? (
                       <button
                         type="button"
                         className="button button--secondary button--small"

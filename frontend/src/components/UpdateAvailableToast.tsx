@@ -27,8 +27,9 @@ export default function UpdateAvailableToast() {
             type="button"
             className="toast__action"
             onClick={() => {
-              if (typeof window.caches !== 'undefined') {
-                void window.caches.keys().then((keys) => Promise.all(keys.map((k) => window.caches.delete(k)))).finally(() => window.location.reload());
+              const cacheStorage = (window as Window & { caches?: CacheStorage }).caches;
+              if (cacheStorage) {
+                void cacheStorage.keys().then((keys) => Promise.all(keys.map((k) => cacheStorage.delete(k)))).finally(() => window.location.reload());
               } else {
                 window.location.reload();
               }

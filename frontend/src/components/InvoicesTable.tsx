@@ -216,7 +216,7 @@ export default function InvoicesTable({
                                 onCreditNote(invoice);
                               }}
                             >
-                              <FileMinus2 size={14} /> Credit / Debit Note
+                              <FileMinus2 size={14} /> {invoice.voucher_type === 'purchase' ? 'Debit Note' : 'Credit Note'}
                             </button>
                           ) : null}
                           {!isCancelled && invoice.voucher_type === 'sales' && onMoveToQuotation ? (
