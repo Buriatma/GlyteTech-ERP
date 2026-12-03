@@ -787,3 +787,53 @@ def test_csv_import_skips_overflowing_rows_and_saves_largest_valid_values(client
     assert result["updated"] == 0
     assert [e["row"] for e in result["errors"]] == [2, 3, 4, 5]
     assert [p["sku"] for p in client.get("/api/products/").json()["items"]] == ["VALID"]
+
+
+def _stock_by_sku(client, *skus):
+    items = client.get("/api/products/with-inventory", params={"page_size": 100}).json()["items"]
+    return {item["sku"]: item["current_stock"] for item in items if item["sku"] in skus}
+
+
+@pytest.fixture
+def production_session_flushing(monkeypatch):
+    """The app's own sessions use autoflush=False (src/db/session.py); the test sessions default to True,
+    which hides any code that reads back a row it added but has not flushed."""
+    from src.db.session import get_db
+
+    sessions = app.dependency_overrides[get_db].__globals__["TestingSessionLocal"]
+    monkeypatch.setitem(sessions.kw, "autoflush", False)
+
+
+def test_csv_import_with_a_new_code_on_two_adjacent_rows_applies_the_later_row(client, production_session_flushing):
+    csv_content = (
+        "Item Name,Item Code,Selling Price,Current Stock\n"
+        "Steel Tiffin,TIFR-1,250,10\n"
+        "Kadai 2L,KADR-2,650,4\n"
+        "Kadai 2L,KADR-2,650,3\n"
+        "Tawa,TAWR-1,400,8\n"
+    )
+
+    res = client.post("/api/products/import-csv", files={"file": ("p.csv", csv_content.encode(), "text/csv")})
+
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert (data["created"], data["updated"]) == (3, 1)
+    assert data["errors"] == []
+    assert _stock_by_sku(client, "TIFR-1", "KADR-2", "TAWR-1") == {"TIFR-1": 10, "KADR-2": 3, "TAWR-1": 8}
+
+
+def test_csv_import_with_a_new_code_repeated_after_another_new_row_applies_the_later_row(client, production_session_flushing):
+    csv_content = (
+        "Item Name,Item Code,Selling Price,Current Stock\n"
+        "Pan,REPR-1,100,1\n"
+        "Lid,REPR-2,50,2\n"
+        "Pan,REPR-1,100,7\n"
+        "Pan again,repr-1,100,9\n"
+    )
+
+    res = client.post("/api/products/import-csv", files={"file": ("p.csv", csv_content.encode(), "text/csv")})
+
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert (data["created"], data["updated"]) == (2, 2)
+    assert _stock_by_sku(client, "REPR-1", "REPR-2") == {"REPR-1": 9, "REPR-2": 2}

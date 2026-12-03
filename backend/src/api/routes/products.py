@@ -1272,6 +1272,7 @@ def _import_csv_from_content(
                     inv.quantity = Decimal(str(stock))
                 elif existing.maintain_inventory:
                     db.add(Inventory(company_id=active_company.id, product_id=existing.id, quantity=Decimal(str(stock))))
+                    db.flush()
 
             updated += 1
         else:
@@ -1301,6 +1302,9 @@ def _import_csv_from_content(
 
             if product.maintain_inventory:
                 db.add(Inventory(company_id=active_company.id, product_id=product.id, quantity=Decimal(str(stock))))
+                # Sessions here do not autoflush: without this, a later row with the same code finds
+                # the product but not its stock row, and adds a second one.
+                db.flush()
 
             created += 1
 
