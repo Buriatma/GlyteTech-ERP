@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import ROUND_HALF_UP, Decimal
 from pydantic import BaseModel, Field, field_validator, model_validator
 from typing import List, Optional
 
@@ -6,6 +7,11 @@ from src.core.document_limits import MONEY_LIMIT, MONEY_STORAGE_CUTOFF
 
 
 PAYMENT_VOUCHER_TYPES = ("receipt", "payment", "opening_balance")
+
+
+def _stored_amount(amount: float) -> Decimal:
+    """The amount as the Numeric(10, 2) column will hold it, so "zero" is judged after rounding."""
+    return Decimal(str(amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 class PaymentInvoiceAllocationCreate(BaseModel):
@@ -71,11 +77,11 @@ class PaymentUpdate(BaseModel):
     @classmethod
     def validate_amount(cls, values: "PaymentUpdate") -> "PaymentUpdate":
         if values.voucher_type == "opening_balance":
-            if values.amount == 0:
+            if _stored_amount(values.amount) == 0:
                 raise ValueError("amount must be non-zero for opening_balance")
             return values
 
-        if values.amount <= 0:
+        if _stored_amount(values.amount) <= 0:
             raise ValueError("amount must be greater than 0")
         return values
 
@@ -106,11 +112,11 @@ class PaymentCreate(BaseModel):
     @classmethod
     def validate_amount(cls, values: "PaymentCreate") -> "PaymentCreate":
         if values.voucher_type == "opening_balance":
-            if values.amount == 0:
+            if _stored_amount(values.amount) == 0:
                 raise ValueError("amount must be non-zero for opening_balance")
             return values
 
-        if values.amount <= 0:
+        if _stored_amount(values.amount) <= 0:
             raise ValueError("amount must be greater than 0")
         return values
 

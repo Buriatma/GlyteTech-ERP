@@ -1168,3 +1168,32 @@ def test_payment_without_date_uses_indian_new_financial_year(client, db_session,
     assert payment["financial_year_id"] == 2
     assert payment["warnings"] == []
     assert db_session.get(Payment, payment["id"]).date == datetime(2026, 4, 1, 1, 30)
+
+
+@pytest.mark.parametrize("amount", [0.004, 0.001, 0, -0.004])
+@pytest.mark.parametrize("voucher_type", ["receipt", "payment"])
+def test_payment_amount_that_rounds_to_zero_is_rejected_on_create_and_update(voucher_type, amount):
+    with pytest.raises(ValueError, match="greater than 0"):
+        PaymentCreate(ledger_id=1, voucher_type=voucher_type, amount=amount)
+    with pytest.raises(ValueError, match="greater than 0"):
+        PaymentUpdate(voucher_type=voucher_type, amount=amount)
+
+
+@pytest.mark.parametrize("amount", [0.004, -0.004])
+def test_opening_balance_that_rounds_to_zero_is_rejected(amount):
+    with pytest.raises(ValueError, match="non-zero"):
+        PaymentCreate(ledger_id=1, voucher_type="opening_balance", amount=amount)
+    with pytest.raises(ValueError, match="non-zero"):
+        PaymentUpdate(voucher_type="opening_balance", amount=amount)
+
+
+@pytest.mark.parametrize("amount", [0.005, 0.01, 12.5])
+def test_payment_amount_of_half_a_paisa_or_more_is_still_accepted(amount):
+    assert PaymentCreate(ledger_id=1, voucher_type="receipt", amount=amount).amount == amount
+    assert PaymentUpdate(voucher_type="payment", amount=amount).amount == amount
+
+
+def test_posting_a_receipt_below_half_a_paisa_is_a_422(client):
+    response = client.post("/api/payments/", json={"voucher_type": "receipt", "amount": 0.004})
+    assert response.status_code == 422, response.text
+    assert "greater than 0" in response.text
