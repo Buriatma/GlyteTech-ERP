@@ -1436,7 +1436,10 @@ def update_ledger(
     ledger.account_name = payload.account_name.strip() if payload.account_name else None
     ledger.account_number = payload.account_number.strip() if payload.account_number else None
     ledger.ifsc_code = payload.ifsc_code.strip().upper() if payload.ifsc_code else None
-    _sync_opening_balance(db, ledger.id, payload.opening_balance, current_user.id, company_id=company_id)
+    # A client that does not send the field keeps the stored opening balance; an explicit
+    # null or 0 still removes it.
+    if "opening_balance" in payload.model_fields_set:
+      _sync_opening_balance(db, ledger.id, payload.opening_balance, current_user.id, company_id=company_id)
 
     try:
       db.commit()
