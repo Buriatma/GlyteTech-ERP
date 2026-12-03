@@ -318,7 +318,7 @@ def test_production_with_fractional_legacy_requirement_leaves_stock_unchanged(cl
     assert stock == {component.id: Decimal("4"), finished.id: Decimal("2")}
 
 
-@pytest.mark.parametrize("quantity", [0.0004, 0.0001, 0.00049])
+@pytest.mark.parametrize("quantity", [0.0004, 0.0001, 0.00049, 0.0005, 0.0015])
 def test_bom_create_rejects_a_quantity_that_would_be_stored_as_zero(client, db_session, quantity):
     finished, _, _ = _make_setup(db_session)
     other = Product(
@@ -336,22 +336,22 @@ def test_bom_create_rejects_a_quantity_that_would_be_stored_as_zero(client, db_s
         json={"product_id": finished.id, "component_product_id": other.id, "quantity_required": quantity},
     )
     assert response.status_code == 422, response.text
-    assert "at least 0.001" in response.text
+    assert "at most 3 decimal places" in response.text
     assert db_session.query(BillOfMaterial).filter(BillOfMaterial.component_product_id == other.id).count() == 0
 
 
-@pytest.mark.parametrize("quantity", [0.0004, 0.0001])
+@pytest.mark.parametrize("quantity", [0.0004, 0.0001, 0.0005, 0.0015])
 def test_bom_update_rejects_a_quantity_that_would_be_stored_as_zero(client, db_session, quantity):
     _, _, bom_entry = _make_setup(db_session)
 
     response = client.put(f"/api/bom/{bom_entry.id}", json={"quantity_required": quantity})
     assert response.status_code == 422, response.text
-    assert "at least 0.001" in response.text
+    assert "at most 3 decimal places" in response.text
     db_session.expire_all()
     assert db_session.get(BillOfMaterial, bom_entry.id).quantity_required == Decimal("1")
 
 
-@pytest.mark.parametrize("quantity", [0.001, 0.0005, 0.0015])
+@pytest.mark.parametrize("quantity", [0.001, 0.002])
 def test_bom_update_accepts_the_smallest_storable_quantity(client, db_session, quantity):
     _, _, bom_entry = _make_setup(db_session)
 

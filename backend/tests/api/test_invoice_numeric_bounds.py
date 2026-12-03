@@ -38,7 +38,6 @@ def _inventory(client):
     ([{"unit_price": 100_000_000}], {}, 422),
     ([{"unit_price": 99_999_999.995, "discount_type": "net", "discount_value": 1}], {}, 400),
     ([{"quantity": 1_000_000_000, "unit_price": 0}], {}, 422),
-    ([{"quantity": 999_999_999.9995, "unit_price": 0}], {}, 400),
     ([{"discount_type": "net", "discount_value": 1_000_000_000}], {}, 422),
     ([{}], {"discount_type": "net", "discount_value": 1_000_000_000}, 422),
     ([{"quantity": 2000, "unit_price": 100_000}], {}, 400),

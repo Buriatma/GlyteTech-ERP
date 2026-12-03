@@ -5,6 +5,7 @@ from typing import List, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 from src.core.document_limits import MONEY_LIMIT, QUANTITY_LIMIT
+from src.core.quantity import Quantity
 from src.schemas.invoice import InvoiceCreate, _check_tcs_amount, _check_tcs_rate, _validate_discount_value
 from src.schemas.ledger_address import ShippingAddressInline
 
@@ -34,7 +35,7 @@ class QuotationItemCreate(BaseModel):
     """A priced line. No serial_numbers or gst_rate: serials are picked at conversion, tax follows the product."""
 
     product_id: int
-    quantity: float = Field(lt=QUANTITY_LIMIT, allow_inf_nan=False)
+    quantity: Quantity = Field(lt=QUANTITY_LIMIT, allow_inf_nan=False)
     unit_price: float | None = Field(default=None, ge=0, lt=MONEY_LIMIT, allow_inf_nan=False)
     description: str | None = None
     discount_type: Literal["percentage", "net"] | None = None
@@ -49,11 +50,6 @@ class QuotationItemCreate(BaseModel):
     @classmethod
     def _check_unit_price(cls, value: float | None) -> float | None:
         return _check_places(value, 2)
-
-    @field_validator("quantity", mode="after")
-    @classmethod
-    def _check_quantity(cls, value: float) -> float:
-        return _check_places(value, 3)
 
 
 class QuotationFields(BaseModel):

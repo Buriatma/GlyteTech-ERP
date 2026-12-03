@@ -7,6 +7,7 @@ from typing import List, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.core.document_limits import MONEY_LIMIT, QUANTITY_LIMIT
+from src.core.quantity import Quantity
 from src.core.validation import normalize_place_of_supply
 from src.schemas.invoice import InvoiceCreate
 from src.schemas.ledger_address import ShippingAddressInline
@@ -45,7 +46,7 @@ class DeliveryChallanItemCreate(BaseModel):
     """One line. A price or GST rate left out comes from the product."""
 
     product_id: int
-    quantity: float = Field(lt=QUANTITY_LIMIT, allow_inf_nan=False)
+    quantity: Quantity = Field(lt=QUANTITY_LIMIT, allow_inf_nan=False)
     unit_price: float | None = Field(default=None, ge=0, lt=MONEY_LIMIT, allow_inf_nan=False)
     # Captured per line for the invoice later and for the e-way bill.
     gst_rate: float | None = Field(default=None, ge=0, le=100)
@@ -63,11 +64,6 @@ class DeliveryChallanItemCreate(BaseModel):
     @classmethod
     def _check_unit_price(cls, value: float | None) -> float | None:
         return _check_places(value, 2)
-
-    @field_validator("quantity", mode="after")
-    @classmethod
-    def _check_quantity(cls, value: float) -> float:
-        return _check_places(value, 3)
 
 
 class DeliveryChallanFields(BaseModel):

@@ -4,6 +4,7 @@ from typing import List, Literal, Optional
 from src.schemas.ledger import LedgerOut
 from src.schemas.ledger_address import ShippingAddressInline
 from src.core.document_limits import MONEY_LIMIT, QUANTITY_LIMIT
+from src.core.quantity import Quantity
 from src.core.validation import normalize_hsn_sac, normalize_place_of_supply
 
 
@@ -47,7 +48,7 @@ def _check_tcs_amount(value: float | None) -> float | None:
 
 class InvoiceItemCreate(BaseModel):
     product_id: int
-    quantity: float = Field(lt=QUANTITY_LIMIT, allow_inf_nan=False)
+    quantity: Quantity = Field(lt=QUANTITY_LIMIT, allow_inf_nan=False)
     unit_price: float | None = Field(default=None, ge=0, lt=MONEY_LIMIT, allow_inf_nan=False)
     description: str | None = None
     discount_type: Literal["percentage", "net"] | None = None

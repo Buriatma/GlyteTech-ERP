@@ -89,8 +89,6 @@ def _add_component(tenant, product):
     pytest.param("0", 2_000_000_000, False, id="oversized-run"),
     pytest.param("999999999", 2, False, id="existing-stock"),
     pytest.param("999999999", 2, True, id="component-rollback"),
-    pytest.param("999999999", 0.9995, True, id="rounds-to-limit"),
-    pytest.param("999999999", 0.9996, True, id="rounds-past-limit"),
 ])
 def test_production_overflow_returns_400_without_changes(tenant, app_db, product, stock, quantity, with_bom):
     if with_bom:
@@ -110,7 +108,6 @@ def test_production_overflow_returns_400_without_changes(tenant, app_db, product
 @pytest.mark.parametrize("stock, quantity, with_bom", [
     pytest.param("0", 999_999_999.999, False, id="largest-run"),
     pytest.param("999999999", 0.999, True, id="exact-maximum"),
-    pytest.param("999999999", 0.9994, True, id="rounds-within-limit"),
 ])
 def test_production_allows_maximum_stock(tenant, app_db, product, stock, quantity, with_bom):
     if with_bom:
