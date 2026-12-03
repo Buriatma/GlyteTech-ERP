@@ -40,16 +40,19 @@ describe('McpConnectPanel', () => {
 });
 
 describe('McpSetupWalkthrough', () => {
-  it('renders 4 clickable steps, play/pause and prev/next controls', () => {
+  it('renders 6 detailed steps, client selector, play/pause and prev/next controls', () => {
     const html = renderToStaticMarkup(<McpSetupWalkthrough mcpUrl="https://books.glyte.tech/mcp" />);
-    expect(MCP_WALKTHROUGH_STEPS).toHaveLength(4);
+    expect(MCP_WALKTHROUGH_STEPS).toHaveLength(6);
     for (const step of MCP_WALKTHROUGH_STEPS) {
       expect(html).toContain(step.shortTitle.replace('&', '&amp;'));
     }
+    expect(html).toContain('ChatGPT');
+    expect(html).toContain('Claude');
+    expect(html).toContain('Cursor');
     expect(html).toContain('https://books.glyte.tech/mcp');
     expect(html).toContain('Pause');
     expect(html).toContain('Prev');
     expect(html).toContain('Next');
-    expect(html).toContain('1 / 4');
+    expect(html).toContain('1 / 6');
   });
 });

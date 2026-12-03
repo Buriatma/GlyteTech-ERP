@@ -1,56 +1,118 @@
 import { useEffect, useState } from 'react';
 import {
   Bot,
+  Building2,
   Check,
   ChevronLeft,
   ChevronRight,
   Copy,
+  KeyRound,
   Pause,
   Play,
+  Settings,
   ShieldCheck,
   Sparkles,
   X,
 } from 'lucide-react';
+
+export type AiClientId = 'chatgpt' | 'claude' | 'cursor';
 
 export interface WalkthroughStep {
   id: string;
   shortTitle: string;
   title: string;
   description: string;
+  checklist: string[];
 }
 
 export const MCP_WALKTHROUGH_STEPS: WalkthroughStep[] = [
   {
     id: 'copy-url',
     shortTitle: '1. Copy URL',
-    title: 'Copy your MCP server URL',
+    title: 'Copy your GlyteTech-ERP MCP Server URL',
     description:
-      'In GlyteTech-ERP, open Settings -> Connected Apps (or AI Assistant) and copy your unique MCP server URL.',
+      'Open Settings -> Connected Apps in GlyteTech-ERP and copy the MCP server URL shown in this panel.',
+    checklist: [
+      'Make sure you are signed in as an Admin or Manager for the company you want to connect.',
+      'Use the Copy button above so there are no trailing spaces or typos.',
+    ],
   },
   {
-    id: 'add-connector',
-    shortTitle: '2. Add Connector',
-    title: 'Paste it into Claude, ChatGPT, or Cursor',
+    id: 'open-connectors',
+    shortTitle: '2. Open Client',
+    title: 'Open Custom Connectors in your AI assistant',
     description:
-      'Open Connectors / MCP settings in your AI assistant, choose "Add custom connector", and paste the copied URL.',
+      'Navigate to the MCP / Connectors settings in ChatGPT, Claude, or Cursor to add a remote server.',
+    checklist: [
+      'ChatGPT: Settings -> Connectors -> Advanced -> enable Developer mode -> Create.',
+      'Claude: Settings -> Connectors -> Add custom connector.',
+      'Cursor: Settings -> Tools & MCP -> Add Custom MCP (or edit ~/.cursor/mcp.json).',
+    ],
+  },
+  {
+    id: 'paste-create',
+    shortTitle: '3. Add Server',
+    title: 'Paste the MCP URL and select OAuth',
+    description:
+      'Enter a recognizable name, paste the exact MCP Server URL, choose OAuth authentication, and click Create.',
+    checklist: [
+      'Name: GlyteTech-ERP (or your company name).',
+      'URL: must match the exact /mcp URL copied in Step 1.',
+      'Authentication: OAuth (auto-discovered via /.well-known/oauth-authorization-server).',
+    ],
+  },
+  {
+    id: 'sign-in',
+    shortTitle: '4. Sign In',
+    title: 'Sign in to GlyteTech-ERP in the popup window',
+    description:
+      'Your AI client opens a secure browser window to books.glyte.tech so it can verify your identity.',
+    checklist: [
+      'Sign in with your regular GlyteTech-ERP email & password (or Google login if enabled).',
+      'If popups are blocked by your browser, click Allow for this site and retry.',
+    ],
   },
   {
     id: 'approve-oauth',
-    shortTitle: '3. Approve Access',
-    title: 'Sign in and select your company',
+    shortTitle: '5. Approve',
+    title: 'Choose your company & approve permissions',
     description:
-      'Your browser opens GlyteTech-ERP OAuth consent. Sign in, pick the company to share, and click Approve.',
+      'On the OAuth consent page, pick the single company this AI assistant may access and click Approve.',
+    checklist: [
+      'Access is scoped strictly to the company you select.',
+      'You can revoke access anytime from Settings -> Connected Apps.',
+    ],
   },
   {
     id: 'ask-ai',
-    shortTitle: '4. Ask & Act',
-    title: 'Query invoices, stock, and ledgers live',
+    shortTitle: '6. Ask & Act',
+    title: 'Query invoices, GST, stock, and ledgers live',
     description:
-      'Ask your assistant to check overdue bills, summarize GST sales, or draft quotations directly from your books.',
+      'Enable the GlyteTech-ERP connector in a new chat and ask real questions about your books.',
+    checklist: [
+      'Try: "Show all unpaid invoices overdue by more than 15 days."',
+      'Try: "Summarize this month\'s GSTR-1 outward taxable value and GST."',
+      'Try: "Create a quotation for Customer X with 2x CCTV Camera 4MP."',
+    ],
   },
 ];
 
-const AUTO_ADVANCE_MS = 4500;
+const CLIENT_LABELS: Record<AiClientId, { name: string; path: string }> = {
+  chatgpt: {
+    name: 'ChatGPT',
+    path: 'Settings -> Connectors -> Advanced (Developer mode) -> Create',
+  },
+  claude: {
+    name: 'Claude',
+    path: 'Settings -> Connectors -> Add custom connector',
+  },
+  cursor: {
+    name: 'Cursor',
+    path: 'Settings -> Tools & MCP -> New MCP Server',
+  },
+};
+
+const AUTO_ADVANCE_MS = 5500;
 
 type McpSetupWalkthroughProps = {
   mcpUrl?: string | null;
@@ -60,6 +122,7 @@ type McpSetupWalkthroughProps = {
 export function McpSetupWalkthrough({ mcpUrl, onClose }: McpSetupWalkthroughProps) {
   const [stepIndex, setStepIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
+  const [client, setClient] = useState<AiClientId>('chatgpt');
 
   const displayUrl = mcpUrl || 'https://books.glyte.tech/mcp';
   const step = MCP_WALKTHROUGH_STEPS[stepIndex];
@@ -100,9 +163,21 @@ export function McpSetupWalkthrough({ mcpUrl, onClose }: McpSetupWalkthroughProp
       <div className="mcp-walkthrough__header">
         <div>
           <p className="eyebrow">Interactive walkthrough</p>
-          <h3 className="mcp-walkthrough__heading">Connect an AI Assistant in 4 Steps</h3>
+          <h3 className="mcp-walkthrough__heading">Connect an AI Assistant in 6 Steps</h3>
         </div>
         <div className="mcp-walkthrough__header-actions">
+          <div className="mcp-walkthrough__clients" role="group" aria-label="AI client">
+            {(Object.keys(CLIENT_LABELS) as AiClientId[]).map((id) => (
+              <button
+                key={id}
+                type="button"
+                className={`mcp-walkthrough__client-pill${client === id ? ' is-active' : ''}`}
+                onClick={() => setClient(id)}
+              >
+                {CLIENT_LABELS[id].name}
+              </button>
+            ))}
+          </div>
           <button
             type="button"
             className="button button--ghost button--small"
@@ -125,7 +200,7 @@ export function McpSetupWalkthrough({ mcpUrl, onClose }: McpSetupWalkthroughProp
         </div>
       </div>
 
-      <div className="mcp-walkthrough__tabs" role="tablist" aria-label="Walkthrough steps">
+      <div className="mcp-walkthrough__tabs mcp-walkthrough__tabs--six" role="tablist" aria-label="Walkthrough steps">
         {MCP_WALKTHROUGH_STEPS.map((item, idx) => (
           <button
             key={item.id}
@@ -140,7 +215,7 @@ export function McpSetupWalkthrough({ mcpUrl, onClose }: McpSetupWalkthroughProp
         ))}
       </div>
 
-      <div className="mcp-walkthrough__stage" key={step.id}>
+      <div className="mcp-walkthrough__stage" key={`${step.id}-${client}`}>
         {step.id === 'copy-url' ? (
           <div className="mcp-scene mcp-scene--enter">
             <div className="mcp-scene__window">
@@ -148,7 +223,7 @@ export function McpSetupWalkthrough({ mcpUrl, onClose }: McpSetupWalkthroughProp
                 <span className="mcp-scene__dot" />
                 <span className="mcp-scene__dot" />
                 <span className="mcp-scene__dot" />
-                <span className="mcp-scene__url-bar">books.glyte.tech/settings</span>
+                <span className="mcp-scene__url-bar">books.glyte.tech/settings/connected-apps</span>
               </div>
               <div className="mcp-scene__body">
                 <div className="mcp-scene__label">MCP server URL</div>
@@ -166,24 +241,72 @@ export function McpSetupWalkthrough({ mcpUrl, onClose }: McpSetupWalkthroughProp
           </div>
         ) : null}
 
-        {step.id === 'add-connector' ? (
+        {step.id === 'open-connectors' ? (
+          <div className="mcp-scene mcp-scene--enter">
+            <div className="mcp-scene__window">
+              <div className="mcp-scene__chrome">
+                <Settings size={14} aria-hidden="true" />
+                <span className="mcp-scene__url-bar">{CLIENT_LABELS[client].name} · Connectors</span>
+              </div>
+              <div className="mcp-scene__body">
+                <div className="mcp-scene__label">Navigation path</div>
+                <div className="mcp-scene__input mcp-scene__input--typing">{CLIENT_LABELS[client].path}</div>
+                <div className="mcp-scene__scope-list">
+                  <span><Check size={12} aria-hidden="true" /> Developer / Custom Connectors enabled</span>
+                  <span><Check size={12} aria-hidden="true" /> Ready to add remote MCP server</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {step.id === 'paste-create' ? (
           <div className="mcp-scene mcp-scene--enter">
             <div className="mcp-scene__window">
               <div className="mcp-scene__chrome">
                 <Bot size={14} aria-hidden="true" />
-                <span className="mcp-scene__url-bar">AI Assistant · Add Custom Connector</span>
+                <span className="mcp-scene__url-bar">{CLIENT_LABELS[client].name} · New MCP Connector</span>
               </div>
               <div className="mcp-scene__body">
                 <div className="mcp-scene__field">
-                  <span className="mcp-scene__field-label">Connector name</span>
+                  <span className="mcp-scene__field-label">Name</span>
                   <div className="mcp-scene__input">GlyteTech-ERP</div>
                 </div>
                 <div className="mcp-scene__field">
-                  <span className="mcp-scene__field-label">Remote MCP server URL</span>
+                  <span className="mcp-scene__field-label">MCP Server URL</span>
                   <div className="mcp-scene__input mcp-scene__input--typing">{displayUrl}</div>
                 </div>
+                <div className="mcp-scene__field">
+                  <span className="mcp-scene__field-label">Authentication</span>
+                  <div className="mcp-scene__input">OAuth (Auto-discovered)</div>
+                </div>
                 <div className="mcp-scene__cta-row">
-                  <span className="mcp-scene__primary-btn mcp-scene__pulse">Add &amp; Connect</span>
+                  <span className="mcp-scene__primary-btn mcp-scene__pulse">Create &amp; Connect</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {step.id === 'sign-in' ? (
+          <div className="mcp-scene mcp-scene--enter">
+            <div className="mcp-scene__window">
+              <div className="mcp-scene__chrome">
+                <KeyRound size={14} aria-hidden="true" />
+                <span className="mcp-scene__url-bar">books.glyte.tech/login</span>
+              </div>
+              <div className="mcp-scene__body">
+                <div className="mcp-scene__consent-title">Sign in to GlyteTech-ERP</div>
+                <div className="mcp-scene__field">
+                  <span className="mcp-scene__field-label">Email</span>
+                  <div className="mcp-scene__input">owner@yourcompany.in</div>
+                </div>
+                <div className="mcp-scene__field">
+                  <span className="mcp-scene__field-label">Password</span>
+                  <div className="mcp-scene__input">••••••••••••</div>
+                </div>
+                <div className="mcp-scene__cta-row">
+                  <span className="mcp-scene__primary-btn mcp-scene__pulse">Sign In</span>
                 </div>
               </div>
             </div>
@@ -198,13 +321,16 @@ export function McpSetupWalkthrough({ mcpUrl, onClose }: McpSetupWalkthroughProp
                 <span className="mcp-scene__url-bar">books.glyte.tech/oauth/consent</span>
               </div>
               <div className="mcp-scene__body">
-                <div className="mcp-scene__consent-title">Authorize AI Assistant?</div>
+                <div className="mcp-scene__consent-title">Authorize {CLIENT_LABELS[client].name}?</div>
+                <div className="mcp-scene__input">
+                  <Building2 size={12} aria-hidden="true" /> Company: Your Business Pvt Ltd
+                </div>
                 <div className="mcp-scene__scope-list">
-                  <span><Check size={12} aria-hidden="true" /> Read invoices, ledgers &amp; stock</span>
-                  <span><Check size={12} aria-hidden="true" /> Create quotations &amp; draft bills</span>
+                  <span><Check size={12} aria-hidden="true" /> Read invoices, ledgers, GST &amp; stock</span>
+                  <span><Check size={12} aria-hidden="true" /> Create quotations &amp; draft invoices</span>
                 </div>
                 <div className="mcp-scene__cta-row">
-                  <span className="mcp-scene__primary-btn mcp-scene__pulse">Approve Company Access</span>
+                  <span className="mcp-scene__primary-btn mcp-scene__pulse">Approve Access</span>
                 </div>
               </div>
             </div>
@@ -216,7 +342,7 @@ export function McpSetupWalkthrough({ mcpUrl, onClose }: McpSetupWalkthroughProp
             <div className="mcp-scene__window">
               <div className="mcp-scene__chrome">
                 <Sparkles size={14} aria-hidden="true" />
-                <span className="mcp-scene__url-bar">AI Chat · GlyteTech-ERP Connected</span>
+                <span className="mcp-scene__url-bar">{CLIENT_LABELS[client].name} · GlyteTech-ERP Connected</span>
               </div>
               <div className="mcp-scene__body mcp-scene__chat">
                 <div className="mcp-scene__bubble mcp-scene__bubble--user">
@@ -243,6 +369,11 @@ export function McpSetupWalkthrough({ mcpUrl, onClose }: McpSetupWalkthroughProp
         <div className="mcp-walkthrough__caption">
           <strong>{step.title}</strong>
           <p>{step.description}</p>
+          <ul className="mcp-walkthrough__checklist">
+            {step.checklist.map((tip) => (
+              <li key={tip}>{tip}</li>
+            ))}
+          </ul>
         </div>
         <div className="mcp-walkthrough__nav">
           <button
