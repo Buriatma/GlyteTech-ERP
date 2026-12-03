@@ -615,6 +615,7 @@ export type Quotation = {
   /** The one live invoice, if any. */
   converted_invoice_id: number | null;
   converted_invoice_number: string | null;
+  advance_received?: number;
   /** Every invoice ever created from this, cancelled ones included. */
   invoices: { id: number; invoice_number: string | null; status: string }[];
 };
@@ -1162,6 +1163,7 @@ export type PaymentUpdate = {
   mode?: string;
   reference?: string;
   notes?: string;
+  proforma_quotation_id?: number | null;
   invoice_allocations?: PaymentInvoiceAllocation[];
 };
 
@@ -1174,6 +1176,7 @@ export type PaymentCreate = {
   mode?: string;
   reference?: string;
   notes?: string;
+  proforma_quotation_id?: number | null;
   invoice_allocations?: PaymentInvoiceAllocation[];
 };
 

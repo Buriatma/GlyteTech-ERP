@@ -77,7 +77,7 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
     ? serverResults !== null
       ? serverResults
       : searching && query.trim() !== ''
-        ? products.filter((p) => `${p.name} ${p.sku}`.toLowerCase().includes(query.toLowerCase()))
+        ? products.filter((p) => `${p.name} ${p.sku} ${p.hsn_sac ?? ''}`.toLowerCase().includes(query.toLowerCase()))
         : products
     : [];
 
@@ -279,9 +279,36 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
                 color: i === activeIndex ? 'var(--on-accent)' : 'var(--text)',
               }}
             >
-              {p.name} <span style={{ opacity: 0.75, fontSize: '0.85em', color: i === activeIndex ? 'var(--on-accent)' : 'var(--muted)' }}>({p.sku})</span>
+              {p.name}{' '}
+              <span style={{ opacity: 0.75, fontSize: '0.85em', color: i === activeIndex ? 'var(--on-accent)' : 'var(--muted)' }}>
+                ({p.sku}{p.hsn_sac ? ` · HSN ${p.hsn_sac}` : ''})
+              </span>
             </li>
           ))}
+          {onCreateNew && (
+            <li
+              role="option"
+              aria-selected={false}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                latestRequest.current += 1;
+                setOpen(false);
+                setActiveIndex(-1);
+                setSearching(false);
+                setServerResults(null);
+                onCreateNew(query.trim());
+              }}
+              style={{
+                padding: '8px 12px',
+                cursor: 'pointer',
+                fontWeight: 600,
+                borderTop: '1px solid var(--border)',
+                color: 'var(--accent)',
+              }}
+            >
+              + {query.trim() ? `Create "${query.trim()}"` : 'New product'}
+            </li>
+          )}
         </ul>
       )}
       {open && suggestions.length === 0 && searching && query.trim() !== '' && (

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import ModalCloseButton from '../../../components/ModalCloseButton';
+import HsnLookupField from '../../../components/HsnLookupField';
 import { useQueryClient } from '@tanstack/react-query';
 import api, { getApiErrorMessage } from '../../../api/client';
 import { useEscapeClose } from '../../../hooks/useEscapeClose';
@@ -269,6 +270,15 @@ export default function ProductQuickCreateModal({ countsStockByDefault }: Produc
               value={productForm.hsn_sac}
               onChange={(event) => setProductForm((current) => ({ ...current, hsn_sac: event.target.value }))}
               placeholder="8471 or 9983"
+            />
+            <HsnLookupField
+              onSelect={(entry) =>
+                setProductForm((current) => ({
+                  ...current,
+                  hsn_sac: entry.code,
+                  gst_rate: current.gst_rate === '' ? String(entry.gstRate) : current.gst_rate,
+                }))
+              }
             />
           </div>
           <div className="field">

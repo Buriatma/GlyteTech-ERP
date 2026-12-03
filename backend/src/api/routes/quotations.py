@@ -22,6 +22,7 @@ from src.core.analytics import distinct_id_for, track
 from src.core.http_headers import content_disposition
 from src.db.session import get_db
 from src.models.company import CompanyProfile
+from src.models.payment import Payment
 from src.models.product import Product
 from src.models.quotation import (
     EXPIRABLE_STATUSES,
@@ -37,6 +38,7 @@ from src.schemas.quotation import (
     QuotationConversionDraft,
     QuotationConvert,
     QuotationCreate,
+    QuotationItemCreate,
     QuotationOut,
     QuotationStatusUpdate,
     QuotationUpdate,
@@ -77,7 +79,21 @@ def _to_out_many(db: Session, quotations: list[Quotation], company_id: int) -> l
                 company_scope(Product.company_id, company_id),
             )
         }
-    invoices = linked_invoices(db, [quotation.id for quotation in quotations])
+    quotation_ids = [quotation.id for quotation in quotations]
+    invoices = linked_invoices(db, quotation_ids)
+    advances: dict[int, float] = {}
+    if quotation_ids:
+        adv_rows = (
+            db.query(Payment.proforma_quotation_id, func.coalesce(func.sum(Payment.amount), 0))
+            .filter(
+                Payment.proforma_quotation_id.in_(quotation_ids),
+                Payment.status == "active",
+                Payment.voucher_type == "receipt",
+            )
+            .group_by(Payment.proforma_quotation_id)
+            .all()
+        )
+        advances = {qid: float(total or 0) for qid, total in adv_rows if qid is not None}
     today = india_today()
 
     results = []
@@ -85,6 +101,7 @@ def _to_out_many(db: Session, quotations: list[Quotation], company_id: int) -> l
         result = QuotationOut.model_validate(quotation)
         result.is_expired = quotation.is_expired_on(today)
         result.display_status = display_status(quotation, today)
+        result.advance_received = advances.get(quotation.id, 0.0)
         for item in result.items:
             item.product_name = names.get(item.product_id)
         history = invoices.get(quotation.id, [])
@@ -274,6 +291,68 @@ def set_status(
         },
     )
     return _to_out(db, quotation, active_company.id)
+
+
+@router.post("/{quotation_id}/to-proforma", response_model=QuotationOut)
+def upgrade_to_proforma(
+    quotation_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """Create a Proforma Invoice directly from an open or accepted Quotation."""
+    original = require_quotation(db, active_company.id, quotation_id)
+    if original.document_type != "quotation":
+        raise HTTPException(status_code=400, detail="Only a quotation can be upgraded to a proforma invoice")
+    if original.status not in ("open", "accepted"):
+        raise HTTPException(status_code=400, detail="Only open or accepted quotations can be upgraded to a proforma invoice")
+
+    notes_parts = [original.reference_notes.strip() if original.reference_notes else "", f"From Quotation {original.quotation_number}"]
+    ref_notes = " | ".join([p for p in notes_parts if p])
+    payload = QuotationCreate(
+        document_type="proforma",
+        ledger_id=original.ledger_id,
+        quotation_date=india_today(),
+        valid_until=original.valid_until,
+        reference_notes=ref_notes,
+        tax_inclusive=bool(original.tax_inclusive),
+        apply_round_off=bool(original.apply_round_off),
+        discount_type=original.discount_type,
+        discount_value=round(float(original.discount_value), 2) if original.discount_value is not None else None,
+        discount_mode=original.discount_mode,
+        tcs_section_id=original.tcs_section_id,
+        tcs_rate=float(original.tcs_rate) if original.tcs_section_id and original.tcs_rate is not None else None,
+        tcs_amount=round(float(original.tcs_amount), 2) if original.tcs_section_id and original.tcs_amount is not None else None,
+        items=[
+            QuotationItemCreate(
+                product_id=item.product_id,
+                quantity=round(float(item.quantity or 0), 3),
+                unit_price=round(float(item.unit_price or 0), 2),
+                description=item.description,
+                discount_type=item.discount_type,
+                discount_value=round(float(item.discount_value), 2) if item.discount_value is not None else None,
+            )
+            for item in original.items
+        ],
+    )
+    kept_snapshot = (
+        (original.shipping_address_label or "Shipping", original.shipping_address)
+        if original.shipping_address
+        else None
+    )
+
+    def work():
+        return create_quotation(
+            db,
+            payload,
+            created_by=current_user.id,
+            company=active_company,
+            kept_snapshot=kept_snapshot,
+        )
+
+    proforma = _write(db, work, failure="Failed to create proforma invoice from quotation")
+    db.refresh(proforma)
+    return _to_out(db, proforma, active_company.id)
 
 
 @router.post("/{quotation_id}/cancel", response_model=QuotationOut)

@@ -2323,7 +2323,7 @@ export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?
                       <Plus size={13} />
                       Add line
                     </button>
-                    <button type="button" className="link-button" onClick={openProductCreateModal}>
+                    <button type="button" className="button button--secondary button--small" onClick={openProductCreateModal}>
                       <Plus size={13} />
                       New product
                     </button>

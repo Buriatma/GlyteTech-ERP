@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Ban, Check, Copy, FileText, Pencil, Plus, RotateCcw, X } from 'lucide-react';
+import { Ban, Check, Copy, CreditCard, FileText, Pencil, Plus, RotateCcw, X } from 'lucide-react';
 import { getApiErrorMessage } from '../api/client';
 import ConfirmDialog from '../components/ConfirmDialog';
 import EmptyState from '../components/EmptyState';
@@ -10,6 +10,7 @@ import ModalCloseButton from '../components/ModalCloseButton';
 import type { PreviewAction } from '../components/PreviewToolbar';
 import QuotationPreview from '../components/QuotationPreview';
 import QuotationsTable from '../components/QuotationsTable';
+import ReceiptModal from '../components/ReceiptModal';
 import SearchInput from '../components/SearchInput';
 import StatusToasts from '../components/StatusToasts';
 import {
@@ -17,6 +18,7 @@ import {
   duplicateQuotation,
   fetchQuotations,
   setQuotationStatus,
+  upgradeQuotationToProforma,
 } from '../features/quotations/api';
 import { useCompanyHasInvoice } from '../features/firstInvoiceTour/useCompanyHasInvoice';
 import { QuotationsFirstRunNote } from '../components/ComposerFirstRun';
@@ -74,6 +76,7 @@ export default function QuotationsPage({ forcedDocumentType }: { forcedDocumentT
   const [statusAction, setStatusAction] = useState<StatusAction | null>(null);
   const [statusNote, setStatusNote] = useState('');
   const [cancelling, setCancelling] = useState<Quotation | null>(null);
+  const [advanceProforma, setAdvanceProforma] = useState<Quotation | null>(null);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -151,6 +154,15 @@ export default function QuotationsPage({ forcedDocumentType }: { forcedDocumentT
     onError: (err) => setError(getApiErrorMessage(err, 'Unable to duplicate')),
   });
 
+  const upgradeMutation = useMutation({
+    mutationFn: (quotation: Quotation) => upgradeQuotationToProforma(quotation.id),
+    onSuccess: async (created) => {
+      setPreviewing(null);
+      await applied(created, `Created Proforma Invoice ${created.quotation_number}.`);
+    },
+    onError: (err) => setError(getApiErrorMessage(err, 'Unable to upgrade quotation to proforma')),
+  });
+
   function convert(quotation: Quotation) {
     navigate(`/invoices?from_quotation=${quotation.id}`);
   }
@@ -165,6 +177,19 @@ export default function QuotationsPage({ forcedDocumentType }: { forcedDocumentT
       label: 'Convert to invoice',
       icon: <FileText size={16} aria-hidden="true" />,
       onClick: () => convert(quotation),
+    });
+    add(allowed.includes('convert') && quotation.document_type === 'quotation', {
+      label: 'Convert to Proforma',
+      icon: <FileText size={16} aria-hidden="true" />,
+      onClick: () => upgradeMutation.mutate(quotation),
+    });
+    add(allowed.includes('convert') && quotation.document_type === 'proforma', {
+      label: 'Record Advance Receipt',
+      icon: <CreditCard size={16} aria-hidden="true" />,
+      onClick: () => {
+        setPreviewing(null);
+        setAdvanceProforma(quotation);
+      },
     });
     add(allowed.includes('edit'), {
       label: 'Edit',
@@ -309,6 +334,8 @@ export default function QuotationsPage({ forcedDocumentType }: { forcedDocumentT
               quotations={rows}
               onOpen={setPreviewing}
               onConvert={convert}
+              onUpgradeToProforma={(q) => upgradeMutation.mutate(q)}
+              onRecordAdvance={(q) => setAdvanceProforma(q)}
               onStatusChange={(quotation, target) => statusMutation.mutate({ quotation, status: target, note: '' })}
               statusChangingId={statusMutation.isPending ? statusMutation.variables?.quotation.id ?? null : null}
             />
@@ -342,6 +369,25 @@ export default function QuotationsPage({ forcedDocumentType }: { forcedDocumentT
           }
           onClose={() => setPreviewing(null)}
           onError={setError}
+        />
+      ) : null}
+
+      {advanceProforma && advanceProforma.ledger_id ? (
+        <ReceiptModal
+          ledgerId={advanceProforma.ledger_id}
+          ledgerName={advanceProforma.ledger_name || 'Customer'}
+          currencyCode={advanceProforma.company_currency_code || 'INR'}
+          voucherType="receipt"
+          proformaQuotationId={advanceProforma.id}
+          defaultAmount={Math.max(0, advanceProforma.total_amount - (advanceProforma.advance_received ?? 0))}
+          defaultNotes={`Advance against Proforma ${advanceProforma.quotation_number}`}
+          onClose={() => setAdvanceProforma(null)}
+          onSuccess={(message) => {
+            setAdvanceProforma(null);
+            setSuccess(`${message} It will auto-apply when converted to a Tax Invoice.`);
+            void queryClient.invalidateQueries({ queryKey: quotationQueryKeys.all });
+          }}
+          onError={(message) => setError(message)}
         />
       ) : null}
 

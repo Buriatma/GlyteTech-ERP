@@ -490,7 +490,7 @@ export default function CataloguePage() {
               iconClassName="catalogue-search__icon"
               clearClassName="catalogue-search__clear"
               label="Search the catalogue"
-              placeholder="Search by name, SKU or serial..."
+              placeholder="Search by name, SKU, HSN or serial..."
               value={search}
               onChange={changeSearch}
             />

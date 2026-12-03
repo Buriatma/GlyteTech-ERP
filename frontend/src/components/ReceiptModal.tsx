@@ -26,6 +26,10 @@ interface ReceiptModalProps {
   invoiceId?: number;
   /** Opens with multiple bills pre-selected for bulk supplier settlement. */
   initialBillIds?: number[];
+  /** Links an advance customer receipt to a Proforma Invoice (carries forward on conversion). */
+  proformaQuotationId?: number;
+  defaultAmount?: number;
+  defaultNotes?: string;
   onClose: () => void;
   onSuccess: (message: string) => void;
   onError: (message: string) => void;
@@ -81,6 +85,9 @@ export default function ReceiptModal({
   voucherType = 'receipt',
   invoiceId,
   initialBillIds,
+  proformaQuotationId,
+  defaultAmount,
+  defaultNotes,
   onClose,
   onSuccess,
   onError,
@@ -97,12 +104,13 @@ export default function ReceiptModal({
   const [form, setForm] = useState<PaymentCreate>({
     ledger_id: ledgerId,
     voucher_type: voucherType,
-    amount: 0,
+    amount: defaultAmount && defaultAmount > 0 ? Math.round(defaultAmount * 100) / 100 : 0,
     account_id: null,
     date: toLocalDateTimeInput(new Date()),
     mode: '',
     reference: '',
-    notes: '',
+    notes: defaultNotes ?? '',
+    proforma_quotation_id: proformaQuotationId ?? null,
     invoice_allocations: [],
   });
   const [companyAccounts, setCompanyAccounts] = useState<CompanyAccount[]>([]);
@@ -232,6 +240,7 @@ export default function ReceiptModal({
       const res = await api.post<Payment>('/payments/', {
         ...form,
         notes: combinedNotes || undefined,
+        proforma_quotation_id: proformaQuotationId ?? form.proforma_quotation_id ?? undefined,
         voucher_type: voucherType,
       });
       if (andPrint && res.data?.id) {

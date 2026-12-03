@@ -201,6 +201,7 @@ class QuotationOut(BaseModel):
     # The one live invoice, if any, then every invoice ever created from this.
     converted_invoice_id: int | None = None
     converted_invoice_number: str | None = None
+    advance_received: float = 0.0
     invoices: list[LinkedInvoiceOut] = Field(default_factory=list)
 
 

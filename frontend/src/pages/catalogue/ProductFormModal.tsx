@@ -8,6 +8,7 @@ import type { Product, ProductCreate } from '../../types/api';
 import SerialChips from '../invoices/components/SerialChips';
 import type { CatalogueRow } from './types';
 import GstRateSelect from './GstRateSelect';
+import HsnLookupField from '../../components/HsnLookupField';
 import {
   NO_STOCK_SAVED_NOTE,
   NO_STOCK_WARNING,
@@ -508,6 +509,15 @@ export default function ProductFormModal({
                 }}
               />
               <p className="field-hint">4, 6 or 8 digits. Needed for GST returns; you can add it later.</p>
+              <HsnLookupField
+                onSelect={(entry) => {
+                  update('hsn_sac', entry.code);
+                  if (form.gst_rate === '') {
+                    update('gst_rate', String(entry.gstRate));
+                  }
+                  setError(errorAfterHsnEdit);
+                }}
+              />
             </label>
 
             <label className="field" htmlFor="product-unit">

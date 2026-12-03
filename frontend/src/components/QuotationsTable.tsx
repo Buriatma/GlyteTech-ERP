@@ -12,6 +12,8 @@ type QuotationsTableProps = {
   quotations: Quotation[];
   onOpen: (quotation: Quotation) => void;
   onConvert: (quotation: Quotation) => void;
+  onUpgradeToProforma?: (quotation: Quotation) => void;
+  onRecordAdvance?: (quotation: Quotation) => void;
   onStatusChange?: (quotation: Quotation, status: QuotationSettableStatus) => void;
   statusChangingId?: number | null;
 };
@@ -20,6 +22,8 @@ export default function QuotationsTable({
   quotations,
   onOpen,
   onConvert,
+  onUpgradeToProforma,
+  onRecordAdvance,
   onStatusChange,
   statusChangingId = null,
 }: QuotationsTableProps) {
@@ -53,7 +57,12 @@ export default function QuotationsTable({
                 <td style={{ whiteSpace: 'nowrap' }}>{formatDate(quotation.quotation_date)}</td>
                 <td>{quotation.ledger_name || '—'}</td>
                 <td style={{ textAlign: 'right' }}>
-                  {formatCurrency(quotation.total_amount, quotation.company_currency_code || 'INR')}
+                  <div>{formatCurrency(quotation.total_amount, quotation.company_currency_code || 'INR')}</div>
+                  {quotation.document_type === 'proforma' && (quotation.advance_received ?? 0) > 0 ? (
+                    <div className="table-subtext">
+                      Advance: {formatCurrency(quotation.advance_received ?? 0, quotation.company_currency_code || 'INR')}
+                    </div>
+                  ) : null}
                 </td>
                 <td style={{ whiteSpace: 'nowrap' }} className={quotation.is_expired ? 'error-text' : undefined}>
                   {quotation.valid_until ? formatDate(quotation.valid_until) : 'No expiry'}
@@ -87,18 +96,51 @@ export default function QuotationsTable({
                     </Link>
                   ) : '—'}
                 </td>
-                <td>
-                  {canConvert ? (
+                <td style={{ whiteSpace: 'nowrap' }}>
+                  <div className="button-row" style={{ gap: '6px' }}>
                     <button
                       type="button"
                       className="button button--ghost button--small"
-                      aria-label="Convert to invoice"
-                      title="Convert to invoice"
-                      onClick={() => onConvert(quotation)}
+                      aria-label={`View ${quotation.quotation_number}`}
+                      title={`View ${quotation.quotation_number}`}
+                      onClick={() => onOpen(quotation)}
                     >
-                      Convert
+                      View
                     </button>
-                  ) : null}
+                    {canConvert && onRecordAdvance && quotation.document_type === 'proforma' ? (
+                      <button
+                        type="button"
+                        className="button button--secondary button--small"
+                        aria-label="Record advance receipt"
+                        title="Record advance payment against this proforma"
+                        onClick={() => onRecordAdvance(quotation)}
+                      >
+                        + Advance
+                      </button>
+                    ) : null}
+                    {canConvert && onUpgradeToProforma && quotation.document_type === 'quotation' ? (
+                      <button
+                        type="button"
+                        className="button button--secondary button--small"
+                        aria-label="Upgrade to proforma"
+                        title="Create Proforma Invoice from this quotation"
+                        onClick={() => onUpgradeToProforma(quotation)}
+                      >
+                        → Proforma
+                      </button>
+                    ) : null}
+                    {canConvert ? (
+                      <button
+                        type="button"
+                        className="button button--ghost button--small"
+                        aria-label="Convert to invoice"
+                        title="Convert to invoice"
+                        onClick={() => onConvert(quotation)}
+                      >
+                        Convert
+                      </button>
+                    ) : null}
+                  </div>
                 </td>
               </tr>
             );

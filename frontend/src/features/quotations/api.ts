@@ -69,3 +69,8 @@ export async function duplicateQuotation(id: number): Promise<Quotation> {
   const res = await api.post<Quotation>(`/quotations/${id}/duplicate`);
   return res.data;
 }
+
+export async function upgradeQuotationToProforma(id: number): Promise<Quotation> {
+  const res = await api.post<Quotation>(`/quotations/${id}/to-proforma`);
+  return res.data;
+}

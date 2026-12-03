@@ -1045,15 +1045,20 @@ class MoveToQuotationRequest(BaseModel):
     document_type: DocumentType = "quotation"
 
 
-@router.post("/{invoice_id}/move-to-quotation")
-def move_invoice_to_quotation(
+class BulkMoveToQuotationRequest(BaseModel):
+    invoice_ids: list[int]
+    document_type: DocumentType = "quotation"
+
+
+def _move_single_invoice_to_quotation(
+    db: Session,
+    *,
     invoice_id: int,
-    payload: MoveToQuotationRequest = MoveToQuotationRequest(),
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-    active_company: CompanyProfile = Depends(get_active_company),
-):
-    """Cancel an accidentally created sales invoice and re-create it as a Quotation or Proforma."""
+    document_type: DocumentType,
+    current_user: User,
+    active_company: CompanyProfile,
+) -> dict:
+    """Cancel one active sales invoice and create a Quotation or Proforma from it (no commit)."""
     invoice = (
         db.query(Invoice)
         .options(joinedload(Invoice.items))
@@ -1082,7 +1087,7 @@ def move_invoice_to_quotation(
         for item in invoice.items
     ]
     quotation_payload = QuotationCreate(
-        document_type=payload.document_type,
+        document_type=document_type,
         ledger_id=invoice.ledger_id,
         quotation_date=inv_date,
         reference_notes=invoice.reference_notes,
@@ -1102,17 +1107,74 @@ def move_invoice_to_quotation(
         else None
     )
 
+    cancel_invoice_record(db, invoice)
+    quotation = create_quotation(
+        db,
+        quotation_payload,
+        created_by=current_user.id,
+        company=active_company,
+        kept_snapshot=kept_snapshot,
+    )
+    return {
+        "quotation_id": quotation.id,
+        "quotation_number": quotation.quotation_number,
+        "document_type": quotation.document_type,
+        "cancelled_invoice_number": invoice.invoice_number,
+    }
+
+
+@router.post("/bulk-move-to-quotation")
+def bulk_move_invoices_to_quotation(
+    payload: BulkMoveToQuotationRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """Cancel multiple accidental sales invoices and re-create them as Quotations or Proformas."""
+    if not payload.invoice_ids:
+        raise HTTPException(status_code=400, detail="Select at least one invoice")
+    moved = []
     try:
-        cancel_invoice_record(db, invoice)
-        quotation = create_quotation(
+        for inv_id in payload.invoice_ids:
+            moved.append(
+                _move_single_invoice_to_quotation(
+                    db,
+                    invoice_id=inv_id,
+                    document_type=payload.document_type,
+                    current_user=current_user,
+                    active_company=active_company,
+                )
+            )
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        logger.exception("Error bulk-moving invoices to quotation")
+        db.rollback()
+        raise HTTPException(status_code=500, detail="Failed to move selected invoices")
+    return {"moved": moved, "count": len(moved), "document_type": payload.document_type}
+
+
+@router.post("/{invoice_id}/move-to-quotation")
+def move_invoice_to_quotation(
+    invoice_id: int,
+    payload: MoveToQuotationRequest = MoveToQuotationRequest(),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """Cancel an accidentally created sales invoice and re-create it as a Quotation or Proforma."""
+    try:
+        result = _move_single_invoice_to_quotation(
             db,
-            quotation_payload,
-            created_by=current_user.id,
-            company=active_company,
-            kept_snapshot=kept_snapshot,
+            invoice_id=invoice_id,
+            document_type=payload.document_type,
+            current_user=current_user,
+            active_company=active_company,
         )
         db.commit()
-        db.refresh(quotation)
+        return result
     except HTTPException:
         db.rollback()
         raise
@@ -1120,13 +1182,6 @@ def move_invoice_to_quotation(
         logger.exception("Error moving invoice to quotation")
         db.rollback()
         raise HTTPException(status_code=500, detail="Failed to move invoice to quotation")
-
-    return {
-        "quotation_id": quotation.id,
-        "quotation_number": quotation.quotation_number,
-        "document_type": quotation.document_type,
-        "cancelled_invoice_number": invoice.invoice_number,
-    }
 
 
 @router.post("/{invoice_id}/restore", response_model=InvoiceOut)

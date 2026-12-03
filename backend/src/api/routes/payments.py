@@ -167,6 +167,7 @@ def create_payment(
         mode=payload.mode.strip() if payload.mode else None,
         reference=payload.reference.strip() if payload.reference else None,
         notes=payload.notes.strip() if payload.notes else None,
+        proforma_quotation_id=payload.proforma_quotation_id,
         payment_number=payment_number,
         financial_year_id=fy_id,
         created_by=current_user.id,

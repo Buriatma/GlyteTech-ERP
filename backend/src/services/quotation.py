@@ -835,6 +835,43 @@ def convert_quotation(
         active_fy=get_active_fy(db, company_id=company.id),
     )
     invoice.source_quotation_id = quotation.id
+
+    # Carry forward any advance receipts linked to this Proforma / Quotation.
+    from src.models.payment import Payment, PaymentInvoiceAllocation
+
+    advances = (
+        db.query(Payment)
+        .filter(
+            Payment.proforma_quotation_id == quotation.id,
+            Payment.status == "active",
+            Payment.voucher_type == "receipt",
+        )
+        .order_by(Payment.date.asc(), Payment.id.asc())
+        .all()
+    )
+    if advances:
+        remaining_due = float(invoice.total_amount or 0)
+        total_carried = 0.0
+        for adv in advances:
+            if remaining_due <= 0:
+                break
+            already_allocated = sum(float(a.allocated_amount or 0) for a in (adv.invoice_allocations or []))
+            available = max(0.0, float(adv.amount or 0) - already_allocated)
+            alloc = round(min(available, remaining_due), 2)
+            if alloc <= 0:
+                continue
+            db.add(
+                PaymentInvoiceAllocation(
+                    payment_id=adv.id,
+                    invoice_id=invoice.id,
+                    allocated_amount=alloc,
+                )
+            )
+            remaining_due = round(remaining_due - alloc, 2)
+            total_carried = round(total_carried + alloc, 2)
+        if total_carried > 0:
+            invoice.payment_status = "paid" if remaining_due <= 0.01 else "partial"
+
     quotation.status = STATUS_CONVERTED
     quotation.converted_at = datetime.utcnow()
     quotation.updated_at = quotation.converted_at

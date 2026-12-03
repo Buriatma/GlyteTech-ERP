@@ -24,6 +24,7 @@ class Payment(Base):
     notes = Column(String, nullable=True)
     financial_year_id = Column(Integer, ForeignKey("financial_years.id"), nullable=True)
     account_id = Column(Integer, ForeignKey("company_accounts.id"), nullable=True)
+    proforma_quotation_id = Column(Integer, ForeignKey("quotations.id"), nullable=True, index=True)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
     status = Column(String, nullable=False, default="active")  # "active" | "cancelled"

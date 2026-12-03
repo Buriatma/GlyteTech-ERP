@@ -85,6 +85,7 @@ export default function InvoicesAdvancedView({ forcedVoucherType }: { forcedVouc
   const [exporting, setExporting] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [paymentInvoice, setPaymentInvoice] = useState<Invoice | null>(null);
+  const [selectedInvoiceIds, setSelectedInvoiceIds] = useState<number[]>([]);
 
   const restoreMutation = useMutation({
     mutationFn: ({ id }: { id: number; message: string }) => api.post(`/invoices/${id}/restore`),
@@ -96,19 +97,36 @@ export default function InvoicesAdvancedView({ forcedVoucherType }: { forcedVouc
   });
 
   const moveToQuotationMutation = useMutation({
-    mutationFn: (invoice: Invoice) =>
-      api.post<{ quotation_id: number; quotation_number: string; cancelled_invoice_number: string }>(
+    mutationFn: ({ invoice, documentType }: { invoice: Invoice; documentType: 'quotation' | 'proforma' }) =>
+      api.post<{ quotation_id: number; quotation_number: string; cancelled_invoice_number: string; document_type: string }>(
         `/invoices/${invoice.id}/move-to-quotation`,
-        { document_type: 'quotation' },
+        { document_type: documentType },
       ),
     onSuccess: (res) => {
+      const label = res.data.document_type === 'proforma' ? 'Proforma' : 'Quotation';
       setActionSuccess(
-        `Moved ${res.data.cancelled_invoice_number} to Quotation ${res.data.quotation_number} (and cancelled the invoice).`,
+        `Moved ${res.data.cancelled_invoice_number} to ${label} ${res.data.quotation_number} (and cancelled the invoice).`,
       );
       void queryClient.invalidateQueries({ queryKey: invoiceQueryKeys.all });
       void queryClient.invalidateQueries({ queryKey: quotationQueryKeys.all });
     },
-    onError: (err) => setActionError(getApiErrorMessage(err, 'Unable to move invoice to quotation')),
+    onError: (err) => setActionError(getApiErrorMessage(err, 'Unable to move invoice')),
+  });
+
+  const bulkMoveMutation = useMutation({
+    mutationFn: ({ invoiceIds, documentType }: { invoiceIds: number[]; documentType: 'quotation' | 'proforma' }) =>
+      api.post<{ count: number; document_type: string }>(
+        '/invoices/bulk-move-to-quotation',
+        { invoice_ids: invoiceIds, document_type: documentType },
+      ),
+    onSuccess: (res) => {
+      const label = res.data.document_type === 'proforma' ? 'Proforma(s)' : 'Quotation(s)';
+      setSelectedInvoiceIds([]);
+      setActionSuccess(`Moved ${res.data.count} invoice(s) to ${label} and cancelled the original invoices.`);
+      void queryClient.invalidateQueries({ queryKey: invoiceQueryKeys.all });
+      void queryClient.invalidateQueries({ queryKey: quotationQueryKeys.all });
+    },
+    onError: (err) => setActionError(getApiErrorMessage(err, 'Unable to move selected invoices')),
   });
 
   function handlePaymentRecorded(message: string) {
@@ -737,18 +755,63 @@ export default function InvoicesAdvancedView({ forcedVoucherType }: { forcedVouc
               ))}
           </div>
         ) : (
-          <InvoicesTable
-            invoices={invoices}
-            currencyCode={activeCurrencyCode}
-            onRowClick={openPreview}
-            onEdit={handleEdit}
-            onDuplicate={handleDuplicate}
-            onRecordPayment={setPaymentInvoice}
-            onCreditNote={handleCreditNote}
-            onMoveToQuotation={(inv) => moveToQuotationMutation.mutate(inv)}
-            onCancel={handleCancelRequest}
-            onRestore={handleRestore}
-          />
+          <>
+            {activeVoucherType === 'sales' && selectedInvoiceIds.length > 0 ? (
+              <div className="summary-box" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', marginBottom: '12px' }}>
+                <div>
+                  <strong>{selectedInvoiceIds.length} invoice(s) selected</strong>
+                </div>
+                <div className="button-row">
+                  <button
+                    type="button"
+                    className="button button--ghost button--small"
+                    onClick={() => setSelectedInvoiceIds([])}
+                    disabled={bulkMoveMutation.isPending}
+                  >
+                    Clear
+                  </button>
+                  <button
+                    type="button"
+                    className="button button--secondary button--small"
+                    disabled={bulkMoveMutation.isPending}
+                    onClick={() => bulkMoveMutation.mutate({ invoiceIds: selectedInvoiceIds, documentType: 'quotation' })}
+                  >
+                    {bulkMoveMutation.isPending ? 'Moving…' : 'Move to Quotation'}
+                  </button>
+                  <button
+                    type="button"
+                    className="button button--secondary button--small"
+                    disabled={bulkMoveMutation.isPending}
+                    onClick={() => bulkMoveMutation.mutate({ invoiceIds: selectedInvoiceIds, documentType: 'proforma' })}
+                  >
+                    {bulkMoveMutation.isPending ? 'Moving…' : 'Move to Proforma'}
+                  </button>
+                </div>
+              </div>
+            ) : null}
+            <InvoicesTable
+              invoices={invoices}
+              currencyCode={activeCurrencyCode}
+              onRowClick={openPreview}
+              onEdit={handleEdit}
+              onDuplicate={handleDuplicate}
+              onRecordPayment={setPaymentInvoice}
+              onCreditNote={handleCreditNote}
+              onMoveToQuotation={(inv) => moveToQuotationMutation.mutate({ invoice: inv, documentType: 'quotation' })}
+              onMoveToProforma={(inv) => moveToQuotationMutation.mutate({ invoice: inv, documentType: 'proforma' })}
+              selectedIds={selectedInvoiceIds}
+              onToggleSelect={activeVoucherType === 'sales' ? (id) => {
+                setSelectedInvoiceIds((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
+              } : undefined}
+              onToggleSelectAll={activeVoucherType === 'sales' ? () => {
+                const selectable = invoices.filter((i) => i.status === 'active' && i.voucher_type === 'sales').map((i) => i.id);
+                const allSelected = selectable.length > 0 && selectable.every((id) => selectedInvoiceIds.includes(id));
+                setSelectedInvoiceIds(allSelected ? [] : selectable);
+              } : undefined}
+              onCancel={handleCancelRequest}
+              onRestore={handleRestore}
+            />
+          </>
         )}
       </section>
 

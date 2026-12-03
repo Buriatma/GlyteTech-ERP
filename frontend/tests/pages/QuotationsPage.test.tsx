@@ -1,7 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../src/components/ReceiptModal', () => ({ default: () => null }));
+
 import QuotationsPage from '../../src/pages/QuotationsPage';
 import { quotationQueryKeys } from '../../src/features/quotations/queryKeys';
 import type { PaginatedQuotations } from '../../src/types/api';

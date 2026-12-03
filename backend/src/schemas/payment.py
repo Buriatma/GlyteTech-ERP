@@ -92,6 +92,7 @@ class PaymentCreate(BaseModel):
     mode: str | None = None
     reference: str | None = None
     notes: str | None = None
+    proforma_quotation_id: int | None = None
     invoice_allocations: list[PaymentInvoiceAllocationCreate] = Field(default_factory=list)
 
     @field_validator("voucher_type")
@@ -128,6 +129,7 @@ class PaymentOut(BaseModel):
     mode: str | None = None
     reference: str | None = None
     notes: str | None = None
+    proforma_quotation_id: int | None = None
     financial_year_id: Optional[int] = None
     status: str = "active"
     warnings: List[str] = []

@@ -222,10 +222,16 @@ def list_products(
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
-    query = db.query(Product).filter(Product.company_id == active_company.id)
+    query = db.query(Product).filter(Product.company_id == active_company.id, Product.is_active.is_(True))
     if search.strip():
         term = contains_pattern(search)
-        query = query.filter(or_(Product.name.ilike(term, escape="\\"), Product.sku.ilike(term, escape="\\")))
+        query = query.filter(
+            or_(
+                Product.name.ilike(term, escape="\\"),
+                Product.sku.ilike(term, escape="\\"),
+                Product.hsn_sac.ilike(term, escape="\\"),
+            )
+        )
     if is_producable is not None:
         query = query.filter(Product.is_producable == is_producable)
     total = query.count()
@@ -451,97 +457,49 @@ def delete_product(
     if not product:
         raise HTTPException(status_code=404, detail=f"Product {product_id} not found")
 
-    has_invoice_items = (
-        db.query(InvoiceItem.id)
-        .join(Invoice, InvoiceItem.invoice_id == Invoice.id)
-        .filter(InvoiceItem.product_id == product_id, Invoice.company_id == active_company.id)
-        .first()
+    has_references = any(
+        [
+            db.query(InvoiceItem.id)
+            .join(Invoice, InvoiceItem.invoice_id == Invoice.id)
+            .filter(InvoiceItem.product_id == product_id, Invoice.company_id == active_company.id)
+            .first(),
+            db.query(CreditNoteItem.id)
+            .join(CreditNote, CreditNoteItem.credit_note_id == CreditNote.id)
+            .filter(CreditNoteItem.product_id == product_id, CreditNote.company_id == active_company.id)
+            .first(),
+            db.query(QuotationItem.id)
+            .join(Quotation, QuotationItem.quotation_id == Quotation.id)
+            .filter(QuotationItem.product_id == product_id, Quotation.company_id == active_company.id)
+            .first(),
+            db.query(DeliveryChallanItem.id)
+            .join(DeliveryChallan, DeliveryChallanItem.challan_id == DeliveryChallan.id)
+            .filter(DeliveryChallanItem.product_id == product_id, DeliveryChallan.company_id == active_company.id)
+            .first(),
+            db.query(ProductSerial.id)
+            .filter(ProductSerial.company_id == active_company.id, ProductSerial.product_id == product_id)
+            .first(),
+            db.query(MarketplaceListing.id)
+            .filter(MarketplaceListing.company_id == active_company.id, MarketplaceListing.product_id == product_id)
+            .first(),
+            db.query(MarketplaceProductLink.id)
+            .filter(MarketplaceProductLink.company_id == active_company.id, MarketplaceProductLink.product_id == product_id)
+            .first(),
+            db.query(MarketplaceOrderItem.id)
+            .join(MarketplaceOrder, MarketplaceOrderItem.order_id == MarketplaceOrder.id)
+            .filter(MarketplaceOrder.company_id == active_company.id, MarketplaceOrderItem.product_id == product_id)
+            .first(),
+            db.query(BillOfMaterial.id)
+            .filter(BillOfMaterial.company_id == active_company.id, BillOfMaterial.component_product_id == product_id, BillOfMaterial.product_id != product_id)
+            .first(),
+            db.query(ProductionTransaction.id)
+            .filter(ProductionTransaction.company_id == active_company.id, ProductionTransaction.product_id == product_id)
+            .first(),
+        ]
     )
-    if has_invoice_items:
-        raise HTTPException(status_code=400, detail="Cannot delete product linked to invoices")
-
-    # A cancelled note keeps its items (#800), even once its invoice is edited
-    # to drop the product.
-    has_credit_note_items = (
-        db.query(CreditNoteItem.id)
-        .join(CreditNote, CreditNoteItem.credit_note_id == CreditNote.id)
-        .filter(CreditNoteItem.product_id == product_id, CreditNote.company_id == active_company.id)
-        .first()
-    )
-    if has_credit_note_items:
-        raise HTTPException(status_code=400, detail="Cannot delete product linked to credit notes")
-
-    has_quotation_items = (
-        db.query(QuotationItem.id)
-        .join(Quotation, QuotationItem.quotation_id == Quotation.id)
-        .filter(QuotationItem.product_id == product_id, Quotation.company_id == active_company.id)
-        .first()
-    )
-    if has_quotation_items:
-        raise HTTPException(status_code=400, detail="Cannot delete product linked to quotations")
-
-    has_challan_items = (
-        db.query(DeliveryChallanItem.id)
-        .join(DeliveryChallan, DeliveryChallanItem.challan_id == DeliveryChallan.id)
-        .filter(DeliveryChallanItem.product_id == product_id, DeliveryChallan.company_id == active_company.id)
-        .first()
-    )
-    if has_challan_items:
-        raise HTTPException(status_code=400, detail="Cannot delete product linked to delivery challans")
-
-    has_serials = db.query(ProductSerial.id).filter(
-        ProductSerial.company_id == active_company.id,
-        ProductSerial.product_id == product_id,
-    ).first()
-    if has_serials:
-        raise HTTPException(status_code=400, detail="Cannot delete product with serial number records")
-
-    has_marketplace_listing = db.query(MarketplaceListing.id).filter(
-        MarketplaceListing.company_id == active_company.id,
-        MarketplaceListing.product_id == product_id,
-    ).first()
-    if has_marketplace_listing:
-        raise HTTPException(status_code=400, detail="Cannot delete product linked to marketplace listings")
-
-    has_marketplace_link = db.query(MarketplaceProductLink.id).filter(
-        MarketplaceProductLink.company_id == active_company.id,
-        MarketplaceProductLink.product_id == product_id,
-    ).first()
-    if has_marketplace_link:
-        raise HTTPException(status_code=400, detail="Cannot delete product linked to marketplace products")
-
-    has_marketplace_order = (
-        db.query(MarketplaceOrderItem.id)
-        .join(MarketplaceOrder, MarketplaceOrderItem.order_id == MarketplaceOrder.id)
-        .filter(MarketplaceOrder.company_id == active_company.id, MarketplaceOrderItem.product_id == product_id)
-        .first()
-    )
-    if has_marketplace_order:
-        raise HTTPException(status_code=400, detail="Cannot delete product linked to marketplace orders")
-
-    parent_products = (
-        db.query(Product.name)
-        .join(BillOfMaterial, BillOfMaterial.product_id == Product.id)
-        .filter(
-            BillOfMaterial.company_id == active_company.id,
-            BillOfMaterial.component_product_id == product_id,
-            BillOfMaterial.product_id != product_id,
-            Product.company_id == active_company.id,
-        )
-        .distinct()
-        .order_by(Product.name)
-        .all()
-    )
-    if parent_products:
-        names = ", ".join(name for (name,) in parent_products)
-        raise HTTPException(status_code=400, detail=f"Cannot delete product used in the bill of materials for: {names}")
-
-    has_production = db.query(ProductionTransaction.id).filter(
-        ProductionTransaction.company_id == active_company.id,
-        ProductionTransaction.product_id == product_id,
-    ).first()
-    if has_production:
-        raise HTTPException(status_code=400, detail="Cannot delete product with production history")
+    if has_references:
+        product.is_active = False
+        db.commit()
+        return {"message": "Product archived (kept on existing documents)", "archived": True}
 
     # A product's own recipe can go with it when there is no production history.
     db.query(BillOfMaterial).filter(
@@ -614,6 +572,7 @@ def _apply_catalogue_filters(
             or_(
                 Product.name.ilike(term, escape="\\"),
                 Product.sku.ilike(term, escape="\\"),
+                Product.hsn_sac.ilike(term, escape="\\"),
                 Product.id.in_(serial_subq),
             )
         )
@@ -704,7 +663,7 @@ def list_products_with_inventory(
             ),
         )
         .outerjoin(last_sold_subq, last_sold_subq.c.product_id == Product.id)
-        .filter(Product.company_id == active_company.id)
+        .filter(Product.company_id == active_company.id, Product.is_active.is_(True))
     )
 
     query = _apply_catalogue_filters(

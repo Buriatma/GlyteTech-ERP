@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Copy, CreditCard, FileMinus2, FileSignature, MoreVertical, Pencil, Printer, RotateCcw, XCircle } from 'lucide-react';
+import { Copy, CreditCard, FileMinus2, FileSignature, FileText, MoreVertical, Pencil, Printer, RotateCcw, XCircle } from 'lucide-react';
 import type { Invoice } from '../types/api';
 import formatCurrency from '../utils/formatting';
 import { formatInvoiceDateLabel } from '../utils/invoiceDueDate.ts';
@@ -15,6 +15,10 @@ interface InvoicesTableProps {
   onRecordPayment?: (invoice: Invoice) => void;
   onCreditNote?: (invoice: Invoice) => void;
   onMoveToQuotation?: (invoice: Invoice) => void;
+  onMoveToProforma?: (invoice: Invoice) => void;
+  selectedIds?: number[];
+  onToggleSelect?: (invoiceId: number) => void;
+  onToggleSelectAll?: () => void;
   onCancel?: (invoice: Invoice) => void;
   onRestore?: (invoice: Invoice) => void;
 }
@@ -28,6 +32,10 @@ export default function InvoicesTable({
   onRecordPayment,
   onCreditNote,
   onMoveToQuotation,
+  onMoveToProforma,
+  selectedIds = [],
+  onToggleSelect,
+  onToggleSelectAll,
   onCancel,
   onRestore,
 }: InvoicesTableProps) {
@@ -60,6 +68,16 @@ export default function InvoicesTable({
         <caption className="sr-only">Invoices</caption>
         <thead>
           <tr>
+            {onToggleSelect ? (
+              <th scope="col" style={{ width: '36px' }}>
+                <input
+                  type="checkbox"
+                  aria-label="Select all invoices on page"
+                  checked={invoices.some((i) => i.status === 'active' && i.voucher_type === 'sales') && invoices.filter((i) => i.status === 'active' && i.voucher_type === 'sales').every((i) => selectedIds.includes(i.id))}
+                  onChange={() => onToggleSelectAll?.()}
+                />
+              </th>
+            ) : null}
             <th scope="col">Invoice #</th>
             <th scope="col">Date</th>
             <th scope="col">Due</th>
@@ -83,6 +101,17 @@ export default function InvoicesTable({
                 onClick={() => onRowClick(invoice)}
                 className={isCancelled ? 'is-cancelled' : ''}
               >
+                {onToggleSelect ? (
+                  <td onClick={(e) => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${invoice.invoice_number}`}
+                      disabled={isCancelled || invoice.voucher_type !== 'sales'}
+                      checked={selectedIds.includes(invoice.id)}
+                      onChange={() => onToggleSelect(invoice.id)}
+                    />
+                  </td>
+                ) : null}
                 <td className="invoice-feed-table__invoice-number">
                   {invoice.invoice_number}
                 </td>
@@ -201,6 +230,19 @@ export default function InvoicesTable({
                               }}
                             >
                               <FileSignature size={14} /> Move to Quotation
+                            </button>
+                          ) : null}
+                          {!isCancelled && invoice.voucher_type === 'sales' && onMoveToProforma ? (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="table-action-menu__item"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                onMoveToProforma(invoice);
+                              }}
+                            >
+                              <FileText size={14} /> Move to Proforma
                             </button>
                           ) : null}
                           {!isCancelled && onCancel ? (
