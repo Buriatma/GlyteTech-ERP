@@ -26,6 +26,7 @@ export function useVersionCheck(): VersionCheck {
   const dismissed = useRef<string | null>(null);
 
   const check = useCallback(() => {
+    if (import.meta.env.DEV) return;
     if (inFlight.current) return;
     // Nobody is looking at a hidden tab, and it gets a check on the way back in.
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
