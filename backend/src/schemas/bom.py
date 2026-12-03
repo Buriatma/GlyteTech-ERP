@@ -1,8 +1,17 @@
+from decimal import ROUND_HALF_UP, Decimal
+
 from pydantic import BaseModel, Field, field_validator
 from typing import Optional
 from datetime import datetime
 
 from src.core.document_limits import QUANTITY_STORAGE_CUTOFF
+
+
+def _at_least_one_thousandth(value: float) -> float:
+    """The column holds 3 decimal places, so a smaller quantity would be saved as 0 and never used up."""
+    if Decimal(str(value)).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP) < Decimal("0.001"):
+        raise ValueError("Quantity must be at least 0.001")
+    return value
 
 
 class BOMComponentOut(BaseModel):
@@ -27,10 +36,14 @@ class BOMCreate(BaseModel):
     component_product_id: int
     quantity_required: float = Field(gt=0, lt=QUANTITY_STORAGE_CUTOFF, allow_inf_nan=False)
 
+    _minimum_quantity = field_validator("quantity_required")(_at_least_one_thousandth)
+
 
 class BOMUpdate(BaseModel):
     """Update a BOM entry"""
     quantity_required: float = Field(gt=0, lt=QUANTITY_STORAGE_CUTOFF, allow_inf_nan=False)
+
+    _minimum_quantity = field_validator("quantity_required")(_at_least_one_thousandth)
 
 
 class ProduceRequest(BaseModel):
