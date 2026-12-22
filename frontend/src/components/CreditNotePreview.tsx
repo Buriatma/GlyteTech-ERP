@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Ban, Download, ExternalLink, Printer, Share2 } from 'lucide-react';
+import { Ban, Download, ExternalLink, MessageCircle, Printer, Share2 } from 'lucide-react';
+import { sendDocumentViaWhatsApp } from '../utils/sendWhatsApp';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import api, { getApiErrorMessage } from '../api/client';
 import ShareModal from './ShareModal';
@@ -41,7 +42,10 @@ export default function CreditNotePreview({
 }: CreditNotePreviewProps) {
   const [showShareModal, setShowShareModal] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sendingWhatsApp, setSendingWhatsApp] = useState(false);
+  const [whatsappNotice, setWhatsappNotice] = useState<string | null>(null);
   const [paper, setPaper, requestPaper] = usePaperChoice();
+  const [selectedTemplate, setSelectedTemplate] = useState<string>('');
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [loadingPdf, setLoadingPdf] = useState(true);
   const [pdfError, setPdfError] = useState('');
@@ -70,7 +74,7 @@ export default function CreditNotePreview({
 
       try {
         const response = await api.get(`/credit-notes/${creditNoteId}/pdf`, {
-          params: { paper: requestPaper },
+          params: { paper: requestPaper, ...(selectedTemplate ? { template: selectedTemplate } : {}) },
           responseType: 'blob',
         });
         const nextUrl = window.URL.createObjectURL(response.data as Blob);
@@ -102,12 +106,12 @@ export default function CreditNotePreview({
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [creditNoteId, requestPaper]);
+  }, [creditNoteId, requestPaper, selectedTemplate]);
 
   const handleDownloadPdf = async () => {
     try {
       const response = await api.get(`/credit-notes/${creditNoteId}/pdf`, {
-        params: { paper: requestPaper },
+        params: { paper: requestPaper, ...(selectedTemplate ? { template: selectedTemplate } : {}) },
         responseType: 'blob',
       });
       const url = window.URL.createObjectURL(response.data as Blob);
@@ -143,7 +147,24 @@ export default function CreditNotePreview({
     <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="credit-note-preview-title">
       <div className="modal-panel modal-panel--invoice-preview">
         <PreviewToolbar
-          menuExtra={<PaperSizePicker value={paper} onChange={setPaper} />}
+          menuExtra={
+            <>
+              <select
+                className="select"
+                aria-label="Credit note PDF template"
+                value={selectedTemplate}
+                onChange={(e) => setSelectedTemplate(e.target.value)}
+                style={{ width: 'auto', minWidth: '150px', fontSize: '0.82rem' }}
+              >
+                <option value="">Company Default Template</option>
+                <option value="glytetech_innovations">GlyteTech Inovations</option>
+                <option value="glytetech_blue">GlyteTech Blue</option>
+                <option value="classic_gst">Classic GST</option>
+                <option value="custom">Custom Builder</option>
+              </select>
+              <PaperSizePicker value={paper} onChange={setPaper} />
+            </>
+          }
           eyebrow={`${nounAtStart} preview`}
           titleId="credit-note-preview-title"
           title={`${documentLabel} ${label}`}
@@ -156,6 +177,25 @@ export default function CreditNotePreview({
             title: `Share a link to this ${noun}`,
           } : downloadAction}
           secondary={[
+            {
+              label: sendingWhatsApp ? 'Sending…' : 'WhatsApp',
+              icon: <MessageCircle size={16} aria-hidden="true" />,
+              onClick: async () => {
+                setSendingWhatsApp(true);
+                setWhatsappNotice(null);
+                try {
+                  await sendDocumentViaWhatsApp(`/credit-notes/${creditNoteId}/send-whatsapp`, {
+                    params: { paper: requestPaper, template: selectedTemplate || undefined },
+                    onSuccess: setWhatsappNotice,
+                    onError,
+                  });
+                } finally {
+                  setSendingWhatsApp(false);
+                }
+              },
+              disabled: sendingWhatsApp,
+              title: `Send ${noun} PDF via WhatsApp`,
+            },
             {
               label: 'Print',
               icon: <Printer size={16} aria-hidden="true" />,
@@ -185,6 +225,8 @@ export default function CreditNotePreview({
           onClose={onClose}
           closeLabel={`Close ${noun} preview`}
         />
+
+        {whatsappNotice ? <div className="banner banner--success">{whatsappNotice}</div> : null}
 
         <div className="invoice-pdf-viewer" aria-live="polite">
           {loadingPdf ? <p className="muted-text">Loading PDF preview...</p> : null}

@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from src.api.deps import get_active_company, get_current_user, get_db
+from src.api.deps import get_tenant_db, get_active_company, get_current_user, get_db
 from src.models.company import CompanyProfile
 from src.models.journal_entry import JournalEntry
 from src.models.user import User
@@ -38,7 +38,7 @@ class JournalEntryOut(BaseModel):
 
 @router.get("/", response_model=list[JournalEntryOut])
 def list_journal_entries(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     company: CompanyProfile = Depends(get_active_company),
 ):
@@ -53,7 +53,7 @@ def list_journal_entries(
 @router.post("/", response_model=JournalEntryOut, status_code=201)
 def create_journal_entry(
     payload: JournalEntryIn,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     company: CompanyProfile = Depends(get_active_company),
 ):
@@ -78,7 +78,7 @@ def create_journal_entry(
 @router.delete("/{entry_id}", status_code=204)
 def delete_journal_entry(
     entry_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     company: CompanyProfile = Depends(get_active_company),
 ):

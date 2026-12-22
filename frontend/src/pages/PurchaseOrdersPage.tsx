@@ -1,8 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { CheckCircle2, FileText, Plus, Trash2 } from 'lucide-react';
+import { CheckCircle2, FileText, LayoutGrid, Plus, Table as TableIcon, Trash2 } from 'lucide-react';
 import api, { getApiErrorMessage } from '../api/client';
 import StatusToasts from '../components/StatusToasts';
+import DatePickerInput from '../components/DatePickerInput';
+import LedgerCombobox from '../components/LedgerCombobox';
+import LedgerQuickCreateModal from './invoices/components/LedgerQuickCreateModal';
+import ProductQuickCreateModal from './invoices/components/ProductQuickCreateModal';
 import type { InventoryRow, Ledger, Product } from '../types/api';
 
 interface POItem {
@@ -44,8 +48,16 @@ export default function PurchaseOrdersPage() {
   const [success, setSuccess] = useState('');
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [quickLedgerOpen, setQuickLedgerOpen] = useState(false);
+  const [quickProductOpen, setQuickProductOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [selectedProductId, setSelectedProductId] = useState('');
+  const [poSearch, setPoSearch] = useState('');
+  const [filterLedgerId, setFilterLedgerId] = useState<number | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'draft' | 'sent' | 'received'>('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [viewType, setViewType] = useState<'card' | 'table'>('card');
   const [form, setForm] = useState({
     ledger_id: '',
     supplier_name: '',
@@ -189,6 +201,22 @@ export default function PurchaseOrdersPage() {
     }
   };
 
+  const filteredOrders = useMemo(() => {
+    const q = poSearch.trim().toLowerCase();
+    return orders.filter((po) => {
+      if (statusFilter !== 'all' && po.status !== statusFilter) return false;
+      if (filterLedgerId !== null && po.ledger_id !== filterLedgerId) return false;
+      const d = (po.expected_date || '').slice(0, 10);
+      if (dateFrom && (!d || d < dateFrom)) return false;
+      if (dateTo && (!d || d > dateTo)) return false;
+      if (q) {
+        const hay = `${po.po_number} ${po.supplier_name} ${po.supplier_phone || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [orders, poSearch, filterLedgerId, statusFilter, dateFrom, dateTo]);
+
   return (
     <div className="page-grid">
       <section className="page-hero">
@@ -210,10 +238,189 @@ export default function PurchaseOrdersPage() {
       <StatusToasts error={error} success={success} onClearError={() => setError('')} onClearSuccess={() => setSuccess('')} />
 
       <section className="panel stack">
+        <div className="invoice-feed-view__toolbar">
+          <input
+            type="text"
+            className="input invoice-feed-view__search"
+            placeholder="Search PO # or supplier..."
+            aria-label="Search purchase orders"
+            value={poSearch}
+            onChange={(e) => setPoSearch(e.target.value)}
+          />
+          <div className="invoice-feed-view__toolbar-actions">
+            <div role="tablist" aria-label="View format" className="invoice-feed-view__view-toggle">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewType === 'card'}
+                onClick={() => setViewType('card')}
+                className={`button button--small ${viewType === 'card' ? 'button--primary' : 'button--ghost'}`}
+              >
+                <LayoutGrid size={16} />
+                Card
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewType === 'table'}
+                onClick={() => setViewType('table')}
+                className={`button button--small ${viewType === 'table' ? 'button--primary' : 'button--ghost'}`}
+              >
+                <TableIcon size={16} />
+                Table
+              </button>
+            </div>
+            {(poSearch || filterLedgerId !== null || statusFilter !== 'all' || dateFrom || dateTo) ? (
+              <button
+                type="button"
+                className="button button--ghost button--small"
+                onClick={() => {
+                  setPoSearch('');
+                  setFilterLedgerId(null);
+                  setStatusFilter('all');
+                  setDateFrom('');
+                  setDateTo('');
+                }}
+              >
+                Reset
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="invoice-feed-top-filters">
+          <div className="invoice-feed-view__field invoice-feed-top-filters__customer">
+            <label className="invoice-feed-view__field-label" htmlFor="po-filter-supplier">Supplier / Vendor</label>
+            <LedgerCombobox
+              id="po-filter-supplier"
+              ledgers={ledgers}
+              value={filterLedgerId ? String(filterLedgerId) : ''}
+              onChange={(val) => setFilterLedgerId(val ? Number(val) : null)}
+              onClear={() => setFilterLedgerId(null)}
+              placeholder="All suppliers — type to search..."
+              emptyPlaceholder="All suppliers"
+              keepEnabledWhenEmpty
+            />
+          </div>
+
+          <div className="invoice-feed-view__field">
+            <span className="invoice-feed-view__field-label">Status</span>
+            <div className="invoice-feed-top-filters__pills" role="group" aria-label="Filter by status">
+              {([
+                { id: 'all', label: 'All' },
+                { id: 'draft', label: 'Draft' },
+                { id: 'sent', label: 'Sent' },
+                { id: 'received', label: 'Received' },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`button button--small ${statusFilter === opt.id ? 'button--primary' : 'button--ghost'}`}
+                  onClick={() => setStatusFilter(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="invoice-feed-top-filters__dates">
+            <div className="invoice-feed-view__field">
+              <label className="invoice-feed-view__field-label" htmlFor="po-from-date">Expected from</label>
+              <DatePickerInput
+                id="po-from-date"
+                ariaLabel="Expected from date"
+                value={dateFrom}
+                max={dateTo || undefined}
+                onChange={setDateFrom}
+              />
+            </div>
+            <div className="invoice-feed-view__field">
+              <label className="invoice-feed-view__field-label" htmlFor="po-to-date">Expected to</label>
+              <DatePickerInput
+                id="po-to-date"
+                ariaLabel="Expected to date"
+                value={dateTo}
+                min={dateFrom || undefined}
+                onChange={setDateTo}
+              />
+            </div>
+          </div>
+        </div>
+
         {loading ? (
           <div className="empty-state">Loading purchase orders…</div>
-        ) : orders.length === 0 ? (
-          <div className="empty-state">No purchase orders yet. Click <strong>New Purchase Order</strong> to order from a vendor.</div>
+        ) : filteredOrders.length === 0 ? (
+          <div className="empty-state">
+            {orders.length === 0
+              ? <>No purchase orders yet. Click <strong>New Purchase Order</strong> to order from a vendor.</>
+              : 'No purchase orders match the current filters.'}
+          </div>
+        ) : viewType === 'card' ? (
+          <div className="invoice-feed-view__card-list">
+            {filteredOrders.map((po) => {
+              const isDraft = po.status === 'draft';
+              const isCancelled = po.status === 'cancelled';
+              return (
+                <article
+                  key={po.id}
+                  className={`invoice-compact-card invoice-compact-card--purchase ${isCancelled ? 'invoice-compact-card--cancelled' : ''}`}
+                >
+                  <div className="invoice-compact-card__grid">
+                    <div className="invoice-compact-card__main">
+                      <div className="invoice-compact-card__head">
+                        <div className="invoice-compact-card__title">
+                          <h3 className="invoice-compact-card__ledger">{po.supplier_name}</h3>
+                          <p className="invoice-compact-card__meta invoice-compact-card__number">{po.po_number}</p>
+                        </div>
+                        <div className="invoice-compact-card__badges">
+                          <span className={`invoice-feed-table__status ${isDraft ? 'invoice-feed-table__status--draft' : isCancelled ? 'invoice-feed-table__status--cancelled' : 'invoice-feed-table__status--active'}`}>
+                            {po.status}
+                          </span>
+                          <span className="invoice-type-badge invoice-type-badge--purchase">PO</span>
+                        </div>
+                      </div>
+                      <div className="invoice-compact-card__details">
+                        {po.supplier_phone ? <p className="invoice-compact-card__meta">{po.supplier_phone}</p> : null}
+                        <p className="invoice-compact-card__meta">Expected: {po.expected_date || '—'}</p>
+                      </div>
+                    </div>
+                    <div className="invoice-compact-card__items">
+                      <div className="invoice-compact-card__items-count">{po.items_json?.length || 0} items</div>
+                      <div className="invoice-compact-card__items-list">
+                        {(po.items_json ?? []).slice(0, 3).map((it, idx) => (
+                          <div key={idx} className="invoice-compact-card__item">
+                            {it.name} x{it.qty}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="invoice-compact-card__side">
+                      <div>
+                        <div className="invoice-compact-card__meta">Total</div>
+                        <div className="invoice-compact-card__amount invoice-compact-card__amount--purchase">
+                          ₹{Number(po.total_amount || 0).toFixed(2)}
+                        </div>
+                      </div>
+                      <div className="invoice-compact-card__actions">
+                        {po.status !== 'received' && (
+                          <button type="button" className="button button--ghost button--small" onClick={() => void handleReceiveAndBill(po, false)}>
+                            <CheckCircle2 size={14} /> Receive Stock
+                          </button>
+                        )}
+                        <button type="button" className="button button--primary button--small" onClick={() => void handleReceiveAndBill(po, true)}>
+                          <FileText size={14} /> Convert to Bill
+                        </button>
+                        <button type="button" className="button button--ghost button--icon button--danger-text" onClick={() => void handleDelete(po)} title="Delete PO">
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
         ) : (
           <div className="table-wrap">
             <table className="data-table">
@@ -229,7 +436,7 @@ export default function PurchaseOrdersPage() {
                 </tr>
               </thead>
               <tbody>
-                {orders.map((po) => (
+                {filteredOrders.map((po) => (
                   <tr key={po.id}>
                     <td><strong>{po.po_number}</strong></td>
                     <td>
@@ -239,7 +446,11 @@ export default function PurchaseOrdersPage() {
                     <td>{po.items_json?.length || 0} items</td>
                     <td>{po.expected_date || '—'}</td>
                     <td><strong>₹{Number(po.total_amount || 0).toFixed(2)}</strong></td>
-                    <td><span className="status-badge">{po.status}</span></td>
+                    <td>
+                      <span className={`invoice-feed-table__status ${po.status === 'draft' ? 'invoice-feed-table__status--draft' : po.status === 'cancelled' ? 'invoice-feed-table__status--cancelled' : 'invoice-feed-table__status--active'}`}>
+                        {po.status}
+                      </span>
+                    </td>
                     <td style={{ textAlign: 'right' }}>
                       <div className="button-row" style={{ justifyContent: 'flex-end' }}>
                         {po.status !== 'received' && (
@@ -273,7 +484,12 @@ export default function PurchaseOrdersPage() {
             <form onSubmit={handleCreate} className="stack">
               <div className="field-grid">
                 <div className="field field--full">
-                  <label htmlFor="po-vendor">Select Official Vendor / Supplier</label>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <label htmlFor="po-vendor">Select Official Vendor / Supplier</label>
+                    <button type="button" className="button button--ghost button--small" onClick={() => setQuickLedgerOpen(true)}>
+                      + New Supplier
+                    </button>
+                  </div>
                   <select id="po-vendor" value={form.ledger_id} onChange={(e) => handleSelectVendor(e.target.value)}>
                     <option value="">— Select or enter manually —</option>
                     {ledgers.map((l) => (
@@ -299,6 +515,7 @@ export default function PurchaseOrdersPage() {
                       ))}
                     </select>
                     <button type="button" className="button button--ghost" onClick={handleAddProduct}>Add</button>
+                    <button type="button" className="button button--ghost" onClick={() => setQuickProductOpen(true)}>+ New Product</button>
                   </div>
                   {form.items.length > 0 && (
                     <div className="table-wrap" style={{ marginTop: '8px' }}>
@@ -344,6 +561,27 @@ export default function PurchaseOrdersPage() {
           </div>
         </div>
       )}
+      <LedgerQuickCreateModal
+        voucherType="purchase"
+        open={quickLedgerOpen}
+        onClose={() => setQuickLedgerOpen(false)}
+        onCreated={(created) => {
+          setLedgers((prev) => [...prev, created as unknown as Ledger]);
+          setForm((prev) => ({ ...prev, ledger_id: String(created.id), supplier_name: created.name }));
+        }}
+      />
+      <ProductQuickCreateModal
+        countsStockByDefault={false}
+        open={quickProductOpen}
+        onClose={() => setQuickProductOpen(false)}
+        onCreated={(created) => {
+          setProducts((prev) => [...prev, created]);
+          setForm((prev) => ({
+            ...prev,
+            items: [...prev.items, { product_id: created.id, name: created.name, qty: 1, rate: Number(created.price ?? 0) }],
+          }));
+        }}
+      />
     </div>
   );
 }

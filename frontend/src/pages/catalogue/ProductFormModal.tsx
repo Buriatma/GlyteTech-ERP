@@ -9,6 +9,7 @@ import SerialChips from '../invoices/components/SerialChips';
 import type { CatalogueRow } from './types';
 import GstRateSelect from './GstRateSelect';
 import HsnLookupField from '../../components/HsnLookupField';
+import { searchHsnCodes } from '../../utils/hsnCodes';
 import {
   NO_STOCK_SAVED_NOTE,
   NO_STOCK_WARNING,
@@ -504,7 +505,12 @@ export default function ProductFormModal({
                 inputMode="numeric"
                 value={form.hsn_sac}
                 onChange={(e) => {
-                  update('hsn_sac', e.target.value);
+                  const val = e.target.value;
+                  update('hsn_sac', val);
+                  if (val.trim().length >= 4 && form.gst_rate === '') {
+                    const exact = searchHsnCodes(val.trim()).find((c) => c.code === val.trim());
+                    if (exact) update('gst_rate', String(exact.gstRate));
+                  }
                   setError(errorAfterHsnEdit);
                 }}
               />
@@ -512,9 +518,7 @@ export default function ProductFormModal({
               <HsnLookupField
                 onSelect={(entry) => {
                   update('hsn_sac', entry.code);
-                  if (form.gst_rate === '') {
-                    update('gst_rate', String(entry.gstRate));
-                  }
+                  update('gst_rate', String(entry.gstRate));
                   setError(errorAfterHsnEdit);
                 }}
               />

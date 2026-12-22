@@ -30,6 +30,21 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = ENVIRONMENT
     SMTP_ENCRYPTION_KEY: str | None = None
     MCP_API_TOKEN: str | None = None
+    RAZORPAY_KEY_ID: str | None = None
+    RAZORPAY_KEY_SECRET: str | None = None
+    RAZORPAY_WEBHOOK_SECRET: str | None = None
+    STRIPE_SECRET_KEY: str | None = None
+    STRIPE_WEBHOOK_SECRET: str | None = None
+    WHATSAPP_GATEWAY_URL: str | None = None
+    WHATSAPP_GATEWAY_SECRET: str | None = None
+    READ_DATABASE_URL: str | None = None
+    REDIS_URL: str | None = None
+    RATE_LIMIT_LOGIN_PER_MIN: int = 20
+    S3_ENDPOINT_URL: str | None = None
+    S3_BUCKET: str | None = None
+    S3_ACCESS_KEY_ID: str | None = None
+    S3_SECRET_ACCESS_KEY: str | None = None
+    S3_REGION: str = "auto"
     # Declared as real fields, not read via getattr: `extra = "ignore"` below means
     # an undeclared name resolves to nothing at all, so a getattr fallback would
     # silently return None forever.
@@ -181,6 +196,7 @@ class Settings(BaseSettings):
     # marketplace sync-all. Empty means nobody. Single-tenant deployments ignore
     # it and keep their usual admin role checks.
     PLATFORM_ADMIN_EMAILS: str = ""
+    PLATFORM_ADMIN_ALLOWED_IPS: str = ""
 
     @property
     def MCP_RESOURCE_URI(self) -> str:

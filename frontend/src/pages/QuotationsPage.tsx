@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Ban, Check, Copy, CreditCard, FileText, Pencil, Plus, RotateCcw, X } from 'lucide-react';
+import { Ban, Check, Copy, CreditCard, FileText, LayoutGrid, Pencil, Plus, RotateCcw, Table as TableIcon, X } from 'lucide-react';
 import { getApiErrorMessage } from '../api/client';
 import ConfirmDialog from '../components/ConfirmDialog';
 import EmptyState from '../components/EmptyState';
@@ -13,6 +13,9 @@ import QuotationsTable from '../components/QuotationsTable';
 import ReceiptModal from '../components/ReceiptModal';
 import SearchInput from '../components/SearchInput';
 import StatusToasts from '../components/StatusToasts';
+import DatePickerInput from '../components/DatePickerInput';
+import LedgerCombobox from '../components/LedgerCombobox';
+import { fetchLedgers } from '../features/invoices/api';
 import {
   cancelQuotation,
   duplicateQuotation,
@@ -75,6 +78,15 @@ export default function QuotationsPage({ forcedDocumentType }: { forcedDocumentT
   const [previewing, setPreviewing] = useState<Quotation | null>(null);
   const [statusAction, setStatusAction] = useState<StatusAction | null>(null);
   const [statusNote, setStatusNote] = useState('');
+  const [selectedLedgerId, setSelectedLedgerId] = useState<number | null>(null);
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [viewType, setViewType] = useState<'card' | 'table'>('card');
+
+  const ledgersQuery = useQuery({
+    queryKey: ['ledgers', 'lookup'],
+    queryFn: fetchLedgers,
+  });
   const [cancelling, setCancelling] = useState<Quotation | null>(null);
   const [advanceProforma, setAdvanceProforma] = useState<Quotation | null>(null);
   const [error, setError] = useState('');
@@ -167,6 +179,14 @@ export default function QuotationsPage({ forcedDocumentType }: { forcedDocumentT
     navigate(`/invoices?from_quotation=${quotation.id}`);
   }
 
+  function handleInlineStatusChange(quotation: Quotation, target: QuotationSettableStatus | 'cancelled') {
+    if (target === 'cancelled') {
+      setCancelling(quotation);
+      return;
+    }
+    statusMutation.mutate({ quotation, status: target, note: '' });
+  }
+
   function menuActionsFor(quotation: Quotation): PreviewAction[] {
     const allowed = allowedQuotationActions(quotation);
     const actions: PreviewAction[] = [];
@@ -224,8 +244,17 @@ export default function QuotationsPage({ forcedDocumentType }: { forcedDocumentT
     return actions;
   }
 
-  const rows = listQuery.data?.items ?? [];
-  const noFilters = !status && !documentType && !search;
+  const allRows = listQuery.data?.items ?? [];
+  const rows = useMemo(() => {
+    return allRows.filter((q) => {
+      if (selectedLedgerId !== null && q.ledger_id !== selectedLedgerId) return false;
+      const d = (q.quotation_date || '').slice(0, 10);
+      if (dateFrom && d && d < dateFrom) return false;
+      if (dateTo && d && d > dateTo) return false;
+      return true;
+    });
+  }, [allRows, selectedLedgerId, dateFrom, dateTo]);
+  const noFilters = !status && !documentType && !search && selectedLedgerId === null && !dateFrom && !dateTo;
 
   return (
     <div className="page-grid">
@@ -265,7 +294,8 @@ export default function QuotationsPage({ forcedDocumentType }: { forcedDocumentT
 
       <section className="content-grid content-grid--single">
         <article className="panel stack">
-          <div className="button-row" style={{ flexWrap: 'wrap' }} role="group" aria-label="Filter by status">
+          <div className="panel__header">
+            <div className="button-row" style={{ flexWrap: 'wrap' }} role="group" aria-label="Filter by status">
             <button
               type="button"
               className={`button ${!status ? 'button--secondary' : 'button--ghost'}`}
@@ -286,6 +316,29 @@ export default function QuotationsPage({ forcedDocumentType }: { forcedDocumentT
                 {chip.label}{counts[chip.value] ? ` (${counts[chip.value]})` : ''}
               </button>
             ))}
+            </div>
+            <div role="tablist" aria-label="View format" className="invoice-feed-view__view-toggle">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewType === 'card'}
+                onClick={() => setViewType('card')}
+                className={`button button--small ${viewType === 'card' ? 'button--primary' : 'button--ghost'}`}
+              >
+                <LayoutGrid size={16} />
+                Card
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewType === 'table'}
+                onClick={() => setViewType('table')}
+                className={`button button--small ${viewType === 'table' ? 'button--primary' : 'button--ghost'}`}
+              >
+                <TableIcon size={16} />
+                Table
+              </button>
+            </div>
           </div>
 
           <div className="field-grid">
@@ -319,6 +372,60 @@ export default function QuotationsPage({ forcedDocumentType }: { forcedDocumentT
             ) : null}
           </div>
 
+          <div className="invoice-feed-top-filters">
+            <div className="invoice-feed-view__field invoice-feed-top-filters__customer">
+              <label className="invoice-feed-view__field-label" htmlFor="quotation-filter-customer">Customer / Party</label>
+              <LedgerCombobox
+                id="quotation-filter-customer"
+                ledgers={ledgersQuery.data ?? []}
+                value={selectedLedgerId ? String(selectedLedgerId) : ''}
+                onChange={(val) => setSelectedLedgerId(val ? Number(val) : null)}
+                onClear={() => setSelectedLedgerId(null)}
+                placeholder="All customers — type to search..."
+                emptyPlaceholder="All customers"
+                keepEnabledWhenEmpty
+              />
+            </div>
+
+            <div className="invoice-feed-top-filters__dates">
+              <div className="invoice-feed-view__field">
+                <label className="invoice-feed-view__field-label" htmlFor="quotation-from-date">From date</label>
+                <DatePickerInput
+                  id="quotation-from-date"
+                  ariaLabel="From date"
+                  value={dateFrom}
+                  max={dateTo || undefined}
+                  onChange={setDateFrom}
+                />
+              </div>
+              <div className="invoice-feed-view__field">
+                <label className="invoice-feed-view__field-label" htmlFor="quotation-to-date">To date</label>
+                <DatePickerInput
+                  id="quotation-to-date"
+                  ariaLabel="To date"
+                  value={dateTo}
+                  min={dateFrom || undefined}
+                  onChange={setDateTo}
+                />
+              </div>
+            </div>
+
+            {(selectedLedgerId !== null || dateFrom || dateTo || status || search) ? (
+              <button
+                type="button"
+                className="button button--ghost button--small"
+                onClick={() => {
+                  setSelectedLedgerId(null);
+                  setDateFrom('');
+                  setDateTo('');
+                  setSearchParams({}, { replace: true });
+                }}
+              >
+                Reset
+              </button>
+            ) : null}
+          </div>
+
           {listQuery.isLoading ? <LoadingState message={`Loading ${docPluralLabel.toLowerCase()}…`} /> : null}
 
           {showQuotationsEmptyState({ isLoading: listQuery.isLoading, isError: listQuery.isError, rowCount: rows.length }) ? (
@@ -330,16 +437,113 @@ export default function QuotationsPage({ forcedDocumentType }: { forcedDocumentT
           ) : null}
 
           {rows.length > 0 ? (
-            <QuotationsTable
-              quotations={rows}
-              onOpen={setPreviewing}
-              onConvert={convert}
-              onUpgradeToProforma={(q) => upgradeMutation.mutate(q)}
-              onRecordAdvance={(q) => setAdvanceProforma(q)}
-              onStatusChange={(quotation, target) => statusMutation.mutate({ quotation, status: target, note: '' })}
-              statusChangingId={statusMutation.isPending ? statusMutation.variables?.quotation.id ?? null : null}
-              hideTypeColumn={Boolean(forcedDocumentType)}
-            />
+            viewType === 'card' ? (
+              <div className="invoice-feed-view__card-list">
+                {rows.map((q) => {
+                  const isCancelled = q.display_status === 'cancelled';
+                  const allowed = allowedQuotationActions(q);
+                  return (
+                    <article
+                      key={q.id}
+                      className={`invoice-compact-card invoice-compact-card--sales ${isCancelled ? 'invoice-compact-card--cancelled' : ''}`}
+                    >
+                      <div className="invoice-compact-card__grid">
+                        <div className="invoice-compact-card__main">
+                          <div className="invoice-compact-card__head">
+                            <div className="invoice-compact-card__title">
+                              <h3 className="invoice-compact-card__ledger">{q.ledger_name || 'Unknown Party'}</h3>
+                              <p className="invoice-compact-card__meta invoice-compact-card__number">{q.quotation_number}</p>
+                            </div>
+                            <div className="invoice-compact-card__badges">
+                              {q.status === 'open' || q.status === 'accepted' || q.status === 'declined' ? (
+                                <select
+                                  className="select"
+                                  aria-label={`Status for ${q.quotation_number}`}
+                                  value={q.status}
+                                  disabled={statusMutation.isPending && statusMutation.variables?.quotation.id === q.id}
+                                  onChange={(event) => handleInlineStatusChange(q, event.target.value as QuotationSettableStatus | 'cancelled')}
+                                  style={{ minWidth: '115px', padding: '4px 8px', fontSize: '0.82rem' }}
+                                >
+                                  <option value="open">
+                                    {q.display_status === 'expired' ? 'Open (Expired)' : QUOTATION_STATUS_LABELS.open}
+                                  </option>
+                                  <option value="accepted">{QUOTATION_STATUS_LABELS.accepted}</option>
+                                  <option value="declined">{QUOTATION_STATUS_LABELS.declined}</option>
+                                  {allowed.includes('cancel') ? (
+                                    <option value="cancelled">{QUOTATION_STATUS_LABELS.cancelled}</option>
+                                  ) : null}
+                                </select>
+                              ) : (
+                                <span className={`invoice-feed-table__status ${isCancelled ? 'invoice-feed-table__status--cancelled' : 'invoice-feed-table__status--active'}`}>
+                                  {QUOTATION_STATUS_LABELS[q.display_status]}
+                                </span>
+                              )}
+                              <span className="invoice-type-badge invoice-type-badge--sales">
+                                {QUOTATION_DOCUMENT_LABELS[q.document_type]}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="invoice-compact-card__details">
+                            <p className="invoice-compact-card__meta">Date: {formatDate(q.quotation_date)}</p>
+                            {q.valid_until ? <p className="invoice-compact-card__meta">Valid until: {formatDate(q.valid_until)}</p> : null}
+                          </div>
+                        </div>
+                        <div className="invoice-compact-card__items">
+                          <div className="invoice-compact-card__items-count">{q.items?.length ?? 0} {(q.items?.length ?? 0) === 1 ? 'item' : 'items'}</div>
+                          <div className="invoice-compact-card__items-list">
+                            {(q.items ?? []).slice(0, 3).map((it, idx) => (
+                              <div key={idx} className="invoice-compact-card__item">
+                                {it.product_name || `Product #${it.product_id}`} x{it.quantity}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="invoice-compact-card__side">
+                          <div>
+                            <div className="invoice-compact-card__meta">Total</div>
+                            <div className="invoice-compact-card__amount invoice-compact-card__amount--sales">
+                              {formatCurrency(q.total_amount, q.company_currency_code || 'INR')}
+                            </div>
+                          </div>
+                          <div className="invoice-compact-card__actions">
+                            {allowed.includes('convert') ? (
+                              <button type="button" className="button button--secondary button--small" onClick={() => convert(q)}>
+                                Convert to invoice
+                              </button>
+                            ) : null}
+                            <button type="button" className="button button--ghost button--small" onClick={() => setPreviewing(q)}>
+                              View
+                            </button>
+                            {allowed.includes('edit') ? (
+                              <button
+                                type="button"
+                                className="button button--ghost button--icon"
+                                title="Edit"
+                                aria-label={`Edit ${q.quotation_number}`}
+                                onClick={() => navigate(`/invoices?edit_quotation=${q.id}`)}
+                              >
+                                <Pencil size={16} aria-hidden="true" />
+                              </button>
+                            ) : null}
+                          </div>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            ) : (
+              <QuotationsTable
+                quotations={rows}
+                onOpen={setPreviewing}
+                onConvert={convert}
+                onUpgradeToProforma={(q) => upgradeMutation.mutate(q)}
+                onRecordAdvance={(q) => setAdvanceProforma(q)}
+                onStatusChange={handleInlineStatusChange}
+                statusChangingId={statusMutation.isPending ? statusMutation.variables?.quotation.id ?? null : null}
+                hideTypeColumn={Boolean(forcedDocumentType)}
+              />
+            )
           ) : null}
 
           {listQuery.data && listQuery.data.total_pages > 1 ? (

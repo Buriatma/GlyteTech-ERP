@@ -78,8 +78,9 @@ def _build_day_book_html(
     company_name = _e(company.name) if company else "Company"
     company_address = _e(company.address) if company else ""
     company_gst = f"GSTIN: {_e(company.gst)}" if company and company.gst else ""
+    company_cin = f"CIN: {_e(getattr(company, 'cin', None))}" if company and getattr(company, "cin", None) else ""
     company_phone = f"Phone: {_e(company.phone_number)}" if company and company.phone_number else ""
-    company_details = " &middot; ".join(p for p in [company_gst, company_phone] if p)
+    company_details = " &middot; ".join(p for p in [company_gst, company_cin, company_phone] if p)
 
     closing_balance = total_debit - total_credit
 
@@ -322,8 +323,9 @@ def _build_statement_html(
     company_name = _e(company.name) if company else "Company"
     company_address = _e(company.address) if company else ""
     company_gst = f"GSTIN: {_e(company.gst)}" if company and company.gst else ""
+    company_cin = f"CIN: {_e(getattr(company, 'cin', None))}" if company and getattr(company, "cin", None) else ""
     company_phone = f"Phone: {_e(company.phone_number)}" if company and company.phone_number else ""
-    company_details = " &middot; ".join(p for p in [company_gst, company_phone] if p)
+    company_details = " &middot; ".join(p for p in [company_gst, company_cin, company_phone] if p)
     company_email = f"Email: {_e(company.email)}" if company and company.email else ""
     company_website = f"Web: {_e(company.website)}" if company and company.website else ""
     company_contact = " &middot; ".join(p for p in [company_email, company_website] if p)

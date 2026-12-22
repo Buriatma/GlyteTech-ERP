@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Palette, Trash2, Upload } from 'lucide-react';
 import { getApiErrorMessage } from '../api/client';
 import { removeSignature, uploadSignature } from '../api/company';
@@ -12,6 +12,7 @@ const TEMPLATE_OPTIONS: Array<{
 }> = [
   { id: 'glytetech_innovations', name: 'GlyteTech Inovations', subtitle: 'Emerald green ERPNext-style GST layout' },
   { id: 'glytetech_blue', name: 'GlyteTech', subtitle: 'Royal blue ERPNext-style GST layout' },
+  { id: 'tally_classic', name: 'Tally Classic (ERP 9 / Prime)', subtitle: 'Exact Tally Tax Invoice grid, HSN summary & bank block' },
   { id: 'classic_gst', name: 'Classic GST', subtitle: 'Boxed tax grid & HSN summary' },
   { id: 'modern_minimal', name: 'Modern Minimal', subtitle: 'Clean whitespace & accent bar' },
   { id: 'compact_thermal', name: 'Compact Thermal', subtitle: 'Receipt-ready 58mm / 80mm' },
@@ -21,15 +22,26 @@ const TEMPLATE_OPTIONS: Array<{
 
 const MAX_SIG_BYTES = 100 * 1024;
 
+interface PdfCustomConfig {
+  title?: string;
+  footer?: string;
+  show_logo?: boolean;
+  show_gstin?: boolean;
+  show_hsn?: boolean;
+  show_signature?: boolean;
+}
+
 interface PdfTemplatePickerCardProps {
   companyName: string;
   logoUrl: string | null;
   signatureUrl: string | null;
   template: PdfTemplate;
   accentColor: string;
+  customConfig?: PdfCustomConfig | null;
+  allowGlyteTechTemplates?: boolean;
   onTemplateChange: (template: PdfTemplate) => void;
   onAccentChange: (color: string) => void;
-  onSaveTemplate: (template: PdfTemplate, accentColor: string) => Promise<void>;
+  onSaveTemplate: (template: PdfTemplate, accentColor: string, customConfig?: PdfCustomConfig) => Promise<void>;
   onSignatureChanged: () => void;
 }
 
@@ -39,6 +51,8 @@ export default function PdfTemplatePickerCard({
   signatureUrl,
   template,
   accentColor,
+  customConfig,
+  allowGlyteTechTemplates = false,
   onTemplateChange,
   onAccentChange,
   onSaveTemplate,
@@ -49,19 +63,36 @@ export default function PdfTemplatePickerCard({
   const [uploadingSig, setUploadingSig] = useState(false);
   const [removingSig, setRemovingSig] = useState(false);
   const [status, setStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [customTitle, setCustomTitle] = useState('TAX INVOICE');
-  const [customFooter, setCustomFooter] = useState('Thank you for your business!');
-  const [showLogo, setShowLogo] = useState(true);
-  const [showGstin, setShowGstin] = useState(true);
-  const [showHsn, setShowHsn] = useState(true);
-  const [showSig, setShowSig] = useState(true);
+  const [customTitle, setCustomTitle] = useState(customConfig?.title || 'TAX INVOICE');
+  const [customFooter, setCustomFooter] = useState(customConfig?.footer || 'Thank you for your business!');
+  const [showLogo, setShowLogo] = useState(customConfig?.show_logo ?? true);
+  const [showGstin, setShowGstin] = useState(customConfig?.show_gstin ?? true);
+  const [showHsn, setShowHsn] = useState(customConfig?.show_hsn ?? true);
+  const [showSig, setShowSig] = useState(customConfig?.show_signature ?? true);
+
+  useEffect(() => {
+    if (!customConfig) return;
+    if (customConfig.title !== undefined) setCustomTitle(customConfig.title || 'TAX INVOICE');
+    if (customConfig.footer !== undefined) setCustomFooter(customConfig.footer || 'Thank you for your business!');
+    if (customConfig.show_logo !== undefined) setShowLogo(Boolean(customConfig.show_logo));
+    if (customConfig.show_gstin !== undefined) setShowGstin(Boolean(customConfig.show_gstin));
+    if (customConfig.show_hsn !== undefined) setShowHsn(Boolean(customConfig.show_hsn));
+    if (customConfig.show_signature !== undefined) setShowSig(Boolean(customConfig.show_signature));
+  }, [customConfig]);
 
   const handleSave = async () => {
     setSaving(true);
     setStatus(null);
     try {
-      await onSaveTemplate(template, accentColor);
-      setStatus({ type: 'success', text: 'PDF template & accent saved.' });
+      await onSaveTemplate(template, accentColor, {
+        title: customTitle.trim() || 'TAX INVOICE',
+        footer: customFooter.trim() || 'Thank you for your business!',
+        show_logo: showLogo,
+        show_gstin: showGstin,
+        show_hsn: showHsn,
+        show_signature: showSig,
+      });
+      setStatus({ type: 'success', text: 'PDF template & custom layout saved.' });
     } catch (err) {
       setStatus({ type: 'error', text: getApiErrorMessage(err, 'Failed to save template settings') });
     } finally {
@@ -139,7 +170,9 @@ export default function PdfTemplatePickerCard({
       <div className="template-studio-grid">
         <div className="template-studio-controls">
           <div className="template-picker-grid">
-            {TEMPLATE_OPTIONS.map((opt) => {
+            {TEMPLATE_OPTIONS.filter(
+              (opt) => allowGlyteTechTemplates || (opt.id !== 'glytetech_innovations' && opt.id !== 'glytetech_blue'),
+            ).map((opt) => {
               const active = template === opt.id;
               return (
                 <button

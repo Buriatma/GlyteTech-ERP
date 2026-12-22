@@ -20,6 +20,11 @@ from src.mcp_server import register_mcp
 from src.api.routes import tax_withholding as tax_withholding_routes
 from src.api.routes import tds as tds_routes
 from src.api.routes import tcs_reports as tcs_reports_routes
+from src.api.routes import super_admin as super_admin_routes
+from src.api.routes import support_tickets as support_ticket_routes
+from src.api.routes import billing as billing_routes
+from src.api.routes import branches as branch_routes
+from src.api.routes import enterprise as enterprise_routes
 from src.api.routes import support as support_routes
 from src.api.routes import job_sheets as job_sheets_routes
 from src.api.routes import expenses as expenses_routes
@@ -392,6 +397,12 @@ app.include_router(import_export_routes.router, prefix="/api/import-export", tag
 app.include_router(expenses_routes.router, prefix="/api/expenses", tags=["expenses"])
 app.include_router(purchase_orders_routes.router, prefix="/api/purchase-orders", tags=["purchase-orders"])
 app.include_router(journal_entries_routes.router, prefix="/api/journal-entries", tags=["journal-entries"])
+app.include_router(super_admin_routes.router, prefix="/api/super-admin", tags=["super-admin"])
+app.include_router(support_ticket_routes.router, prefix="/api/support-tickets", tags=["support-tickets"])
+app.include_router(billing_routes.router, prefix="/api/billing", tags=["billing"])
+app.include_router(branch_routes.router, prefix="/api/branches", tags=["branches"])
+app.include_router(enterprise_routes.router, prefix="/api/enterprise", tags=["enterprise"])
+app.add_api_route("/metrics", enterprise_routes.prometheus_metrics, methods=["GET"], include_in_schema=False)
 
 # Public share pages. No prefix: the URL that goes into a WhatsApp message is
 # https://<tenant-host>/s/<token>, and it has to be short and typo-proof.
@@ -425,3 +436,48 @@ register_mcp(app)
 @app.get("/api/health", tags=["health"])
 def health():
     return {"status": "ok"}
+
+
+@app.get("/healthz", tags=["health"])
+def healthz():
+    """Kubernetes / load-balancer liveness probe."""
+    return {"status": "alive"}
+
+
+@app.get("/ready", tags=["health"])
+def readiness():
+    """Deep readiness check: PostgreSQL ping latency, Redis ping/memory, and queue status."""
+    import time as _time
+    from sqlalchemy import text as _text
+    from src.db.session import SessionLocal
+    from src.services.rate_limit import _get_redis
+
+    t0 = _time.perf_counter()
+    db_ok = True
+    db_latency_ms = 0.0
+    db = SessionLocal()
+    try:
+        db.execute(_text("SELECT 1"))
+        db_latency_ms = round((_time.perf_counter() - t0) * 1000.0, 2)
+    except Exception:
+        db_ok = False
+    finally:
+        db.close()
+
+    redis_status = "disabled"
+    redis_used_memory_bytes = 0
+    rclient = _get_redis()
+    if rclient is not None:
+        try:
+            rclient.ping()
+            info = rclient.info("memory")
+            redis_used_memory_bytes = int(info.get("used_memory", 0))
+            redis_status = "ok"
+        except Exception:
+            redis_status = "error"
+
+    return {
+        "ready": db_ok and redis_status != "error",
+        "db": {"ok": db_ok, "latency_ms": db_latency_ms},
+        "redis": {"status": redis_status, "used_memory_bytes": redis_used_memory_bytes},
+    }

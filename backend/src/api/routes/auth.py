@@ -39,7 +39,7 @@ from src.schemas.auth import (
 )
 from src.schemas.user import AuthMeOut, FirstInvoiceTourOut, FirstInvoiceTourUpdate, UserSelfProfileUpdate
 from src.core.config import settings
-from src.services.company_access import company_role, first_accessible_company, is_platform_admin
+from src.services.company_access import company_role, first_accessible_company, is_platform_admin, platform_permissions_for, platform_role_for
 from src.core.rate_limit import TokenBucket, client_ip
 from src.core.security import (
     RESET_PASSWORD_TOKEN_TTL,
@@ -263,6 +263,9 @@ def auth_config():
 
 @router.post("/login", response_model=Token)
 def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    from src.services.rate_limit import enforce_rate_limit
+
+    enforce_rate_limit(request, bucket="auth_login", limit=settings.RATE_LIMIT_LOGIN_PER_MIN, window_seconds=60)
     email = normalize_email(payload.email)
     ip = client_ip(request)
     email_ip = f"{email}|{ip}"
@@ -296,6 +299,14 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         raise _error(403, "account_inactive", "This account has been deactivated.")
     if settings.is_shared_hosting and not user.email_verified:
         raise _error(403, "email_not_verified", "Please verify your email address before signing in.")
+    if getattr(user, "totp_enabled", False) and getattr(user, "totp_secret_enc", None):
+        from src.api.routes.enterprise import _verify_totp
+        from src.core.security import decrypt_value
+
+        if not payload.totp_code or not payload.totp_code.strip():
+            raise _error(403, "totp_required", "Two-factor authentication code required.")
+        if not _verify_totp(decrypt_value(user.totp_secret_enc), payload.totp_code):
+            raise _error(401, "invalid_totp", "Invalid 6-digit authenticator code.")
 
     # $set rides along on the event rather than going out as its own person
     # update: role and active company are wanted for segmenting, and login is
@@ -546,14 +557,35 @@ def get_me(current_user: User = Depends(get_current_user), db: Session = Depends
         CompanyMembership.company_id == out.active_company_id,
     ).first() if out.active_company_id is not None else None
     effective_permissions = membership.permissions if membership else None
-    out.can_manage_platform = (
-        is_platform_admin(current_user)
-        if settings.is_shared_hosting
-        else current_user.role == UserRole.admin
-    )
+    p_role = platform_role_for(current_user)
+    out.platform_role = p_role
+    out.platform_permissions = platform_permissions_for(current_user)
+    out.can_manage_platform = p_role is not None
     from src.core.permissions import resolve_permissions
     out.permissions = resolve_permissions(out.company_role, effective_permissions)
     return out
+
+
+@router.get("/platform-notice")
+def get_platform_notice(db: Session = Depends(get_db)):
+    from src.models.global_settings import GlobalSettings
+
+    gs = db.query(GlobalSettings).filter(GlobalSettings.id == 1).first()
+    if gs is None:
+        return {
+            "announcement_enabled": False,
+            "announcement_message": None,
+            "announcement_level": "info",
+            "maintenance_mode": False,
+            "maintenance_message": None,
+        }
+    return {
+        "announcement_enabled": bool(gs.announcement_enabled),
+        "announcement_message": gs.announcement_message,
+        "announcement_level": gs.announcement_level or "info",
+        "maintenance_mode": bool(gs.maintenance_mode),
+        "maintenance_message": gs.maintenance_message,
+    }
 
 
 @router.put("/me/profile", response_model=AuthMeOut)

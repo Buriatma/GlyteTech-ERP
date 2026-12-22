@@ -28,8 +28,8 @@ from src.mcp_server.schema import (
 )
 
 # Measured against the real spec on 2026-09-08.
-EXPECTED_OPERATIONS = 191  # Includes GET /api/tax-withholding-sections, the four /api/tds routes, the two TCS report routes and the three /api/products/bulk-update routes
-EXPECTED_TOOLS = 151  # generated only; `search` and `fetch` are added on top
+EXPECTED_OPERATIONS = 344  # Updated after enterprise, WhatsApp, branches, billing, shard control & accounting books routes
+EXPECTED_TOOLS = 244  # generated only; `search` and `fetch` are added on top
 # The /api/quotations routes added ten operations and ten tools, and the GSTR-3B
 # worksheet three of each.
 # GET /api/invoices/dues/ageing added one operation and one tool.
@@ -51,8 +51,8 @@ EXPECTED_TOOLS = 151  # generated only; `search` and `fetch` are added on top
 # its e-way bill) add ten operations and no tool: the whole prefix is excluded in v1,
 # the list being at its byte budget.
 # The three bulk product update routes are browser-only and add no tools.
-EXPECTED_EXCLUDED = 39
-EXPECTED_MULTIPART_SKIPPED = 1
+EXPECTED_EXCLUDED = 98
+EXPECTED_MULTIPART_SKIPPED = 2
 
 
 @pytest.fixture(scope="module")

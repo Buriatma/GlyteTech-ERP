@@ -136,7 +136,7 @@ def _build_quotation_html(
     for idx, item in enumerate(quotation.items or [], start=1):
         prod = product_map.get(item.product_id)
         product_name = _e(prod.name) if prod else f"Product #{item.product_id}"
-        description = _e(item.description)
+        description = _e(item.description or (prod.description if prod else None) or "")
         product_cell = f'{product_name}<br><span class="muted-text">{description}</span>' if description else product_name
         discount_html = _build_item_discount_html(item, currency, tax_inclusive=tax_inclusive)
         hsn = _e(item.hsn_sac or (prod.hsn_sac if prod else None) or "N/A")

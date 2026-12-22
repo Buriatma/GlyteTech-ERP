@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
-import { Camera, ChevronDown, CircleUserRound, KeyRound, LogOut, Save, Settings, UserRound, X } from 'lucide-react';
+import { Camera, ChevronDown, CircleUserRound, KeyRound, LogOut, Save, Settings, ShieldCheck, UserRound, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api, { getApiErrorMessage } from '../api/client';
@@ -10,7 +10,7 @@ import type { UserProfile } from '../types/api';
 const EMPTY_PROFILE = { full_name: '', phone_number: '', birthday: '', address: '', avatar_data: '' };
 
 export default function ProfileMenu() {
-  const { isAdmin, logout } = useAuth();
+  const { isAdmin, canManagePlatform, logout } = useAuth();
   const queryClient = useQueryClient();
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -117,6 +117,11 @@ export default function ProfileMenu() {
           <Link to="/settings" className="profile-menu__item" role="menuitem" onClick={() => setOpen(false)}>
             <Settings size={16} aria-hidden="true" /> Settings
           </Link>
+          {canManagePlatform && (
+            <Link to="/admin" className="profile-menu__item" role="menuitem" onClick={() => setOpen(false)}>
+              <ShieldCheck size={16} aria-hidden="true" /> Platform Console
+            </Link>
+          )}
           <button
             type="button"
             className="profile-menu__item profile-menu__item--danger"

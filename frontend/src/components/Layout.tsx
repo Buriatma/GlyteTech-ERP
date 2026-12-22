@@ -6,6 +6,7 @@ import { useShortcuts } from '../context/ShortcutsContext';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import { isCheatSheetKey } from '../utils/keyboard';
 import { useSidebarStore } from '../store/useSidebarStore';
+import { useInvoiceComposerStore } from '../store/useInvoiceComposerStore';
 import Sidebar from './Sidebar';
 import CommandPalette from './CommandPalette';
 import FirstInvoiceTourCoach from './FirstInvoiceTourCoach';
@@ -15,6 +16,7 @@ import ShortcutCheatSheet from './ShortcutCheatSheet';
 import ThemeToggle from './ThemeToggle';
 import UpdateAvailableToast from './UpdateAvailableToast';
 import NotificationCenter from './NotificationCenter';
+import PlatformNoticeBanner from './PlatformNoticeBanner';
 import ProfileMenu from './ProfileMenu';
 
 export default function Layout({ children }: { children: React.ReactNode }) {
@@ -47,6 +49,34 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         setCmdkOpen((open) => !open);
         return;
       }
+      // TallyPrime global voucher shortcuts (F4-F9 & Alt+C)
+      if (!e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        if (e.altKey && e.key.toLowerCase() === 'c') {
+          e.preventDefault();
+          if (location.pathname.startsWith('/invoices')) {
+            useInvoiceComposerStore.getState().openLedgerCreateModal();
+          } else {
+            navigate('/ledgers/new');
+          }
+          return;
+        }
+        if (!e.altKey) {
+          const tallyRoutes: Record<string, string> = {
+            F4: '/accounting/journal?entry_type=contra',
+            F5: '/accounting/payments?action=payment',
+            F6: '/accounting/payments?action=receipt',
+            F7: '/accounting/journal?entry_type=journal',
+            F8: '/invoices',
+            F9: '/purchase-compose',
+          };
+          const target = tallyRoutes[e.key];
+          if (target) {
+            e.preventDefault();
+            navigate(target);
+            return;
+          }
+        }
+      }
       if (e.defaultPrevented || !isCheatSheetKey(e, Object.values(shortcutsMap))) return;
       // A dialog that is already open keeps the keyboard; this one included.
       if (document.querySelector('[aria-modal="true"]')) return;
@@ -55,7 +85,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [shortcutsMap]);
+  }, [shortcutsMap, location.pathname, navigate]);
 
   const pageTitle = resolveDocumentTitle(location.pathname);
 
@@ -113,6 +143,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           <ThemeToggle />
         </header>
 
+        <PlatformNoticeBanner />
         <main className="page-frame">
           <PageErrorBoundary key={location.pathname}>{children}</PageErrorBoundary>
         </main>

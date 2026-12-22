@@ -86,6 +86,8 @@ class InvoiceItemCreate(BaseModel):
 
 class InvoiceCreate(BaseModel):
     ledger_id: int
+    branch_id: int | None = None
+    expected_version: int | None = None
     voucher_type: Literal["sales", "purchase"] = "sales"
     invoice_date: Optional[date] = None
     due_date: Optional[date] = None
@@ -99,6 +101,7 @@ class InvoiceCreate(BaseModel):
     eway_bill_date: datetime | None = None
     tax_inclusive: bool = False
     apply_round_off: bool = False
+    is_draft: bool = False
     discount_type: Literal["percentage", "net"] | None = None
     discount_value: float | None = Field(default=None, lt=MONEY_LIMIT, allow_inf_nan=False)
     # Which way the bill discount is taken (#1154). Left out: before GST on a new
@@ -205,6 +208,8 @@ class InvoiceOut(BaseModel):
     eway_bill_number: str | None = None
     eway_bill_date: datetime | None = None
     status: str = "active"
+    version: int = 1
+    updated_at: datetime | None = None
     cancelled_at: datetime | None = None
     credit_status: str = "not_credited"
     ledger: LedgerOut | None = None
@@ -229,6 +234,7 @@ class InvoiceOut(BaseModel):
     ledger_net_receivable: float | None = None
     tax_inclusive: bool = False
     apply_round_off: bool = False
+    is_draft: bool = False
     round_off_amount: float = 0
     discount_type: str | None = None
     discount_value: float | None = None

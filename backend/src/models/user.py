@@ -24,6 +24,9 @@ class User(Base):
     hashed_password = Column(String, nullable=True)
     role = Column(Enum(UserRole), default=UserRole.staff, nullable=False)
     permissions = Column(JSON, nullable=True)
+    # Platform-level SaaS team role ('super_admin', 'sales', 'support') & overrides.
+    platform_role = Column(String(32), nullable=True)
+    platform_permissions = Column(JSON, nullable=True)
     active_company_id = Column(Integer, ForeignKey("company_profiles.id"), nullable=True, index=True)
     # NULL until the address is proven. Only shared hosting refuses sign-in on it;
     # every user that existed before signup was added is backfilled as verified.
@@ -38,6 +41,8 @@ class User(Base):
     # "skipped" or "not_needed". See the PUT /auth/me/first-invoice-tour route.
     first_invoice_tour_status = Column(String(20), nullable=True)
     first_invoice_tour_finished_at = Column(DateTime(timezone=True), nullable=True)
+    totp_secret_enc = Column(Text, nullable=True)
+    totp_enabled = Column(Boolean, nullable=False, default=False, server_default=text("false"))
 
     @property
     def has_password(self) -> bool:

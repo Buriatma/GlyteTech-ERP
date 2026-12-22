@@ -8,11 +8,11 @@ from jinja2 import Environment, FileSystemLoader
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, joinedload
 
-from src.api.deps import get_active_company, require_company_role
+from src.api.deps import get_tenant_db, get_active_company, require_company_role
 from src.core.analytics import distinct_id_for, track
 from src.api.routes.invoices import _build_invoice_pdf
 from src.services.serial_service import SerialManager
-from src.api.routes.ledgers import _build_ledger_statement_data, _build_statement_html, _ledger_balances
+from src.api.routes.ledgers import _build_ledger_statement_data, _build_statement_html, _ledger_balances, filter_ledger_statement_data
 from src.api.routes.public_share import ad_context
 from src.db.session import get_db
 from src.models.buyer import Buyer as Ledger
@@ -60,6 +60,11 @@ class EmailSendRequest(BaseModel):
 class StatementEmailSendRequest(EmailSendRequest):
     from_date: date
     to_date: date
+    exclude_keys: str | None = None
+    entry_type: str | None = None
+    hide_invoices: bool = False
+    hide_payments: bool = False
+    search: str | None = None
 
 
 class DueRemindersRequest(BaseModel):
@@ -97,7 +102,7 @@ async def send_invoice_email(
     invoice_id: int,
     request: Request,
     payload: EmailSendRequest | None = Body(default=None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -242,7 +247,7 @@ async def send_invoice_email(
 async def send_ledger_statement_email(
     ledger_id: int,
     payload: StatementEmailSendRequest,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -267,7 +272,15 @@ async def send_ledger_statement_email(
     company = active_company if company_id is not None else legacy_default_company(db)
     currency_code = company.currency_code if company and company.currency_code else "INR"
 
-    statement_data = _build_ledger_statement_data(db, ledger, payload.from_date, payload.to_date, company_id=company_id)
+    raw_statement = _build_ledger_statement_data(db, ledger, payload.from_date, payload.to_date, company_id=company_id)
+    statement_data = filter_ledger_statement_data(
+        raw_statement,
+        exclude_keys=payload.exclude_keys,
+        entry_type=payload.entry_type,
+        hide_invoices=payload.hide_invoices,
+        hide_payments=payload.hide_payments,
+        search=payload.search,
+    )
 
     # A statement is a report: a thermal company default prints it on A4.
     statement_paper = resolve_paper(None, company, report=True)
@@ -352,7 +365,7 @@ async def send_payment_reminder_email(
     ledger_id: int,
     request: Request,
     payload: EmailSendRequest | None = Body(default=None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -485,7 +498,7 @@ async def send_payment_reminder_email(
 async def send_due_reminders(
     request: Request,
     payload: DueRemindersRequest | None = Body(default=None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):

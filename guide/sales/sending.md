@@ -12,10 +12,12 @@ The preview opens after you save an invoice, or from the eye icon in the [Invoic
 | Button | What it does |
 |---|---|
 | **Share** | Creates a public link, and sends it on WhatsApp. |
-| **Email** | Emails the PDF. |
+| **Email** | Emails the PDF using your configured SMTP server. |
+| **WhatsApp** | Sends the PDF directly through your connected Baileys WhatsApp number (Pro & Enterprise). |
 | **Print** | Prints the PDF. |
 | **Download** | Saves the PDF. |
 | **E-Way Bill** | Builds the e-way bill JSON file. Sales only, when enabled. |
+| **E-Invoice IRN** | Mints an IRN & signed QR via your GSP/IRP integration or sandbox. |
 | **⋯ → Copies** | Prints 1 to 10 copies, labelled Original, Duplicate, Triplicate and so on. |
 
 The paper picker next to **Copies** lets you print on A4, A5, Thermal 80mm or Thermal 58mm for that print. Your default comes from [Company setup](../getting-started/company-setup). See [Printing on A5 and thermal printers](../settings/printing).

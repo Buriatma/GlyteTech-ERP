@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Copy, CreditCard, FileMinus2, FileSignature, FileText, MoreVertical, Pencil, Printer, RotateCcw, XCircle } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { CheckCircle2, Copy, CreditCard, FileMinus2, FileSignature, FileText, MoreVertical, Pencil, Printer, RotateCcw, XCircle } from 'lucide-react';
 import type { Invoice } from '../types/api';
 import formatCurrency from '../utils/formatting';
 import { formatInvoiceDateLabel } from '../utils/invoiceDueDate.ts';
@@ -21,6 +22,8 @@ interface InvoicesTableProps {
   onToggleSelectAll?: () => void;
   onCancel?: (invoice: Invoice) => void;
   onRestore?: (invoice: Invoice) => void;
+  onFinalize?: (invoice: Invoice) => void;
+  onMoveToDraft?: (invoice: Invoice) => void;
 }
 
 export default function InvoicesTable({
@@ -38,25 +41,38 @@ export default function InvoicesTable({
   onToggleSelectAll,
   onCancel,
   onRestore,
+  onFinalize,
+  onMoveToDraft,
 }: InvoicesTableProps) {
   const [openMenuId, setOpenMenuId] = useState<number | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top?: number; bottom?: number; right: number }>({ top: 0, right: 16 });
   const menuWrapRef = useRef<HTMLDivElement | null>(null);
+  const menuDropdownRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (openMenuId === null) return;
     function handleOutsideClick(event: MouseEvent) {
-      if (menuWrapRef.current && !menuWrapRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (
+        (!menuWrapRef.current || !menuWrapRef.current.contains(target)) &&
+        (!menuDropdownRef.current || !menuDropdownRef.current.contains(target))
+      ) {
         setOpenMenuId(null);
       }
     }
     function handleEscape(event: KeyboardEvent) {
       if (event.key === 'Escape') setOpenMenuId(null);
     }
+    function handleScroll() {
+      setOpenMenuId(null);
+    }
     document.addEventListener('mousedown', handleOutsideClick);
     document.addEventListener('keydown', handleEscape);
+    window.addEventListener('scroll', handleScroll, true);
     return () => {
       document.removeEventListener('mousedown', handleOutsideClick);
       document.removeEventListener('keydown', handleEscape);
+      window.removeEventListener('scroll', handleScroll, true);
     };
   }, [openMenuId]);
 
@@ -92,6 +108,7 @@ export default function InvoicesTable({
           {invoices.map((invoice) => {
             const isCredit = invoice.voucher_type === 'purchase';
             const isCancelled = invoice.status === 'cancelled';
+            const isDraft = invoice.status === 'draft';
             const typeLabel = isCredit ? 'Purchase' : 'Sales';
             const isOpen = openMenuId === invoice.id;
 
@@ -137,8 +154,8 @@ export default function InvoicesTable({
                   </span>
                 </td>
                 <td>
-                  <span className={`invoice-feed-table__status ${isCancelled ? 'invoice-feed-table__status--cancelled' : 'invoice-feed-table__status--active'}`}>
-                    {isCancelled ? 'Cancelled' : 'Active'}
+                  <span className={`invoice-feed-table__status ${isCancelled ? 'invoice-feed-table__status--cancelled' : isDraft ? 'invoice-feed-table__status--draft' : 'invoice-feed-table__status--active'}`}>
+                    {isCancelled ? 'Cancelled' : isDraft ? 'Draft' : 'Active'}
                   </span>
                 </td>
                 {hasActions ? (
@@ -150,12 +167,37 @@ export default function InvoicesTable({
                         aria-label={`Actions for ${invoice.invoice_number}`}
                         aria-expanded={isOpen}
                         aria-haspopup="menu"
-                        onClick={() => setOpenMenuId((cur) => (cur === invoice.id ? null : invoice.id))}
+                        onClick={(e) => {
+                          if (isOpen) {
+                            setOpenMenuId(null);
+                            return;
+                          }
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          const spaceBelow = window.innerHeight - rect.bottom;
+                          if (spaceBelow < 260 && rect.top > 260) {
+                            setMenuPos({ bottom: window.innerHeight - rect.top + 4, right: Math.max(8, window.innerWidth - rect.right) });
+                          } else {
+                            setMenuPos({ top: rect.bottom + 4, right: Math.max(8, window.innerWidth - rect.right) });
+                          }
+                          setOpenMenuId(invoice.id);
+                        }}
                       >
                         <MoreVertical size={16} />
                       </button>
-                      {isOpen ? (
-                        <div className="table-action-menu__dropdown" role="menu">
+                      {isOpen && typeof document !== 'undefined' ? createPortal(
+                        <div
+                          ref={menuDropdownRef}
+                          className="table-action-menu__dropdown"
+                          role="menu"
+                          style={{
+                            position: 'fixed',
+                            top: menuPos.top !== undefined ? `${menuPos.top}px` : 'auto',
+                            bottom: menuPos.bottom !== undefined ? `${menuPos.bottom}px` : 'auto',
+                            right: `${menuPos.right}px`,
+                            left: 'auto',
+                            zIndex: 500,
+                          }}
+                        >
                           <button
                             type="button"
                             role="menuitem"
@@ -167,6 +209,19 @@ export default function InvoicesTable({
                           >
                             <Printer size={14} /> Preview / Print / PDF
                           </button>
+                          {isDraft && onFinalize ? (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="table-action-menu__item"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                onFinalize(invoice);
+                              }}
+                            >
+                              <CheckCircle2 size={14} /> Finalize &amp; Issue
+                            </button>
+                          ) : null}
                           {!isCancelled && onEdit ? (
                             <button
                               type="button"
@@ -193,7 +248,7 @@ export default function InvoicesTable({
                               <Copy size={14} /> Duplicate
                             </button>
                           ) : null}
-                          {onRecordPayment && (canRecordPayment(invoice) || canRecordSupplierPayment(invoice)) ? (
+                          {!isDraft && onRecordPayment && (canRecordPayment(invoice) || canRecordSupplierPayment(invoice)) ? (
                             <button
                               type="button"
                               role="menuitem"
@@ -217,6 +272,19 @@ export default function InvoicesTable({
                               }}
                             >
                               <FileMinus2 size={14} /> {invoice.voucher_type === 'purchase' ? 'Debit Note' : 'Credit Note'}
+                            </button>
+                          ) : null}
+                          {!isCancelled && !isDraft && onMoveToDraft ? (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="table-action-menu__item"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                onMoveToDraft(invoice);
+                              }}
+                            >
+                              <FileText size={14} /> Move to Draft
                             </button>
                           ) : null}
                           {!isCancelled && invoice.voucher_type === 'sales' && onMoveToQuotation ? (
@@ -271,7 +339,8 @@ export default function InvoicesTable({
                               <RotateCcw size={14} /> Restore Invoice
                             </button>
                           ) : null}
-                        </div>
+                        </div>,
+                        document.body,
                       ) : null}
                     </div>
                   </td>

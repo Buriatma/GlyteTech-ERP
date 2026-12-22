@@ -264,6 +264,7 @@ export type CompanyProfile = {
   contact_person?: string | null;
   pan: string | null;
   tan: string | null;
+  cin?: string | null;
   phone_number: string;
   currency_code: string | null;
   email: string | null;
@@ -280,6 +281,7 @@ export type CompanyProfile = {
   pdf_template?: PdfTemplate;
   pdf_accent_color?: string;
   pdf_custom_config?: PdfCustomConfig | null;
+  allow_glytetech_templates?: boolean;
   additional_company_info: string | null;
   terms: CompanyTermOut[];
   show_sku_on_pdf: boolean;
@@ -322,7 +324,7 @@ export type CompanyCreationCapOut = {
   can_create_company: boolean;
 };
 
-export type PdfTemplate = 'classic_gst' | 'modern_minimal' | 'compact_thermal' | 'letterhead' | 'custom' | 'glytetech_innovations' | 'glytetech_blue';
+export type PdfTemplate = 'classic_gst' | 'tally_classic' | 'modern_minimal' | 'compact_thermal' | 'letterhead' | 'custom' | 'glytetech_innovations' | 'glytetech_blue';
 
 export type PdfCustomConfig = {
   customTitle?: string;
@@ -339,6 +341,7 @@ export type CompanyProfileUpdate = {
   gst: string;
   pan?: string;
   tan?: string;
+  cin?: string | null;
   phone_number: string;
   currency_code: string;
   email: string;
@@ -355,6 +358,7 @@ export type CompanyProfileUpdate = {
   pdf_template?: PdfTemplate;
   pdf_accent_color?: string;
   pdf_custom_config?: PdfCustomConfig | null;
+  allow_glytetech_templates?: boolean;
   eway_enabled?: boolean;
   eway_local_threshold?: number;
   eway_interstate_threshold?: number;
@@ -440,7 +444,7 @@ export type Invoice = {
   company_terms_text: string | null;
   voucher_type: 'sales' | 'purchase';
   place_of_supply?: string | null;
-  status: 'active' | 'cancelled';
+  status: 'active' | 'draft' | 'cancelled';
   tax_inclusive: boolean;
   apply_round_off: boolean;
   round_off_amount: number;
@@ -628,6 +632,7 @@ export type QuotationFields = {
   reference_notes?: string | null;
   tax_inclusive?: boolean;
   apply_round_off?: boolean;
+  is_draft?: boolean;
   discount_type?: 'percentage' | 'net' | null;
   discount_value?: number | null;
   /** Left out: before GST when new, the stored way on an edit. 'before_tax' switches an old document. */
@@ -897,6 +902,7 @@ export type InvoiceCreate = {
   reference_notes?: string | null;
   tax_inclusive?: boolean;
   apply_round_off?: boolean;
+  is_draft?: boolean;
   discount_type?: 'percentage' | 'net' | null;
   discount_value?: number | null;
   /** Left out: before GST when new, the stored way on an edit. 'before_tax' switches an old document. */
@@ -1212,6 +1218,8 @@ export type UserProfile = {
   /** Role in the active company; `role` is the global one. */
   company_role?: 'admin' | 'manager' | 'staff' | 'viewer' | null;
   can_manage_platform?: boolean;
+  platform_role?: 'super_admin' | 'sales' | 'support' | null;
+  platform_permissions?: string[];
   permissions?: PermissionMap;
   /** Null until the user answers the first-invoice walkthrough. */
   first_invoice_tour_status?: 'completed' | 'skipped' | 'not_needed' | null;
@@ -1519,6 +1527,11 @@ export type DashboardMetrics = {
     received_total: number;
     paid_total: number;
     this_month_received: number;
+  };
+  expenses?: {
+    total_expenses: number;
+    this_month_expenses: number;
+    expense_count: number;
   };
   charts: {
     monthly: DashboardMonthlyPoint[];

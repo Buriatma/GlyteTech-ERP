@@ -71,6 +71,9 @@ def create_user(
         ).first()
         if existing_membership is not None and existing_membership.is_active:
             raise HTTPException(status_code=409, detail="This user already has access to the selected company.")
+        from src.services.tenant_quotas import check_user_quota
+
+        check_user_quota(db, active_company)
         membership = (
             existing_membership
             if existing_membership is not None
@@ -82,10 +85,20 @@ def create_user(
         db.commit()
         db.refresh(existing_user)
         db.refresh(membership)
+        try:
+            from src.services import byo_db
+
+            byo_db.sync_user_to_tenant_db(active_company, existing_user)
+        except Exception:
+            pass
         return _to_user_out(existing_user, membership, active_company)
 
     if not payload.password or not payload.full_name or not payload.full_name.strip():
         raise HTTPException(status_code=422, detail="Enter a full name and password when creating a new account.")
+
+    from src.services.tenant_quotas import check_user_quota
+
+    check_user_quota(db, active_company)
 
     user = User(
         email=normalized_email,
@@ -110,6 +123,12 @@ def create_user(
             status_code=409, detail="User with this email already exists."
         )
     db.refresh(user)
+    try:
+        from src.services import byo_db
+
+        byo_db.sync_user_to_tenant_db(active_company, user)
+    except Exception:
+        pass
     return _to_user_out(user, membership, active_company)
 
 
@@ -187,6 +206,12 @@ def update_user(
 
     db.commit()
     db.refresh(user)
+    try:
+        from src.services import byo_db
+
+        byo_db.sync_user_to_tenant_db(active_company, user)
+    except Exception:
+        pass
     return _to_user_out(user, membership, active_company)
 
 

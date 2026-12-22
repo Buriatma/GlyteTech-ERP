@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, ChevronDown, FileText, FilePlus, Link2, Mail, Pencil, ReceiptText, Share2, Trash2 } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronUp, Download, Eye, EyeOff, FileText, FilePlus, Link2, Mail, MessageCircle, Pencil, ReceiptText, Share2, Trash2 } from 'lucide-react';
 import api, { getApiErrorMessage } from '../api/client';
 import type { CompanyAccount, CompanyProfile, Invoice, Ledger, LedgerAddress, LedgerStatement, OutstandingInvoice, Payment, PaymentCreate, PaymentInvoiceAllocation, PaymentUpdate, Product } from '../types/api';
 import InvoicePreview from '../components/InvoicePreview';
@@ -29,6 +29,8 @@ import EmptyState from '../components/EmptyState';
 import LedgerPhoneLinks from '../components/LedgerPhoneLinks';
 import { toIsoDate, toLocalDateTimeInput } from '../utils/dateRanges';
 import { defaultPaymentAccountId } from '../utils/cashBank';
+import { downloadCsv, type CsvValue } from '../utils/csv';
+import { buildLedgerDatePresets, buildStatementVisibilityParams, computeDueAgingBuckets, filterStatementEntries, formatBalanceSide, statementEntryKey, summarizeVisibleTotals, type StatementEntryWithBalance } from '../utils/ledgerStatement';
 
 function defaultDateRange() {
   const today = new Date();
@@ -138,6 +140,18 @@ export default function LedgerViewPage() {
   const [loadingOutstandingInvoices, setLoadingOutstandingInvoices] = useState(false);
   const [submittingPayment, setSubmittingPayment] = useState(false);
   const [showStatementPreview, setShowStatementPreview] = useState(false);
+  const [entrySearch, setEntrySearch] = useState('');
+  const [entryTypeFilter, setEntryTypeFilter] = useState<'all' | 'sales' | 'purchase' | 'payment' | 'receipt' | 'credit_note' | 'debit_note'>('all');
+  const [ledgerViewMode, setLedgerViewMode] = useState<'table' | 'cards' | 'bills'>('table');
+  const [hideTransactions, setHideTransactions] = useState(false);
+  const [hideInvoices, setHideInvoices] = useState(false);
+  const [hidePayments, setHidePayments] = useState(false);
+  const [hiddenEntryKeys, setHiddenEntryKeys] = useState<Set<string>>(() => new Set());
+  const [selectedEntryKeys, setSelectedEntryKeys] = useState<Set<string>>(() => new Set());
+  const [selectedBillIds, setSelectedBillIds] = useState<Set<number>>(() => new Set());
+  const [ledgerOptions, setLedgerOptions] = useState<Ledger[]>([]);
+  const [compactAccountHeader, setCompactAccountHeader] = useState(false);
+  const [ledgerAgingInvoices, setLedgerAgingInvoices] = useState<OutstandingInvoice[]>([]);
   const [showShareModal, setShowShareModal] = useState(false);
   const [showPublicLinksDialog, setShowPublicLinksDialog] = useState(false);
   const [showInvoiceModal, setShowInvoiceModal] = useState(false);
@@ -312,6 +326,166 @@ export default function LedgerViewPage() {
       toDate: activeFY?.end_date ?? defaultDateRange().toDate,
     });
   }, [activeFY]);
+
+  // Load outstanding invoices for the ledger's Due Aging strip & Pending Bills tab
+  useEffect(() => {
+    if (!ledgerId || !ledger) return;
+    let cancelled = false;
+    fetchOutstandingInvoices({
+      ledgerId,
+      voucherType: ledger.account_type === 'supplier' ? 'payment' : 'receipt',
+    })
+      .then((invoices) => {
+        if (!cancelled) setLedgerAgingInvoices(invoices);
+      })
+      .catch(() => {
+        if (!cancelled) setLedgerAgingInvoices([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ledgerId, ledger, refreshKey]);
+
+  // Load party list for the header Quick Ledger Switcher
+  useEffect(() => {
+    let cancelled = false;
+    api.get<{ items: Ledger[] } | Ledger[]>('/ledgers', { params: { page_size: 200 } })
+      .then((res) => {
+        if (cancelled) return;
+        const items = Array.isArray(res.data) ? res.data : (res.data?.items ?? []);
+        setLedgerOptions([...items].sort((a, b) => a.name.localeCompare(b.name)));
+      })
+      .catch(() => {
+        if (!cancelled) setLedgerOptions([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshKey]);
+
+  // Clear per-ledger transient selection/hidden state when switching ledgers
+  useEffect(() => {
+    setHiddenEntryKeys(new Set());
+    setSelectedEntryKeys(new Set());
+    setSelectedBillIds(new Set());
+  }, [ledgerId]);
+
+  const statementVisibilityParams = buildStatementVisibilityParams({
+    entrySearch,
+    entryTypeFilter,
+    hideInvoices,
+    hidePayments,
+    hiddenEntryKeys,
+  });
+
+  function openPaymentForInvoices(invoicesToSettle: OutstandingInvoice[]) {
+    if (invoicesToSettle.length === 0) return;
+    const total = Number(
+      invoicesToSettle.reduce((sum, inv) => sum + Number(inv.remaining_amount ?? inv.outstanding_amount ?? 0), 0).toFixed(2),
+    );
+    const defaultVoucherType = ledger?.account_type === 'supplier' ? 'payment' : 'receipt';
+    setPaymentForm({
+      ...createDefaultPaymentForm(ledgerId, defaultPaymentAccountId(companyAccounts)),
+      voucher_type: defaultVoucherType,
+      amount: total,
+      invoice_allocations: invoicesToSettle.map((inv) => ({
+        invoice_id: inv.id,
+        invoice_number: inv.invoice_number,
+        invoice_date: inv.invoice_date,
+        due_date: inv.due_date,
+        allocated_amount: Number((inv.remaining_amount ?? inv.outstanding_amount ?? 0).toFixed(2)),
+      })),
+    });
+    setShowPaymentForm(true);
+  }
+
+  function handleExportSelectedCsv(rowsToExport: StatementEntryWithBalance[]) {
+    if (!ledger || rowsToExport.length === 0) return;
+    const rows: CsvValue[][] = rowsToExport.map(({ entry, runningBalance }) => {
+      const side = formatBalanceSide(runningBalance);
+      return [
+        entry.date,
+        entry.reference_number || `#${entry.entry_id}`,
+        entry.voucher_type,
+        entry.notes ? `${entry.particulars} — ${entry.notes}` : entry.particulars,
+        entry.debit > 0 ? entry.debit : 0,
+        entry.credit > 0 ? entry.credit : 0,
+        `${Math.abs(runningBalance).toFixed(2)}${side ? ` ${side}` : ''}`,
+      ];
+    });
+    const safeName = ledger.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `ledger-${ledger.id}`;
+    downloadCsv(
+      `${safeName}-selected-${period.fromDate}-to-${period.toDate}.csv`,
+      ['Date', 'Voucher #', 'Type', 'Particulars', 'Debit', 'Credit', 'Balance'],
+      rows,
+    );
+  }
+
+  function renderBalanceWithSide(amount: number) {
+    const side = formatBalanceSide(amount);
+    return (
+      <>
+        {formatCurrency(Math.abs(amount), activeCurrencyCode)}
+        {side ? (
+          <span className={`ledger-drcr-badge ledger-drcr-badge--${side.toLowerCase()}`}>
+            {side}
+          </span>
+        ) : null}
+      </>
+    );
+  }
+
+  function handleExportStatementCsv() {
+    if (!statement || !ledger) return;
+    const filtered = filterStatementEntries(statement.entries, statement.opening_balance, {
+      entrySearch,
+      entryTypeFilter,
+      hideInvoices,
+      hidePayments,
+      hiddenEntryKeys,
+    });
+    const rows: CsvValue[][] = [];
+    if (Math.abs(statement.opening_balance) > 0.004) {
+      const openSide = formatBalanceSide(statement.opening_balance);
+      rows.push([
+        period.fromDate,
+        '—',
+        'Opening',
+        'Opening Balance brought forward',
+        statement.opening_balance > 0 ? statement.opening_balance : 0,
+        statement.opening_balance < 0 ? Math.abs(statement.opening_balance) : 0,
+        `${Math.abs(statement.opening_balance).toFixed(2)}${openSide ? ` ${openSide}` : ''}`,
+      ]);
+    }
+    for (const { entry, runningBalance } of filtered) {
+      const side = formatBalanceSide(runningBalance);
+      rows.push([
+        entry.date,
+        entry.reference_number || `#${entry.entry_id}`,
+        entry.voucher_type,
+        entry.notes ? `${entry.particulars} — ${entry.notes}` : entry.particulars,
+        entry.debit > 0 ? entry.debit : 0,
+        entry.credit > 0 ? entry.credit : 0,
+        `${Math.abs(runningBalance).toFixed(2)}${side ? ` ${side}` : ''}`,
+      ]);
+    }
+    const closeSide = formatBalanceSide(statement.closing_balance);
+    rows.push([
+      period.toDate,
+      '',
+      'Totals',
+      `Period Totals (${filtered.length} entries)`,
+      statement.period_debit,
+      statement.period_credit,
+      `${Math.abs(statement.closing_balance).toFixed(2)}${closeSide ? ` ${closeSide}` : ''}`,
+    ]);
+    const safeName = ledger.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `ledger-${ledger.id}`;
+    downloadCsv(
+      `${safeName}-statement-${period.fromDate}-to-${period.toDate}.csv`,
+      ['Date', 'Voucher #', 'Type', 'Particulars', 'Debit', 'Credit', 'Balance'],
+      rows,
+    );
+  }
 
   useEffect(() => {
     if (!showPaymentForm) return;
@@ -689,6 +863,24 @@ export default function LedgerViewPage() {
           </p>
         </div>
         <div className="page-hero__actions">
+          {ledgerOptions.length > 1 ? (
+            <select
+              className="input ledger-switcher"
+              aria-label="Quick switch ledger"
+              title="Jump to another ledger"
+              value={String(ledgerId)}
+              onChange={(e) => {
+                const nextId = Number(e.target.value);
+                if (nextId && nextId !== ledgerId) navigate(`/ledgers/${nextId}`);
+              }}
+            >
+              {ledgerOptions.map((item) => (
+                <option key={item.id} value={String(item.id)}>
+                  {item.name} ({item.account_type === 'supplier' ? 'Supplier' : 'Customer'})
+                </option>
+              ))}
+            </select>
+          ) : null}
           <button
             type="button"
             className="button button--ghost"
@@ -790,6 +982,26 @@ export default function LedgerViewPage() {
         onClearSuccess={() => setSuccess('')}
       />
 
+      <div className="ledger-compact-header">
+        <div className="ledger-compact-header__facts">
+          <strong>{ledger.name}</strong>
+          {ledger.gst ? <span>GSTIN: {ledger.gst}</span> : null}
+          {ledger.address ? <span>{ledger.address}</span> : null}
+          {addresses.length > 0 ? <span>{addresses.length} saved {addresses.length === 1 ? 'address' : 'addresses'}</span> : null}
+        </div>
+        <button
+          type="button"
+          className="button button--ghost button--small"
+          onClick={() => setCompactAccountHeader((v) => !v)}
+          aria-expanded={!compactAccountHeader}
+          title={compactAccountHeader ? 'Show account info & addresses' : 'Compact header'}
+        >
+          {compactAccountHeader ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+          {compactAccountHeader ? 'Show Account Details' : 'Hide Account Details'}
+        </button>
+      </div>
+
+      {!compactAccountHeader ? (
       <section className="content-grid">
         <article className="panel stack">
           <div className="panel__header">
@@ -911,15 +1123,40 @@ export default function LedgerViewPage() {
             </div>
           ))}
         </article>
+      </section>
+      ) : null}
 
+      <section className="content-grid content-grid--single">
         <article className="panel stack">
           <div className="panel__header">
             <div>
               <p className="eyebrow">Period statement</p>
               <h2 className="nav-panel__title">Period view</h2>
             </div>
-            {statement && statement.entries.length > 0 ? (
+            {statement ? (
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  onClick={() => setShowShareModal(true)}
+                  title="Send statement via WhatsApp"
+                  aria-label="Send statement via WhatsApp"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <MessageCircle size={15} />
+                  WhatsApp
+                </button>
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  onClick={handleExportStatementCsv}
+                  title="Export statement as CSV / Excel"
+                  aria-label="Export statement as CSV"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <Download size={15} />
+                  Export CSV
+                </button>
                 <button
                   type="button"
                   className="button button--secondary"
@@ -946,7 +1183,24 @@ export default function LedgerViewPage() {
             ) : null}
           </div>
 
-          <div className="field-grid">
+          <div className="ledger-preset-pills" role="group" aria-label="Quick date presets">
+            {buildLedgerDatePresets(activeFY).map((preset) => {
+              const isActive = period.fromDate === preset.fromDate && period.toDate === preset.toDate;
+              return (
+                <button
+                  key={preset.key}
+                  type="button"
+                  className={`button button--small ${isActive ? 'button--primary' : 'button--ghost'}`}
+                  aria-pressed={isActive}
+                  onClick={() => setPeriod({ fromDate: preset.fromDate, toDate: preset.toDate })}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="ledger-statement-filters">
             <div className="field">
               <label htmlFor="statement-from">From</label>
               <input
@@ -967,36 +1221,673 @@ export default function LedgerViewPage() {
                 onChange={(e) => setPeriod((c) => ({ ...c, toDate: e.target.value }))}
               />
             </div>
+            <div className="field">
+              <label htmlFor="statement-search">Filter transactions</label>
+              <input
+                id="statement-search"
+                className="input"
+                type="search"
+                placeholder="Search voucher #, particulars, notes..."
+                value={entrySearch}
+                onChange={(e) => setEntrySearch(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="statement-type">Voucher type</label>
+              <select
+                id="statement-type"
+                className="input"
+                value={entryTypeFilter}
+                onChange={(e) => setEntryTypeFilter(e.target.value as typeof entryTypeFilter)}
+              >
+                <option value="all">All types</option>
+                <option value="sales">Sales</option>
+                <option value="purchase">Purchase</option>
+                <option value="receipt">Receipt</option>
+                <option value="payment">Payment</option>
+                <option value="credit_note">Credit Note</option>
+                <option value="debit_note">Debit Note</option>
+              </select>
+            </div>
           </div>
 
+          <div className="button-row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+            <div className="button-row" style={{ flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className={`button button--small ${ledgerViewMode === 'table' ? 'button--primary' : 'button--ghost'}`}
+                onClick={() => setLedgerViewMode('table')}
+              >
+                Table View
+              </button>
+              <button
+                type="button"
+                className={`button button--small ${ledgerViewMode === 'cards' ? 'button--primary' : 'button--ghost'}`}
+                onClick={() => setLedgerViewMode('cards')}
+              >
+                Cards View
+              </button>
+              <button
+                type="button"
+                className={`button button--small ${ledgerViewMode === 'bills' ? 'button--primary' : 'button--ghost'}`}
+                onClick={() => setLedgerViewMode('bills')}
+              >
+                Pending Bills{ledgerAgingInvoices.length > 0 ? ` (${ledgerAgingInvoices.length})` : ''}
+              </button>
+            </div>
+            <div className="button-row" style={{ flexWrap: 'wrap' }}>
+              {hiddenEntryKeys.size > 0 ? (
+                <button
+                  type="button"
+                  className="button button--secondary button--small"
+                  onClick={() => setHiddenEntryKeys(new Set())}
+                  title="Restore all individually hidden entries"
+                >
+                  Show Hidden ({hiddenEntryKeys.size})
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className={`button button--small ${hideInvoices ? 'button--primary' : 'button--ghost'}`}
+                aria-pressed={hideInvoices}
+                onClick={() => setHideInvoices((v) => !v)}
+              >
+                {hideInvoices ? 'Show Invoices' : 'Hide Invoices'}
+              </button>
+              <button
+                type="button"
+                className={`button button--small ${hidePayments ? 'button--primary' : 'button--ghost'}`}
+                aria-pressed={hidePayments}
+                onClick={() => setHidePayments((v) => !v)}
+              >
+                {hidePayments ? 'Show Payments' : 'Hide Payments'}
+              </button>
+              <button
+                type="button"
+                className={`button button--small ${hideTransactions ? 'button--primary' : 'button--ghost'}`}
+                aria-pressed={hideTransactions}
+                onClick={() => setHideTransactions((v) => !v)}
+              >
+                {hideTransactions ? 'Show Transactions' : 'Hide Transactions'}
+              </button>
+            </div>
+          </div>
+
+          {hiddenEntryKeys.size > 0 && statement ? (
+            <div className="ledger-hidden-strip" role="region" aria-label="Hidden entries">
+              <span className="ledger-hidden-strip__label">Hidden ({hiddenEntryKeys.size}) — click to unhide:</span>
+              {statement.entries
+                .filter((entry) => hiddenEntryKeys.has(statementEntryKey(entry)))
+                .map((entry, idx) => {
+                  const key = statementEntryKey(entry);
+                  const amount = entry.debit > 0 ? entry.debit : entry.credit;
+                  return (
+                    <button
+                      key={`hidden-${key}-${idx}`}
+                      type="button"
+                      className="ledger-hidden-chip"
+                      onClick={() => {
+                        setHiddenEntryKeys((prev) => {
+                          const next = new Set(prev);
+                          next.delete(key);
+                          return next;
+                        });
+                      }}
+                      title={`Unhide ${entry.reference_number || entry.voucher_type}`}
+                    >
+                      <Eye size={13} aria-hidden="true" />
+                      <span>{entry.reference_number || `${entry.voucher_type} #${entry.entry_id}`}</span>
+                      <span className="muted-text">({formatCurrency(amount, activeCurrencyCode)})</span>
+                    </button>
+                  );
+                })}
+              <button
+                type="button"
+                className="button button--ghost button--small"
+                onClick={() => setHiddenEntryKeys(new Set())}
+              >
+                Unhide All
+              </button>
+            </div>
+          ) : null}
+
+          {(() => {
+            const filteredForSummary = filterStatementEntries(statement?.entries ?? [], statement?.opening_balance ?? 0, {
+              entrySearch,
+              entryTypeFilter,
+              hideInvoices,
+              hidePayments,
+              hiddenEntryKeys,
+            });
+            const isFiltered = hiddenEntryKeys.size > 0 || hideInvoices || hidePayments || entryTypeFilter !== 'all' || entrySearch.trim().length > 0;
+            const visibleTotals = summarizeVisibleTotals(filteredForSummary);
+            return (
           <div className="summary-box">
             <p className="eyebrow">Tally-style summary</p>
-            <p className="summary-box__value">{statement ? formatCurrency(statement.closing_balance, activeCurrencyCode) : formatCurrency(0, activeCurrencyCode)}</p>
+            <p className="summary-box__value">
+              {statement ? renderBalanceWithSide(statement.closing_balance) : formatCurrency(0, activeCurrencyCode)}
+            </p>
             <dl className="muted-text summary-box__breakdown">
               <div className="summary-box__stat">
                 <dt>Opening</dt>
-                <dd>{formatCurrency(statement ? statement.opening_balance : 0, activeCurrencyCode)}</dd>
+                <dd>{statement ? renderBalanceWithSide(statement.opening_balance) : formatCurrency(0, activeCurrencyCode)}</dd>
               </div>
               <div className="summary-box__stat">
-                <dt>Debit</dt>
+                <dt>Period Debit</dt>
                 <dd>{formatCurrency(statement ? statement.period_debit : 0, activeCurrencyCode)}</dd>
               </div>
               <div className="summary-box__stat">
-                <dt>Credit</dt>
+                <dt>Period Credit</dt>
                 <dd>{formatCurrency(statement ? statement.period_credit : 0, activeCurrencyCode)}</dd>
               </div>
+              {isFiltered ? (
+                <>
+                  <div className="summary-box__stat">
+                    <dt>Visible Debit</dt>
+                    <dd>{formatCurrency(visibleTotals.debit, activeCurrencyCode)}</dd>
+                  </div>
+                  <div className="summary-box__stat">
+                    <dt>Visible Credit</dt>
+                    <dd>{formatCurrency(visibleTotals.credit, activeCurrencyCode)}</dd>
+                  </div>
+                  <div className="summary-box__stat">
+                    <dt>Visible Net</dt>
+                    <dd>{renderBalanceWithSide(visibleTotals.net)}</dd>
+                  </div>
+                </>
+              ) : null}
             </dl>
           </div>
+            );
+          })()}
 
-          <div className="invoice-list">
-            {loadingStatement ? (
-              <EmptyState message="Loading statement..." />
-            ) : statement && statement.entries.length === 0 ? (
-              <EmptyState message="No voucher entries in the selected period." />
-            ) : null}
-            {!loadingStatement && statement
-              ? statement.entries.map((entry, idx) => (
+          {hiddenEntryKeys.size > 0 && statement ? (
+            <div className="ledger-hidden-strip" role="region" aria-label="Hidden entries">
+              <span className="ledger-hidden-strip__label">Hidden ({hiddenEntryKeys.size}) — click to unhide:</span>
+              {statement.entries
+                .filter((entry) => hiddenEntryKeys.has(statementEntryKey(entry)))
+                .map((entry, idx) => {
+                  const key = statementEntryKey(entry);
+                  const amount = entry.debit > 0 ? entry.debit : entry.credit;
+                  return (
+                    <button
+                      key={`hidden-${key}-${idx}`}
+                      type="button"
+                      className="ledger-hidden-chip"
+                      onClick={() => {
+                        setHiddenEntryKeys((prev) => {
+                          const next = new Set(prev);
+                          next.delete(key);
+                          return next;
+                        });
+                      }}
+                      title={`Unhide ${entry.reference_number || entry.voucher_type}`}
+                    >
+                      <Eye size={13} aria-hidden="true" />
+                      <span>{entry.reference_number || `${entry.voucher_type} #${entry.entry_id}`}</span>
+                      <span className="muted-text">({formatCurrency(amount, activeCurrencyCode)})</span>
+                    </button>
+                  );
+                })}
+              <button
+                type="button"
+                className="button button--ghost button--small"
+                onClick={() => setHiddenEntryKeys(new Set())}
+              >
+                Unhide All
+              </button>
+            </div>
+          ) : null}
+
+          {(() => {
+            const aging = computeDueAgingBuckets(ledgerAgingInvoices);
+            if (aging.totalOutstanding <= 0) return null;
+            return (
+              <div className="ledger-aging-strip" aria-label="Due aging breakdown">
+                <div className="ledger-aging-strip__bucket">
+                  <span className="ledger-aging-strip__label">Not Due</span>
+                  <span className="ledger-aging-strip__value">{formatCurrency(aging.notDue, activeCurrencyCode)}</span>
+                </div>
+                <div className="ledger-aging-strip__bucket">
+                  <span className="ledger-aging-strip__label">0–30 Days</span>
+                  <span className="ledger-aging-strip__value">{formatCurrency(aging.d0_30, activeCurrencyCode)}</span>
+                </div>
+                <div className="ledger-aging-strip__bucket">
+                  <span className="ledger-aging-strip__label">31–60 Days</span>
+                  <span className="ledger-aging-strip__value">{formatCurrency(aging.d31_60, activeCurrencyCode)}</span>
+                </div>
+                <div className="ledger-aging-strip__bucket">
+                  <span className="ledger-aging-strip__label">61–90 Days</span>
+                  <span className="ledger-aging-strip__value">{formatCurrency(aging.d61_90, activeCurrencyCode)}</span>
+                </div>
+                <div className="ledger-aging-strip__bucket">
+                  <span className="ledger-aging-strip__label">90+ Days</span>
+                  <span className="ledger-aging-strip__value">{formatCurrency(aging.d90Plus, activeCurrencyCode)}</span>
+                </div>
+                <div className="ledger-aging-strip__bucket">
+                  <span className="ledger-aging-strip__label">Total Overdue</span>
+                  <span className="ledger-aging-strip__value">{formatCurrency(aging.totalOverdue, activeCurrencyCode)}</span>
+                </div>
+              </div>
+            );
+          })()}
+
+          {ledgerViewMode === 'bills' ? (
+            ledgerAgingInvoices.length === 0 ? (
+              <EmptyState message="No unpaid or partially paid bills for this ledger." />
+            ) : (
+              <div className="stack">
+                {selectedBillIds.size > 0 ? (
+                  <div className="ledger-selection-bar">
+                    <strong>{selectedBillIds.size} {selectedBillIds.size === 1 ? 'bill' : 'bills'} selected</strong>
+                    <div className="button-row">
+                      <button
+                        type="button"
+                        className="button button--primary button--small"
+                        onClick={() => {
+                          const bills = ledgerAgingInvoices.filter((inv) => selectedBillIds.has(inv.id));
+                          openPaymentForInvoices(bills);
+                        }}
+                      >
+                        Settle Selected ({selectedBillIds.size})
+                      </button>
+                      <button
+                        type="button"
+                        className="button button--ghost button--small"
+                        onClick={() => setSelectedBillIds(new Set())}
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+                <div className="table-wrap">
+                  <table className="data-table ledger-statement-table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: '36px' }}>
+                          <input
+                            type="checkbox"
+                            aria-label="Select all pending bills"
+                            checked={ledgerAgingInvoices.length > 0 && selectedBillIds.size === ledgerAgingInvoices.length}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedBillIds(new Set(ledgerAgingInvoices.map((inv) => inv.id)));
+                              } else {
+                                setSelectedBillIds(new Set());
+                              }
+                            }}
+                          />
+                        </th>
+                        <th>Invoice #</th>
+                        <th>Date</th>
+                        <th>Due Date</th>
+                        <th>Status</th>
+                        <th className="ledger-statement-table__num">Total</th>
+                        <th className="ledger-statement-table__num">Paid</th>
+                        <th className="ledger-statement-table__num">Remaining</th>
+                        <th className="ledger-statement-table__actions">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {ledgerAgingInvoices.map((inv) => {
+                        const overdueDays = inv.due_in_days != null ? -inv.due_in_days : 0;
+                        const remaining = Number(inv.remaining_amount ?? inv.outstanding_amount ?? 0);
+                        return (
+                          <tr key={inv.id}>
+                            <td>
+                              <input
+                                type="checkbox"
+                                aria-label={`Select ${inv.invoice_number || `Invoice #${inv.id}`}`}
+                                checked={selectedBillIds.has(inv.id)}
+                                onChange={(e) => {
+                                  setSelectedBillIds((prev) => {
+                                    const next = new Set(prev);
+                                    if (e.target.checked) next.add(inv.id);
+                                    else next.delete(inv.id);
+                                    return next;
+                                  });
+                                }}
+                              />
+                            </td>
+                            <td className="ledger-statement-table__nowrap">
+                              <button
+                                type="button"
+                                className="button button--ghost button--small"
+                                onClick={() => void handleViewInvoice(inv.id)}
+                              >
+                                {inv.invoice_number || `#${inv.id}`}
+                              </button>
+                            </td>
+                            <td className="ledger-statement-table__nowrap">{formatDate(inv.invoice_date)}</td>
+                            <td className="ledger-statement-table__nowrap">{inv.due_date ? formatDate(inv.due_date) : '—'}</td>
+                            <td className="ledger-statement-table__nowrap">
+                              {overdueDays > 0 ? (
+                                <span className="ledger-overdue-badge ledger-overdue-badge--overdue">
+                                  Overdue {overdueDays}d
+                                </span>
+                              ) : (
+                                <span className="ledger-overdue-badge ledger-overdue-badge--due">
+                                  {inv.due_in_days === 0 ? 'Due today' : inv.due_in_days != null ? `Due in ${inv.due_in_days}d` : 'Open'}
+                                </span>
+                              )}
+                            </td>
+                            <td className="ledger-statement-table__num">{formatCurrency(inv.total_amount, activeCurrencyCode)}</td>
+                            <td className="ledger-statement-table__num">{formatCurrency(inv.paid_amount, activeCurrencyCode)}</td>
+                            <td className="ledger-statement-table__num"><strong>{formatCurrency(remaining, activeCurrencyCode)}</strong></td>
+                            <td className="ledger-statement-table__actions">
+                              <button
+                                type="button"
+                                className="button button--primary button--small"
+                                onClick={() => openPaymentForInvoices([inv])}
+                              >
+                                Settle
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )
+          ) : hideTransactions ? (
+            <EmptyState message="Transactions hidden. Click 'Show Transactions' to view voucher entries." />
+          ) : (() => {
+            const filtered = filterStatementEntries(statement?.entries ?? [], statement?.opening_balance ?? 0, {
+              entrySearch,
+              entryTypeFilter,
+              hideInvoices,
+              hidePayments,
+              hiddenEntryKeys,
+            });
+            const hasOpeningRow = Boolean(statement && Math.abs(statement.opening_balance) > 0.004);
+            const isFiltered = hiddenEntryKeys.size > 0 || hideInvoices || hidePayments || entryTypeFilter !== 'all' || entrySearch.trim().length > 0;
+            const visibleTotals = summarizeVisibleTotals(filtered);
+            const selectedRows = filtered.filter(({ entry }) => selectedEntryKeys.has(statementEntryKey(entry)));
+            const selectedInvoiceRows = selectedRows.filter(({ entry }) => entry.entry_type === 'invoice');
+
+            if (loadingStatement) {
+              return <EmptyState message="Loading statement..." />;
+            }
+            if (statement && statement.entries.length === 0) {
+              return <EmptyState message="No voucher entries in the selected period." />;
+            }
+            if (statement && filtered.length === 0) {
+              return <EmptyState message="No transactions match the current filter." />;
+            }
+
+            const selectionBar = selectedRows.length > 0 ? (
+              <div className="ledger-selection-bar">
+                <strong>{selectedRows.length} {selectedRows.length === 1 ? 'row' : 'rows'} selected</strong>
+                <div className="button-row" style={{ flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="button button--secondary button--small"
+                    onClick={() => {
+                      setHiddenEntryKeys((prev) => {
+                        const next = new Set(prev);
+                        for (const { entry } of selectedRows) next.add(statementEntryKey(entry));
+                        return next;
+                      });
+                      setSelectedEntryKeys(new Set());
+                    }}
+                  >
+                    Hide Selected
+                  </button>
+                  <button
+                    type="button"
+                    className="button button--secondary button--small"
+                    onClick={() => handleExportSelectedCsv(selectedRows)}
+                  >
+                    Export Selected CSV
+                  </button>
+                  {selectedInvoiceRows.length > 0 ? (
+                    <button
+                      type="button"
+                      className="button button--primary button--small"
+                      onClick={() => {
+                        const invoiceIds = new Set(selectedInvoiceRows.map(({ entry }) => entry.entry_id));
+                        const matchedBills = ledgerAgingInvoices.filter((inv) => invoiceIds.has(inv.id));
+                        if (matchedBills.length > 0) {
+                          openPaymentForInvoices(matchedBills);
+                        } else {
+                          const totalAmt = Number(selectedInvoiceRows.reduce((s, { entry }) => s + Number(entry.debit || entry.credit || 0), 0).toFixed(2));
+                          setPaymentForm({
+                            ...createDefaultPaymentForm(ledgerId, defaultPaymentAccountId(companyAccounts)),
+                            voucher_type: ledger?.account_type === 'supplier' ? 'payment' : 'receipt',
+                            amount: totalAmt,
+                          });
+                          setShowPaymentForm(true);
+                        }
+                      }}
+                    >
+                      Record Bulk Payment ({selectedInvoiceRows.length})
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="button button--ghost button--small"
+                    onClick={() => setSelectedEntryKeys(new Set())}
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+            ) : null;
+
+            if (ledgerViewMode === 'table') {
+              const allVisibleSelected = filtered.length > 0 && filtered.every(({ entry }) => selectedEntryKeys.has(statementEntryKey(entry)));
+              return (
+                <div className="stack">
+                  {selectionBar}
+                <div className="table-wrap">
+                  <table className="data-table ledger-statement-table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: '36px' }}>
+                          <input
+                            type="checkbox"
+                            aria-label="Select all visible rows"
+                            checked={allVisibleSelected}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedEntryKeys(new Set(filtered.map(({ entry }) => statementEntryKey(entry))));
+                              } else {
+                                setSelectedEntryKeys(new Set());
+                              }
+                            }}
+                          />
+                        </th>
+                        <th>Date</th>
+                        <th>Voucher #</th>
+                        <th>Type</th>
+                        <th>Particulars</th>
+                        <th className="ledger-statement-table__num">Debit</th>
+                        <th className="ledger-statement-table__num">Credit</th>
+                        <th className="ledger-statement-table__num">Balance</th>
+                        <th className="ledger-statement-table__actions">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {hasOpeningRow && statement ? (
+                        <tr className="ledger-statement-table__opening">
+                          <td />
+                          <td className="ledger-statement-table__nowrap">{formatDate(period.fromDate)}</td>
+                          <td className="ledger-statement-table__nowrap">—</td>
+                          <td className="table-subtext ledger-statement-table__nowrap">Opening</td>
+                          <td>Opening Balance brought forward</td>
+                          <td className="ledger-statement-table__num">
+                            {statement.opening_balance > 0 ? formatCurrency(statement.opening_balance, activeCurrencyCode) : '—'}
+                          </td>
+                          <td className="ledger-statement-table__num">
+                            {statement.opening_balance < 0 ? formatCurrency(Math.abs(statement.opening_balance), activeCurrencyCode) : '—'}
+                          </td>
+                          <td className="ledger-statement-table__num">
+                            <strong>{renderBalanceWithSide(statement.opening_balance)}</strong>
+                          </td>
+                          <td className="ledger-statement-table__actions" />
+                        </tr>
+                      ) : null}
+                      {filtered.map(({ entry, runningBalance }, idx) => {
+                        const rowKey = statementEntryKey(entry);
+                        return (
+                        <tr key={`tbl-${entry.entry_type}-${entry.entry_id}-${idx}`}>
+                          <td>
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${entry.reference_number || entry.voucher_type}`}
+                              checked={selectedEntryKeys.has(rowKey)}
+                              onChange={(e) => {
+                                setSelectedEntryKeys((prev) => {
+                                  const next = new Set(prev);
+                                  if (e.target.checked) next.add(rowKey);
+                                  else next.delete(rowKey);
+                                  return next;
+                                });
+                              }}
+                            />
+                          </td>
+                          <td className="ledger-statement-table__nowrap">{formatDate(entry.date)}</td>
+                          <td className="ledger-statement-table__nowrap"><strong>{entry.reference_number || `#${entry.entry_id}`}</strong></td>
+                          <td className="table-subtext ledger-statement-table__nowrap">{entry.voucher_type}</td>
+                          <td>
+                            <div>{entry.particulars}</div>
+                            {entry.notes ? <div className="table-subtext">{entry.notes}</div> : null}
+                          </td>
+                          <td className="ledger-statement-table__num">{entry.debit > 0 ? formatCurrency(entry.debit, activeCurrencyCode) : '—'}</td>
+                          <td className="ledger-statement-table__num">{entry.credit > 0 ? formatCurrency(entry.credit, activeCurrencyCode) : '—'}</td>
+                          <td className="ledger-statement-table__num"><strong>{renderBalanceWithSide(runningBalance)}</strong></td>
+                          <td className="ledger-statement-table__actions">
+                            <div className="button-row" style={{ justifyContent: 'flex-end' }}>
+                            {entry.entry_type === 'tds' ? null : entry.entry_type === 'invoice' ? (
+                              <button
+                                type="button"
+                                className="button button--ghost button--small"
+                                onClick={() => void handleViewInvoice(entry.entry_id)}
+                                title="View invoice"
+                                aria-label="View invoice"
+                              >
+                                View
+                              </button>
+                            ) : entry.entry_type === 'credit_note' ? (
+                              <button
+                                type="button"
+                                className="button button--ghost button--small"
+                                onClick={() => setPreviewCreditNote({
+                                  id: entry.entry_id,
+                                  number: entry.reference_number ?? null,
+                                  label: noteDocumentLabelForVoucher(entry.voucher_type),
+                                })}
+                                title={`View ${noteDocumentLabelForVoucher(entry.voucher_type).toLowerCase()}`}
+                                aria-label={`View ${noteDocumentLabelForVoucher(entry.voucher_type).toLowerCase()}`}
+                              >
+                                View
+                              </button>
+                            ) : entry.voucher_type === 'Opening Balance' ? (
+                              <button
+                                type="button"
+                                className="button button--ghost button--small"
+                                onClick={() => navigate(`/ledgers/${ledgerId}/edit`)}
+                                title="Edit ledger opening balance"
+                                aria-label="Edit ledger opening balance"
+                              >
+                                Edit
+                              </button>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  className="button button--ghost button--small"
+                                  onClick={() => { setPreviewReceiptId(entry.entry_id); setPreviewReceiptNumber(null); }}
+                                  title="View receipt PDF"
+                                  aria-label="View receipt PDF"
+                                >
+                                  Receipt
+                                </button>
+                                <button
+                                  type="button"
+                                  className="button button--ghost button--icon"
+                                  onClick={() => void handleLoadEditPayment(entry.entry_id)}
+                                  title="Edit payment"
+                                  aria-label="Edit payment"
+                                >
+                                  <Pencil size={14} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="button button--ghost button--icon"
+                                  onClick={() => setConfirmDeletePaymentId(entry.entry_id)}
+                                  title="Cancel payment"
+                                  aria-label="Cancel payment"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </>
+                            )}
+                              <button
+                                type="button"
+                                className="button button--ghost button--icon"
+                                onClick={() => setHiddenEntryKeys((prev) => new Set(prev).add(statementEntryKey(entry)))}
+                                title="Hide this row from ledger view"
+                                aria-label="Hide row"
+                              >
+                                <EyeOff size={14} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                        );
+                      })}
+                    </tbody>
+                    {statement ? (
+                      <tfoot>
+                        {isFiltered ? (
+                          <tr>
+                            <td colSpan={5}>Visible Totals ({filtered.length} {filtered.length === 1 ? 'entry' : 'entries'})</td>
+                            <td className="ledger-statement-table__num">{formatCurrency(visibleTotals.debit, activeCurrencyCode)}</td>
+                            <td className="ledger-statement-table__num">{formatCurrency(visibleTotals.credit, activeCurrencyCode)}</td>
+                            <td className="ledger-statement-table__num">{renderBalanceWithSide(visibleTotals.net)}</td>
+                            <td />
+                          </tr>
+                        ) : null}
+                        <tr>
+                          <td colSpan={5}>Full Period Totals ({statement.entries.length} {statement.entries.length === 1 ? 'entry' : 'entries'})</td>
+                          <td className="ledger-statement-table__num">{formatCurrency(statement.period_debit, activeCurrencyCode)}</td>
+                          <td className="ledger-statement-table__num">{formatCurrency(statement.period_credit, activeCurrencyCode)}</td>
+                          <td className="ledger-statement-table__num">{renderBalanceWithSide(statement.closing_balance)}</td>
+                          <td />
+                        </tr>
+                      </tfoot>
+                    ) : null}
+                  </table>
+                </div>
+                </div>
+              );
+            }
+
+            return (
+              <div className="stack">
+                {selectionBar}
+              <div className="invoice-list">
+                {filtered.map(({ entry }, idx) => {
+                  const rowKey = statementEntryKey(entry);
+                  return (
                   <div key={`${entry.entry_type}-${entry.entry_id}-${idx}`} className="invoice-row">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${entry.reference_number || entry.voucher_type}`}
+                      checked={selectedEntryKeys.has(rowKey)}
+                      onChange={(e) => {
+                        setSelectedEntryKeys((prev) => {
+                          const next = new Set(prev);
+                          if (e.target.checked) next.add(rowKey);
+                          else next.delete(rowKey);
+                          return next;
+                        });
+                      }}
+                    />
                     <div className="invoice-row__meta">
                       <strong>{entry.reference_number || `${entry.voucher_type} #${entry.entry_id}`}</strong>
                       <span className="table-subtext">{formatDate(entry.date)} · {entry.particulars}</span>
@@ -1132,11 +2023,23 @@ export default function LedgerViewPage() {
                         </button>
                       </div>
                     )}
+                      <button
+                        type="button"
+                        className="button button--ghost button--small"
+                        onClick={() => setHiddenEntryKeys((prev) => new Set(prev).add(statementEntryKey(entry)))}
+                        title="Hide this row from ledger view"
+                        aria-label="Hide row"
+                      >
+                        <EyeOff size={14} />
+                      </button>
                     </div>
                   </div>
-                ))
-              : null}
-          </div>
+                  );
+                })}
+              </div>
+              </div>
+            );
+          })()}
         </article>
       </section>
 
@@ -1146,6 +2049,7 @@ export default function LedgerViewPage() {
           statement={statement}
           company={company}
           currencyCode={activeCurrencyCode}
+          filterParams={statementVisibilityParams}
           onClose={() => setShowStatementPreview(false)}
           onError={(msg) => setError(msg)}
         />
@@ -1360,6 +2264,7 @@ export default function LedgerViewPage() {
           entityId={ledgerId}
           fromDate={period.fromDate}
           toDate={period.toDate}
+          statementFilters={statementVisibilityParams}
           defaultTo={ledger?.email || ''}
           defaultSubject={`Account Statement (${formatDate(period.fromDate)} to ${formatDate(period.toDate)}) from ${company?.name || 'Company'}`}
           onClose={() => setShowStatementEmailModal(false)}

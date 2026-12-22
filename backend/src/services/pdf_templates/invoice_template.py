@@ -118,11 +118,15 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
     tax_inclusive = bool(invoice.tax_inclusive)
 
     # Build line item rows
+    show_hsn = any(
+        bool((item.hsn_sac or (product_map.get(item.product_id).hsn_sac if product_map.get(item.product_id) else None) or "").strip())
+        for item in (invoice.items or [])
+    )
     item_rows = ""
     for idx, item in enumerate(invoice.items or [], start=1):
         prod = product_map.get(item.product_id)
         product_name = _e(prod.name) if prod else f"Product #{item.product_id}"
-        item_description = _e(item.description)
+        item_description = _e(item.description or (prod.description if prod else None) or "")
         product_cell_html = product_name
         if item_description:
             product_cell_html = f"{product_name}<br><span class=\"muted-text\">{item_description}</span>"
@@ -142,7 +146,7 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
           <td>{idx}</td>
           <td>{product_cell_html}{item_discount_html}{item_serials_html}</td>
           <td>{sku}</td>
-          <td>{hsn}</td>
+          {f'<td>{hsn}</td>' if show_hsn else ''}
           <td class="right">{quantity_display}</td>
           <td>{unit}</td>
           <td class="right">{_fmt_currency(_pdf_unit_price(item, tax_inclusive=tax_inclusive), currency)}</td>
@@ -154,7 +158,7 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
         <tr>
           <td>{idx}</td>
           <td>{product_cell_html}{item_discount_html}{item_serials_html}</td>
-          <td>{hsn}</td>
+          {f'<td>{hsn}</td>' if show_hsn else ''}
           <td class="right">{quantity_display}</td>
           <td>{unit}</td>
           <td class="right">{_fmt_currency(_pdf_unit_price(item, tax_inclusive=tax_inclusive), currency)}</td>
@@ -633,7 +637,7 @@ def _build_invoice_html(invoice: Invoice, products: list[Product], invoice_bank_
           <th>#</th>
           <th>Item</th>
           {"<th>SKU</th>" if show_sku else ""}
-          <th>HSN/SAC</th>
+          {"<th>HSN/SAC</th>" if show_hsn else ""}
           <th class="right">Qty</th>
           <th>Unit</th>
           <th class="right">Unit Price<br><span style="font-size: 6px; font-weight: 500; text-transform: none;">{unit_price_header_label}</span></th>

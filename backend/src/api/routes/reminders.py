@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from src.api.deps import get_active_company, get_current_user, require_company_role
+from src.api.deps import get_tenant_db, get_active_company, get_current_user, require_company_role
 from src.db.session import get_db
 from src.models.buyer import Buyer
 from src.models.company import CompanyProfile
@@ -121,7 +121,7 @@ def _serialize_amc(row: AmcContract, company_name: str) -> dict:
 
 @router.get("/settings")
 def get_settings(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -142,7 +142,7 @@ def get_settings(
 @router.put("/settings")
 def update_settings(
     payload: ReminderSettingsUpdate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -162,7 +162,7 @@ def update_settings(
 
 @router.get("/overview")
 def get_overview(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -217,7 +217,7 @@ def get_overview(
 
 @router.post("/run-now")
 async def run_now(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -229,7 +229,7 @@ async def run_now(
 @router.post("/send-single")
 async def send_single(
     payload: SingleReminderRequest,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -253,7 +253,7 @@ async def send_single(
 
 @router.get("/amc")
 def list_amc_contracts(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -269,7 +269,7 @@ def list_amc_contracts(
 @router.post("/amc", status_code=201)
 def create_amc_contract(
     payload: AmcContractCreate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -317,7 +317,7 @@ def create_amc_contract(
 def update_amc_contract(
     amc_id: int,
     payload: AmcContractUpdate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -354,7 +354,7 @@ def update_amc_contract(
 @router.post("/amc/{amc_id}/complete-visit")
 def complete_amc_visit(
     amc_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -378,7 +378,7 @@ def complete_amc_visit(
 @router.post("/amc/{amc_id}/renew")
 def renew_amc_contract(
     amc_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -398,7 +398,7 @@ def renew_amc_contract(
 @router.delete("/amc/{amc_id}", status_code=204)
 def delete_amc_contract(
     amc_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):

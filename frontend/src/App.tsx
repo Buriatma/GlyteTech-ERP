@@ -66,6 +66,14 @@ const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 const SettingsLayout = lazy(() => import('./pages/settings/SettingsLayout'));
 const SettingsOverviewPage = lazy(() => import('./pages/settings/SettingsOverviewPage'));
 const AuditLogsPage = lazy(() => import('./pages/settings/AuditLogsPage'));
+const SuperAdminPage = lazy(() => import('./admin/pages/SuperAdminPage'));
+const DatabaseSettingsPage = lazy(() => import('./pages/settings/DatabaseSettingsPage'));
+const SupportTicketsPage = lazy(() => import('./pages/settings/SupportTicketsPage'));
+const BillingSettingsPage = lazy(() => import('./pages/settings/BillingSettingsPage'));
+const WhatsAppSettingsPage = lazy(() => import('./pages/settings/WhatsAppSettingsPage'));
+const StorageSettingsPage = lazy(() => import('./pages/settings/StorageSettingsPage'));
+const EnterpriseHubPage = lazy(() => import('./pages/settings/EnterpriseHubPage'));
+const BranchesPage = lazy(() => import('./pages/settings/BranchesPage'));
 import { LEGACY_REDIRECTS } from './config/navigation';
 import Layout from './components/Layout';
 import SetupLayout from './components/SetupLayout';
@@ -444,7 +452,17 @@ function AppRoutes() {
       {/* Per-user, not admin-only: a user manages the connectors they themselves consented to. */}
       <Route path="/settings/connected-apps" element={<SettingsRoute><ConnectedAppsPage /></SettingsRoute>} />
       <Route path="/settings/backups" element={<SettingsRoute platform><BackupsPage /></SettingsRoute>} />
+      <Route path="/settings/database" element={<SettingsRoute admin><DatabaseSettingsPage /></SettingsRoute>} />
+      <Route path="/settings/billing" element={<SettingsRoute admin><BillingSettingsPage /></SettingsRoute>} />
+      <Route path="/settings/whatsapp" element={<SettingsRoute admin><WhatsAppSettingsPage /></SettingsRoute>} />
+      <Route path="/settings/storage" element={<SettingsRoute admin><StorageSettingsPage /></SettingsRoute>} />
+      <Route path="/settings/branches" element={<SettingsRoute admin><BranchesPage /></SettingsRoute>} />
+      <Route path="/settings/enterprise" element={<SettingsRoute admin><EnterpriseHubPage /></SettingsRoute>} />
+      <Route path="/settings/support" element={<SettingsRoute><SupportTicketsPage /></SettingsRoute>} />
       <Route path="/settings/import-export" element={<SettingsRoute admin><ImportExportPage /></SettingsRoute>} />
+      <Route path="/admin/*" element={<Protected><AdminOnly platform><SuperAdminPage /></AdminOnly></Protected>} />
+      <Route path="/settings/super-admin" element={<Navigate to="/admin" replace />} />
+      <Route path="/super-admin" element={<Navigate to="/admin" replace />} />
 
       {/* Where those pages used to live. */}
       {Object.entries(LEGACY_REDIRECTS).map(([from, to]) => (

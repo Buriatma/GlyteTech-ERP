@@ -39,6 +39,12 @@ class PaymentsMetrics(BaseModel):
     this_month_received: float
 
 
+class ExpensesMetrics(BaseModel):
+    total_expenses: float = 0.0
+    this_month_expenses: float = 0.0
+    expense_count: int = 0
+
+
 class MonthlyPoint(BaseModel):
     month: str  # ISO year-month, e.g. "2026-01"
     label: str  # short display label, e.g. "Jan 26"
@@ -74,4 +80,5 @@ class DashboardMetrics(BaseModel):
     sales: SalesMetrics
     receivables: ReceivablesMetrics
     payments: PaymentsMetrics
+    expenses: ExpensesMetrics = ExpensesMetrics()
     charts: DashboardCharts

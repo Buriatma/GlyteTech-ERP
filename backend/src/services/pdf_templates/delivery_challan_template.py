@@ -67,7 +67,7 @@ def _build_delivery_challan_html(
         name = _e(prod.name) if prod else f"Product #{item.product_id}"
         if show_sku and prod and prod.sku:
             name += f' <span class="muted-text">({_e(prod.sku)})</span>'
-        description = _e(item.description)
+        description = _e(item.description or (prod.description if prod else None) or "")
         product_cell = f'{name}<br><span class="muted-text">{description}</span>' if description else name
         hsn = _e(item.hsn_sac or (prod.hsn_sac if prod else None) or "N/A")
         unit = _e(_pdf_display_unit(getattr(prod, "unit", None) if prod else None))

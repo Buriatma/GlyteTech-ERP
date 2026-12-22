@@ -18,8 +18,11 @@ export const invoiceQueryKeys = {
     includeDescription?: boolean,
     voucherType?: string,
     dateFrom?: string,
-    dateTo?: string
-  ) => ['invoices', 'list', page, pageSize, search, showCancelled, financialYearId ?? 'all', productId ?? 'all', includeDescription ?? false, voucherType ?? 'all', dateFrom ?? 'none', dateTo ?? 'none'] as const,
+    dateTo?: string,
+    ledgerId?: number,
+    status?: string,
+    paymentStatus?: string
+  ) => ['invoices', 'list', page, pageSize, search, showCancelled, financialYearId ?? 'all', productId ?? 'all', includeDescription ?? false, voucherType ?? 'all', dateFrom ?? 'none', dateTo ?? 'none', ledgerId ?? 'all', status ?? 'all', paymentStatus ?? 'all'] as const,
   dues: (
     page: number,
     pageSize: number,

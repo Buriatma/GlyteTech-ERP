@@ -452,6 +452,7 @@ def build_invoice_html(
     *,
     share_url: str | None = None,
     paper: Paper = "a4",
+    template: str | None = None,
 ) -> str | list[str]:
     """The invoice document, identical for the owner and the customer.
 
@@ -503,7 +504,49 @@ def build_invoice_html(
             paper,
         )
 
-    tpl = getattr(company, "pdf_template", None) if company else None
+    tpl = (template.strip() if template and template.strip() else None) or (getattr(company, "pdf_template", None) if company else None)
+    if tpl == "tally_classic":
+        from src.services.pdf_templates.tally_template import build_tally_invoice_html
+
+        summary = build_invoice_payment_summaries(db, [invoice]).get(invoice.id)
+        tally_settlement = (
+            {
+                "paid": summary.paid_amount,
+                "paid_amount": summary.paid_amount,
+                "tds_amount": summary.tds_amount,
+                "remaining_amount": summary.remaining_amount,
+            }
+            if summary is not None
+            else settlement
+        )
+        purchase = invoice.voucher_type == "purchase"
+        num_copies = 1 if purchase else max(1, copies)
+        if num_copies == 1:
+            return build_tally_invoice_html(
+                invoice,
+                products,
+                accounts,
+                active_company=company,
+                template_id=tpl,
+                copy_label="" if purchase else _copy_label(1),
+                settlement=tally_settlement,
+                paper=paper,
+                serials=serials,
+            )
+        return [
+            build_tally_invoice_html(
+                invoice,
+                products,
+                accounts,
+                active_company=company,
+                template_id=tpl,
+                copy_label=_copy_label(n),
+                settlement=tally_settlement,
+                paper=paper,
+                serials=serials,
+            )
+            for n in range(1, num_copies + 1)
+        ]
     if tpl in ("glytetech_innovations", "glytetech_blue", "custom"):
         from src.services.pdf_templates.glytetech_template import build_glytetech_invoice_html
 
@@ -570,9 +613,10 @@ def render_invoice_pdf(
     *,
     share_url: str | None = None,
     paper: Paper = "a4",
+    template: str | None = None,
 ) -> BytesIO:
     return _to_pdf(
-        build_invoice_html(db, company_id, invoice_id, copies=copies, share_url=share_url, paper=paper),
+        build_invoice_html(db, company_id, invoice_id, copies=copies, share_url=share_url, paper=paper, template=template),
         paper,
     )
 
@@ -586,9 +630,14 @@ def build_statement_html(
     *,
     share_url: str | None = None,
     paper: ReportPaper = "a4",
+    exclude_keys: str | None = None,
+    entry_type: str | None = None,
+    hide_invoices: bool = False,
+    hide_payments: bool = False,
+    search: str | None = None,
 ) -> str:
     # Deferred: see the circular-import note at the top of this module.
-    from src.api.routes.ledgers import _build_ledger_statement_data
+    from src.api.routes.ledgers import _build_ledger_statement_data, filter_ledger_statement_data
 
     if from_date > to_date:
         raise HTTPException(status_code=400, detail="from_date must be before or equal to to_date")
@@ -600,7 +649,15 @@ def build_statement_html(
     company = _company(db, company_id)
     currency = company.currency_code if company and company.currency_code else "INR"
 
-    statement_data = _build_ledger_statement_data(db, ledger, from_date, to_date, company_id=company_id)
+    raw_statement = _build_ledger_statement_data(db, ledger, from_date, to_date, company_id=company_id)
+    statement_data = filter_ledger_statement_data(
+        raw_statement,
+        exclude_keys=exclude_keys,
+        entry_type=entry_type,
+        hide_invoices=hide_invoices,
+        hide_payments=hide_payments,
+        search=search,
+    )
 
     return _build_statement_html(
         ledger=ledger,
@@ -627,9 +684,27 @@ def render_statement_pdf(
     *,
     share_url: str | None = None,
     paper: ReportPaper = "a4",
+    exclude_keys: str | None = None,
+    entry_type: str | None = None,
+    hide_invoices: bool = False,
+    hide_payments: bool = False,
+    search: str | None = None,
 ) -> BytesIO:
     return _to_pdf(
-        build_statement_html(db, company_id, ledger_id, from_date, to_date, share_url=share_url, paper=paper),
+        build_statement_html(
+            db,
+            company_id,
+            ledger_id,
+            from_date,
+            to_date,
+            share_url=share_url,
+            paper=paper,
+            exclude_keys=exclude_keys,
+            entry_type=entry_type,
+            hide_invoices=hide_invoices,
+            hide_payments=hide_payments,
+            search=search,
+        ),
         paper,
     )
 
@@ -664,7 +739,7 @@ def render_receipt_pdf(db: Session, company_id: int, payment_id: int, *, paper: 
     return _to_pdf(build_receipt_html(db, company_id, payment_id, paper=paper), paper)
 
 
-def build_credit_note_html(db: Session, company_id: int, credit_note_id: int, *, paper: Paper = "a4") -> str | list[str]:
+def build_credit_note_html(db: Session, company_id: int, credit_note_id: int, *, paper: Paper = "a4", template: str | None = None) -> str | list[str]:
     credit_note = get_credit_note(db, company_id, credit_note_id)
     if credit_note is None:
         raise HTTPException(status_code=404, detail="Credit note not found")
@@ -683,7 +758,7 @@ def build_credit_note_html(db: Session, company_id: int, credit_note_id: int, *,
         return build_thermal_copies(
             [thermal_credit_note_doc(credit_note, invoices, products, company, credit_note.ledger)], paper
         )
-    tpl = getattr(company, "pdf_template", None) if company else None
+    tpl = (template.strip() if template and template.strip() else None) or (getattr(company, "pdf_template", None) if company else None)
     if tpl in ("glytetech_innovations", "glytetech_blue", "custom"):
         from src.services.pdf_templates.glytetech_template import build_glytetech_generic_doc_html
 
@@ -691,7 +766,12 @@ def build_credit_note_html(db: Session, company_id: int, credit_note_id: int, *,
         cn_items = [
             {
                 "name": (prod_map[it.product_id].name if it.product_id in prod_map else None) or getattr(it, "description", None) or "Item",
-                "description": getattr(it, "description", "") or "",
+                "description": (
+                    getattr(it, "description", None)
+                    or (getattr(it.invoice_item, "description", None) if getattr(it, "invoice_item", None) else None)
+                    or (getattr(prod_map[it.product_id], "description", None) if it.product_id in prod_map else None)
+                    or ""
+                ),
                 "hsn": (getattr(prod_map[it.product_id], "hsn_sac", None) or getattr(prod_map[it.product_id], "hsn_code", None) if it.product_id in prod_map else None) or "—",
                 "qty": float(getattr(it, "quantity", 0) or 0),
                 "uom": (prod_map[it.product_id].unit if it.product_id in prod_map else None) or "Nos",
@@ -733,11 +813,11 @@ def build_credit_note_html(db: Session, company_id: int, credit_note_id: int, *,
     )
 
 
-def render_credit_note_pdf(db: Session, company_id: int, credit_note_id: int, *, paper: Paper = "a4") -> BytesIO:
-    return _to_pdf(build_credit_note_html(db, company_id, credit_note_id, paper=paper), paper)
+def render_credit_note_pdf(db: Session, company_id: int, credit_note_id: int, *, paper: Paper = "a4", template: str | None = None) -> BytesIO:
+    return _to_pdf(build_credit_note_html(db, company_id, credit_note_id, paper=paper, template=template), paper)
 
 
-def build_quotation_html(db: Session, company_id: int, quotation_id: int, *, paper: Paper = "a4") -> str | list[str]:
+def build_quotation_html(db: Session, company_id: int, quotation_id: int, *, paper: Paper = "a4", template: str | None = None) -> str | list[str]:
     quotation = get_quotation(db, company_id, quotation_id)
     if quotation is None:
         raise HTTPException(status_code=404, detail="Quotation not found")
@@ -750,24 +830,40 @@ def build_quotation_html(db: Session, company_id: int, quotation_id: int, *, pap
     accounts = invoice_bank_accounts(db, company_id) if quotation.document_type == DOCUMENT_PROFORMA else []
     if is_thermal(paper):
         return build_thermal_copies([thermal_quotation_doc(quotation, products, accounts)], paper)
-    tpl = getattr(company, "pdf_template", None) if company else None
+    tpl = (template.strip() if template and template.strip() else None) or (getattr(company, "pdf_template", None) if company else None)
     if tpl in ("glytetech_innovations", "glytetech_blue", "custom"):
         from src.services.pdf_templates.glytetech_template import build_glytetech_generic_doc_html
 
         prod_map = {p.id: p for p in products}
-        q_items = [
-            {
-                "name": (prod_map[it.product_id].name if it.product_id in prod_map else None) or getattr(it, "description", None) or "Item",
-                "description": getattr(it, "description", "") or "",
-                "hsn": getattr(it, "hsn_code", None) or getattr(it, "hsn_sac", None) or (getattr(prod_map[it.product_id], "hsn_sac", None) or getattr(prod_map[it.product_id], "hsn_code", None) if it.product_id in prod_map else None) or "—",
-                "qty": float(getattr(it, "quantity", 0) or 0),
-                "uom": getattr(it, "unit", None) or (prod_map[it.product_id].unit if it.product_id in prod_map else None) or "Nos",
-                "rate": float(getattr(it, "price", 0) or 0),
-                "amount": float(getattr(it, "total", 0) or 0),
-            }
-            for it in (quotation.items or [])
-        ]
-        subtotal = sum(x["qty"] * x["rate"] for x in q_items)
+        q_tax_incl = bool(getattr(quotation, "tax_inclusive", False))
+        q_items = []
+        for it in (quotation.items or []):
+            qty_val = float(getattr(it, "quantity", 0) or 0)
+            rate_val = float(getattr(it, "price", 0) or 0)
+            taxable_val = float(getattr(it, "taxable_amount", 0) or 0)
+            if q_tax_incl and taxable_val > 0:
+                line_amt = round(taxable_val, 2)
+                rate_val = round(line_amt / qty_val, 2) if qty_val > 0 else line_amt
+            else:
+                line_amt = round(qty_val * rate_val, 2)
+            q_items.append(
+                {
+                    "name": (prod_map[it.product_id].name if it.product_id in prod_map else None) or getattr(it, "description", None) or "Item",
+                    "description": (
+                        getattr(it, "description", None)
+                        or (getattr(prod_map[it.product_id], "description", None) if it.product_id in prod_map else None)
+                        or ""
+                    ),
+                    "hsn": getattr(it, "hsn_code", None) or getattr(it, "hsn_sac", None) or (getattr(prod_map[it.product_id], "hsn_sac", None) or getattr(prod_map[it.product_id], "hsn_code", None) if it.product_id in prod_map else None) or "—",
+                    "qty": qty_val,
+                    "uom": getattr(it, "unit", None) or (prod_map[it.product_id].unit if it.product_id in prod_map else None) or "Nos",
+                    "rate": rate_val,
+                    "amount": line_amt,
+                }
+            )
+        subtotal = round(sum(x["amount"] for x in q_items), 2)
+        if q_tax_incl and float(getattr(quotation, "taxable_amount", 0) or 0) > 0:
+            subtotal = round(float(getattr(quotation, "taxable_amount", 0) or 0), 2)
         tax_amt = float(getattr(quotation, "tax_amount", 0) or 0)
         discount_amt = float(getattr(quotation, "discount_amount", 0) or 0)
         total_amt = float(getattr(quotation, "total_amount", 0) or (subtotal - discount_amt + tax_amt))
@@ -779,16 +875,16 @@ def build_quotation_html(db: Session, company_id: int, quotation_id: int, *, pap
             due_date=str(getattr(quotation, "valid_until", ""))[:10] if getattr(quotation, "valid_until", None) else "",
             due_label="Valid Till",
             party_label="ESTIMATE FOR" if quotation.document_type != DOCUMENT_PROFORMA else "BILL TO",
-            party_name=getattr(quotation, "customer_name", "") or "Customer",
-            party_address=getattr(quotation, "customer_address", "") or "",
-            party_phone=getattr(quotation, "customer_phone", "") or "",
-            party_gst=getattr(quotation, "customer_gst", "") or "",
+            party_name=getattr(quotation, "ledger_name", None) or getattr(quotation, "customer_name", None) or (quotation.ledger.name if getattr(quotation, "ledger", None) else None) or "Customer",
+            party_address=getattr(quotation, "ledger_address", None) or getattr(quotation, "customer_address", None) or (quotation.ledger.address if getattr(quotation, "ledger", None) else None) or "",
+            party_phone=getattr(quotation, "ledger_phone", None) or getattr(quotation, "customer_phone", None) or (quotation.ledger.phone_number if getattr(quotation, "ledger", None) else None) or "",
+            party_gst=getattr(quotation, "ledger_gst", None) or getattr(quotation, "customer_gst", None) or (quotation.ledger.gst if getattr(quotation, "ledger", None) else None) or "",
             items=q_items,
             subtotal=subtotal,
             discount_amount=discount_amt,
             tax_amount=tax_amt,
             total_amount=total_amt,
-            notes=getattr(quotation, "notes", "") or "",
+            notes=getattr(quotation, "reference_notes", None) or getattr(quotation, "notes", "") or "",
             status_label=(getattr(quotation, "status", "draft") or "draft").title(),
             active_company=company,
             template_id=tpl,
@@ -804,8 +900,8 @@ def build_quotation_html(db: Session, company_id: int, quotation_id: int, *, pap
     )
 
 
-def render_quotation_pdf(db: Session, company_id: int, quotation_id: int, *, paper: Paper = "a4") -> BytesIO:
-    return _to_pdf(build_quotation_html(db, company_id, quotation_id, paper=paper), paper)
+def render_quotation_pdf(db: Session, company_id: int, quotation_id: int, *, paper: Paper = "a4", template: str | None = None) -> BytesIO:
+    return _to_pdf(build_quotation_html(db, company_id, quotation_id, paper=paper, template=template), paper)
 
 
 # ---------------------------------------------------------------------------

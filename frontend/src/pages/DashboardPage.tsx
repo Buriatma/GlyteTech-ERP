@@ -311,6 +311,14 @@ export default function DashboardPage() {
       width: '110px',
       copy: `${formatCompactCurrency(metrics?.payments.received_total ?? 0, currencyCode)} received all-time.`,
     },
+    {
+      eyebrow: 'Expenses',
+      to: '/accounting/expenses',
+      toLabel: 'Expenses',
+      ...(metrics ? money(metrics.expenses?.total_expenses ?? 0) : { value: null }),
+      width: '110px',
+      copy: `${formatCompactCurrency(metrics?.expenses?.this_month_expenses ?? 0, currencyCode)} this month · ${metrics?.expenses?.expense_count ?? 0} entries.`,
+    },
   ];
 
   return (
@@ -321,7 +329,12 @@ export default function DashboardPage() {
           <h1 className="page-title">Operations dashboard</h1>
           <p className="section-copy">A live snapshot of revenue, receivables, and stock position.</p>
         </div>
-        <div className="status-chip">🟢 Backend synced</div>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          <Link to="/accounting/expenses" className="button button--secondary button--small">
+            + Record Expense
+          </Link>
+          <div className="status-chip">🟢 Backend synced</div>
+        </div>
       </section>
 
       <StatusToasts error={error} onClearError={() => setError('')} onClearSuccess={() => {}} />

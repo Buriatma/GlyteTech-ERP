@@ -16,7 +16,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, joinedload
 
-from src.api.deps import get_active_company, get_current_user, require_company_role
+from src.api.deps import get_tenant_db, get_active_company, get_current_user, require_company_role
 from src.core.analytics import distinct_id_for, track
 from src.core.eway_bill_codes import DOC_TYPE_DELIVERY_CHALLAN
 from src.db.session import get_db
@@ -161,7 +161,7 @@ def eway_bill_settings(
 @router.get("/invoices/{invoice_id}/eway-bill/precheck", response_model=EwayBillPreCheckResult)
 def eway_bill_precheck(
     invoice_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -190,7 +190,7 @@ def eway_bill_precheck(
 def eway_bill_generate(
     invoice_id: int,
     form_data: EwayBillFormData,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -241,7 +241,7 @@ def eway_bill_generate(
 @router.get("/delivery-challans/{challan_id}/eway-bill/precheck", response_model=EwayBillPreCheckResult)
 def challan_eway_bill_precheck(
     challan_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -266,7 +266,7 @@ def challan_eway_bill_precheck(
 def challan_eway_bill_generate(
     challan_id: int,
     form_data: EwayBillFormData,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -328,7 +328,7 @@ def challan_eway_bill_generate(
 
 @router.get("/eway-bill/transporters", response_model=list[TransporterProfileOut])
 def list_transporters(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -344,7 +344,7 @@ def list_transporters(
 @router.post("/eway-bill/transporters", response_model=TransporterProfileOut)
 def create_transporter(
     payload: TransporterProfileCreate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(*_TRANSPORTER_MANAGER_ROLES)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -370,7 +370,7 @@ def create_transporter(
 def update_transporter(
     transporter_id: int,
     payload: TransporterProfileUpdate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(*_TRANSPORTER_MANAGER_ROLES)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -404,7 +404,7 @@ def update_transporter(
 @router.delete("/eway-bill/transporters/{transporter_id}")
 def delete_transporter(
     transporter_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(*_TRANSPORTER_MANAGER_ROLES)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):

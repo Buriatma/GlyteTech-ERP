@@ -126,6 +126,15 @@ def _build_credit_note_html(
         product_name = _e(prod.name) if prod else f"Product #{item.product_id}"
         if is_discount:
             product_name = f"Discount on {product_name}"
+        raw_desc = (
+            getattr(item, "description", None)
+            or (getattr(invoice_item, "description", None) if invoice_item else None)
+            or (getattr(prod, "description", None) if prod else None)
+            or ""
+        )
+        description = _e(raw_desc)
+        if description:
+            product_name = f'{product_name}<br><span class="muted-text">{description}</span>'
         hsn = _e((invoice_item.hsn_sac if invoice_item else None) or (prod.hsn_sac if prod else None) or "N/A")
         source_invoice = invoice_by_id.get(item.invoice_id)
         source_number = _invoice_reference(source_invoice, inward) if source_invoice else "N/A"

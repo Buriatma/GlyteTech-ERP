@@ -13,13 +13,16 @@ type AuthContextType = {
   isAdmin: boolean;
   /** Runs the deployment itself: SMTP, backups. See require_platform_admin. */
   canManagePlatform: boolean;
+  platformRole: UserProfile['platform_role'];
+  platformPermissions: string[];
+  hasPlatformPermission: (permission: string) => boolean;
   permissions: PermissionMap;
   hasPermission: (module: string, action: string) => boolean;
   /** /auth/me has answered; until then the role fields above are placeholders. */
   profileLoaded: boolean;
   isAuthenticated: boolean;
   setSession: (tokens: AuthToken) => Promise<void>;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string, totpCode?: string) => Promise<void>;
   logout: () => void;
 };
 
@@ -48,6 +51,8 @@ export function useAuth() {
     userRole: s.userRole,
     companyRole: s.companyRole,
     canManagePlatform: s.canManagePlatform,
+    platformRole: s.platformRole,
+    platformPermissions: s.platformPermissions,
     permissions: s.permissions,
     profileLoaded: s.profileLoaded,
     setSession: s.setSession,
@@ -60,6 +65,11 @@ export function useAuth() {
   return {
     ...state,
     isAdmin,
+    hasPlatformPermission: (permission: string) => {
+      if (!state.canManagePlatform) return false;
+      if (!state.platformPermissions || state.platformPermissions.length === 0) return true;
+      return state.platformPermissions.includes(permission);
+    },
     hasPermission: (module: string, action: string) => {
       if (isAdmin) return true;
       if (state.permissions && state.permissions[module] && action in state.permissions[module]) {

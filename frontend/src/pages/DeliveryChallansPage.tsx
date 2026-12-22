@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Ban, FileText, Pencil, Plus, Truck } from 'lucide-react';
-import { getApiErrorMessage } from '../api/client';
+import { Ban, FileText, LayoutGrid, Pencil, Plus, Table as TableIcon, Trash2, Truck } from 'lucide-react';
+import api, { getApiErrorMessage } from '../api/client';
 import ConfirmDialog from '../components/ConfirmDialog';
 import DeliveryChallanPreview from '../components/DeliveryChallanPreview';
 import DeliveryChallansTable from '../components/DeliveryChallansTable';
@@ -12,6 +12,9 @@ import LoadingState from '../components/LoadingState';
 import type { PreviewAction } from '../components/PreviewToolbar';
 import SearchInput from '../components/SearchInput';
 import StatusToasts from '../components/StatusToasts';
+import DatePickerInput from '../components/DatePickerInput';
+import LedgerCombobox from '../components/LedgerCombobox';
+import { fetchLedgers } from '../features/invoices/api';
 import {
   cancelDeliveryChallan,
   fetchDeliveryChallanById,
@@ -46,6 +49,17 @@ export default function DeliveryChallansPage() {
 
   const [previewing, setPreviewing] = useState<DeliveryChallan | null>(null);
   const [cancelling, setCancelling] = useState<DeliveryChallan | null>(null);
+  const [selectedLedgerId, setSelectedLedgerId] = useState<number | null>(null);
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [viewType, setViewType] = useState<'card' | 'table'>('card');
+
+  const ledgersQuery = useQuery({
+    queryKey: ['ledgers', 'lookup'],
+    queryFn: fetchLedgers,
+  });
+  const [deleting, setDeleting] = useState<DeliveryChallan | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
   const [ewayFor, setEwayFor] = useState<DeliveryChallan | null>(null);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -139,8 +153,17 @@ export default function DeliveryChallansPage() {
     return actions;
   }
 
-  const rows = listQuery.data?.items ?? [];
-  const noFilters = !status && !search;
+  const allRows = listQuery.data?.items ?? [];
+  const rows = useMemo(() => {
+    return allRows.filter((dc) => {
+      if (selectedLedgerId !== null && dc.ledger_id !== selectedLedgerId) return false;
+      const d = (dc.challan_date || '').slice(0, 10);
+      if (dateFrom && d && d < dateFrom) return false;
+      if (dateTo && d && d > dateTo) return false;
+      return true;
+    });
+  }, [allRows, selectedLedgerId, dateFrom, dateTo]);
+  const noFilters = !status && !search && selectedLedgerId === null && !dateFrom && !dateTo;
 
   return (
     <div className="page-grid">
@@ -168,7 +191,8 @@ export default function DeliveryChallansPage() {
 
       <section className="content-grid content-grid--single">
         <article className="panel stack">
-          <div className="button-row" style={{ flexWrap: 'wrap' }} role="group" aria-label="Filter by status">
+          <div className="panel__header">
+            <div className="button-row" style={{ flexWrap: 'wrap' }} role="group" aria-label="Filter by status">
             <button
               type="button"
               className={`button ${!status ? 'button--secondary' : 'button--ghost'}`}
@@ -189,6 +213,29 @@ export default function DeliveryChallansPage() {
                 {chip.label}{counts[chip.value] ? ` (${counts[chip.value]})` : ''}
               </button>
             ))}
+            </div>
+            <div role="tablist" aria-label="View format" className="invoice-feed-view__view-toggle">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewType === 'card'}
+                onClick={() => setViewType('card')}
+                className={`button button--small ${viewType === 'card' ? 'button--primary' : 'button--ghost'}`}
+              >
+                <LayoutGrid size={16} />
+                Card
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewType === 'table'}
+                onClick={() => setViewType('table')}
+                className={`button button--small ${viewType === 'table' ? 'button--primary' : 'button--ghost'}`}
+              >
+                <TableIcon size={16} />
+                Table
+              </button>
+            </div>
           </div>
 
           <div className="field-grid">
@@ -207,6 +254,60 @@ export default function DeliveryChallansPage() {
             </div>
           </div>
 
+          <div className="invoice-feed-top-filters">
+            <div className="invoice-feed-view__field invoice-feed-top-filters__customer">
+              <label className="invoice-feed-view__field-label" htmlFor="challan-filter-customer">Customer / Party</label>
+              <LedgerCombobox
+                id="challan-filter-customer"
+                ledgers={ledgersQuery.data ?? []}
+                value={selectedLedgerId ? String(selectedLedgerId) : ''}
+                onChange={(val) => setSelectedLedgerId(val ? Number(val) : null)}
+                onClear={() => setSelectedLedgerId(null)}
+                placeholder="All customers — type to search..."
+                emptyPlaceholder="All customers"
+                keepEnabledWhenEmpty
+              />
+            </div>
+
+            <div className="invoice-feed-top-filters__dates">
+              <div className="invoice-feed-view__field">
+                <label className="invoice-feed-view__field-label" htmlFor="challan-from-date">From date</label>
+                <DatePickerInput
+                  id="challan-from-date"
+                  ariaLabel="From date"
+                  value={dateFrom}
+                  max={dateTo || undefined}
+                  onChange={setDateFrom}
+                />
+              </div>
+              <div className="invoice-feed-view__field">
+                <label className="invoice-feed-view__field-label" htmlFor="challan-to-date">To date</label>
+                <DatePickerInput
+                  id="challan-to-date"
+                  ariaLabel="To date"
+                  value={dateTo}
+                  min={dateFrom || undefined}
+                  onChange={setDateTo}
+                />
+              </div>
+            </div>
+
+            {(selectedLedgerId !== null || dateFrom || dateTo || status || search) ? (
+              <button
+                type="button"
+                className="button button--ghost button--small"
+                onClick={() => {
+                  setSelectedLedgerId(null);
+                  setDateFrom('');
+                  setDateTo('');
+                  setSearchParams({}, { replace: true });
+                }}
+              >
+                Reset
+              </button>
+            ) : null}
+          </div>
+
           {listQuery.isLoading ? <LoadingState message="Loading delivery challans…" /> : null}
 
           {showChallansEmptyState({ isLoading: listQuery.isLoading, isError: listQuery.isError, rowCount: rows.length }) ? (
@@ -218,7 +319,96 @@ export default function DeliveryChallansPage() {
           ) : null}
 
           {rows.length > 0 ? (
-            <DeliveryChallansTable challans={rows} onOpen={setPreviewing} onConvert={convert} />
+            viewType === 'card' ? (
+              <div className="invoice-feed-view__card-list">
+                {rows.map((dc) => {
+                  const isCancelled = dc.status === 'cancelled';
+                  const allowed = allowedChallanActions(dc);
+                  return (
+                    <article
+                      key={dc.id}
+                      className={`invoice-compact-card invoice-compact-card--sales ${isCancelled ? 'invoice-compact-card--cancelled' : ''}`}
+                    >
+                      <div className="invoice-compact-card__grid">
+                        <div className="invoice-compact-card__main">
+                          <div className="invoice-compact-card__head">
+                            <div className="invoice-compact-card__title">
+                              <h3 className="invoice-compact-card__ledger">{dc.ledger_name || 'Unknown Party'}</h3>
+                              <p className="invoice-compact-card__meta invoice-compact-card__number">{dc.challan_number}</p>
+                            </div>
+                            <div className="invoice-compact-card__badges">
+                              <span className={`invoice-feed-table__status ${isCancelled ? 'invoice-feed-table__status--cancelled' : 'invoice-feed-table__status--active'}`}>
+                                {CHALLAN_STATUS_LABELS[dc.status]}
+                              </span>
+                              <span className="invoice-type-badge invoice-type-badge--sales">
+                                {dc.purpose_label || 'Challan'}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="invoice-compact-card__details">
+                            <p className="invoice-compact-card__meta">Date: {formatDate(dc.challan_date)}</p>
+                            {dc.invoice_number ? <p className="invoice-compact-card__meta">Invoice: {dc.invoice_number}</p> : null}
+                          </div>
+                        </div>
+                        <div className="invoice-compact-card__items">
+                          <div className="invoice-compact-card__items-count">{dc.items?.length ?? 0} {(dc.items?.length ?? 0) === 1 ? 'item' : 'items'}</div>
+                          <div className="invoice-compact-card__items-list">
+                            {(dc.items ?? []).slice(0, 3).map((it, idx) => (
+                              <div key={idx} className="invoice-compact-card__item">
+                                {it.product_name || `Product #${it.product_id}`} x{it.quantity}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="invoice-compact-card__side">
+                          <div className="invoice-compact-card__actions">
+                            {allowed.includes('convert') ? (
+                              <button type="button" className="button button--secondary button--small" onClick={() => convert(dc)}>
+                                Convert to invoice
+                              </button>
+                            ) : null}
+                            <button type="button" className="button button--ghost button--small" onClick={() => setPreviewing(dc)}>
+                              View
+                            </button>
+                            {allowed.includes('edit') ? (
+                              <button
+                                type="button"
+                                className="button button--ghost button--icon"
+                                title="Edit"
+                                aria-label={`Edit ${dc.challan_number}`}
+                                onClick={() => navigate(`/delivery-challans/${dc.id}/edit`)}
+                              >
+                                <Pencil size={16} aria-hidden="true" />
+                              </button>
+                            ) : null}
+                            {!dc.invoice_id ? (
+                              <button
+                                type="button"
+                                className="button button--ghost button--icon"
+                                title="Delete"
+                                aria-label={`Delete ${dc.challan_number}`}
+                                onClick={() => setDeleting(dc)}
+                              >
+                                <Trash2 size={16} aria-hidden="true" />
+                              </button>
+                            ) : null}
+                          </div>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            ) : (
+              <DeliveryChallansTable
+                challans={rows}
+                onOpen={setPreviewing}
+                onConvert={convert}
+                onEdit={(challan) => navigate(`/delivery-challans/${challan.id}/edit`)}
+                onCancel={setCancelling}
+                onDelete={setDeleting}
+              />
+            )
           ) : null}
 
           {listQuery.data && listQuery.data.total_pages > 1 ? (
@@ -271,6 +461,33 @@ export default function DeliveryChallansPage() {
           confirmDisabled={cancelMutation.isPending}
           onConfirm={() => cancelMutation.mutate(cancelling)}
           onCancel={() => setCancelling(null)}
+        />
+      ) : null}
+
+      {deleting ? (
+        <ConfirmDialog
+          title={`Delete ${deleting.challan_number}?`}
+          message={`Permanently delete delivery challan ${deleting.challan_number}? Any held stock will be returned first.`}
+          confirmText={deletingBusy ? 'Deleting…' : 'Delete challan'}
+          cancelText="Keep it"
+          danger
+          confirmDisabled={deletingBusy}
+          onConfirm={async () => {
+            try {
+              setDeletingBusy(true);
+              await api.delete(`/delivery-challans/${deleting.id}`);
+              setSuccess(`Deleted ${deleting.challan_number}.`);
+              setDeleting(null);
+              setPreviewing((cur) => (cur && cur.id === deleting.id ? null : cur));
+              await queryClient.invalidateQueries({ queryKey: deliveryChallanQueryKeys.all });
+            } catch (err) {
+              setError(getApiErrorMessage(err, 'Unable to delete delivery challan'));
+              setDeleting(null);
+            } finally {
+              setDeletingBusy(false);
+            }
+          }}
+          onCancel={() => setDeleting(null)}
         />
       ) : null}
     </div>

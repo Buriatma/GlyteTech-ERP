@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timezone
 from decimal import Decimal
 from io import BytesIO, StringIO
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
@@ -15,7 +16,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from src.services.pdf_paper import ReportPaper, page_css, render_pdf, resolve_paper
 
-from src.api.deps import get_active_company, get_current_user, require_company_role
+from src.api.deps import get_tenant_db, get_active_company, get_current_user, require_company_role
 from src.api.pagination import MAX_PAGE
 from src.api.search import contains_pattern
 from src.core.analytics import distinct_id_for, track
@@ -64,6 +65,66 @@ class LedgerStatementData:
     period_credit: float
     closing_balance: float
     entries: list[LedgerStatementEntry]
+
+
+def filter_ledger_statement_data(
+    statement_data: LedgerStatementData,
+    *,
+    exclude_keys: str | None = None,
+    entry_type: str | None = None,
+    hide_invoices: bool = False,
+    hide_payments: bool = False,
+    search: str | None = None,
+) -> LedgerStatementData:
+    """Filter statement entries by visibility toggles, excluded keys, type, and search."""
+    excluded = {
+        k.strip() for k in (exclude_keys or "").split(",") if k.strip()
+    }
+    normalized_type = (entry_type or "").strip().lower()
+    q = (search or "").strip().lower()
+
+    if not excluded and not hide_invoices and not hide_payments and normalized_type in ("", "all") and not q:
+        return statement_data
+
+    filtered_entries: list[LedgerStatementEntry] = []
+    for entry in statement_data.entries:
+        key = f"{entry.entry_type}:{entry.entry_id}"
+        if key in excluded:
+            continue
+        if hide_invoices and entry.entry_type == "invoice":
+            continue
+        if hide_payments and entry.entry_type == "payment":
+            continue
+        vtype = (entry.voucher_type or entry.entry_type or "").lower()
+        if normalized_type not in ("", "all") and normalized_type not in vtype:
+            continue
+        if q:
+            hay = " ".join(
+                str(part)
+                for part in (
+                    entry.reference_number,
+                    entry.voucher_type,
+                    entry.particulars,
+                    entry.notes,
+                    entry.payment_reference,
+                    entry.account_display_name,
+                )
+                if part
+            ).lower()
+            if q not in hay:
+                continue
+        filtered_entries.append(entry)
+
+    period_debit = round(sum(float(e.debit or 0) for e in filtered_entries), 2)
+    period_credit = round(sum(float(e.credit or 0) for e in filtered_entries), 2)
+    closing_balance = round(float(statement_data.opening_balance) + period_debit - period_credit, 2)
+    return LedgerStatementData(
+        opening_balance=statement_data.opening_balance,
+        period_debit=period_debit,
+        period_credit=period_credit,
+        closing_balance=closing_balance,
+        entries=filtered_entries,
+    )
 
 
 @dataclass
@@ -682,7 +743,7 @@ def _build_tax_liability(entries: list[TaxLedgerEntry]) -> TaxLiability:
 @router.post("/", response_model=LedgerOut)
 def create_ledger(
     payload: LedgerCreate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
   current_user: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
   active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -763,7 +824,7 @@ def list_ledgers(
     account_type: str | None = Query(None, pattern="^(customer|supplier|both)$"),
     customer_segment: str | None = Query(None),
     sort: str = Query("name", pattern="^(name|-name|newest|balance_desc)$"),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -838,7 +899,7 @@ def list_ledgers(
 def get_day_book(
     from_date: date | None = Query(None),
     to_date: date | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -883,7 +944,7 @@ def download_day_book_pdf(
     from_date: date = Query(...),
     to_date: date = Query(...),
     paper: ReportPaper | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
   ):
@@ -928,7 +989,7 @@ def download_day_book_pdf(
 def download_day_book_csv(
     from_date: date = Query(...),
     to_date: date = Query(...),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
   ):
@@ -978,7 +1039,7 @@ def get_tax_ledger(
     to_date: date | None = Query(None),
     voucher_type: str | None = Query(None, pattern="^(sales|purchase)$"),
     gst_rate: float | None = Query(None, ge=0, allow_inf_nan=False),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -1202,7 +1263,7 @@ _PAN_ENTITY_TO_PARTY_TYPE = {
 @router.get("/gstin-lookup/{gstin}", response_model=GstinLookupOut)
 def lookup_gstin(
     gstin: str,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -1268,7 +1329,8 @@ def lookup_gstin(
         l_name = (data.get("lgnm") or data.get("legal_name") or "").strip() or None
         return l_name, t_name or l_name, formatted_addr or None
 
-    api_key = (getattr(settings, "GSTINCHECK_API_KEY", None) or "").strip()
+    company_key = (getattr(active_company, "gstincheck_api_key", None) or "").strip() if active_company else ""
+    api_key = company_key or (getattr(settings, "GSTINCHECK_API_KEY", None) or "").strip()
     if api_key:
         try:
             resp = httpx.get(
@@ -1336,10 +1398,758 @@ def lookup_gstin(
     )
 
 
+@router.get("/tally-xml")
+def export_tally_prime_xml(
+    from_date: date | None = Query(None),
+    to_date: date | None = Query(None),
+    db: Session = Depends(get_tenant_db),
+    _: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """Export Sales, Purchase, Receipt, Payment, Contra, and Journal vouchers in Tally Prime XML format."""
+    from html import escape as _xml_escape
+    from src.models.company_account import CompanyAccount
+    from src.models.journal_entry import JournalEntry
+
+    query = db.query(Invoice).filter(
+        Invoice.company_id == active_company.id,
+        Invoice.status == "active",
+        Invoice.voucher_type.in_(("sales", "purchase")),
+    )
+    if from_date:
+        query = query.filter(Invoice.invoice_date >= from_date)
+    if to_date:
+        query = query.filter(Invoice.invoice_date <= to_date)
+    invoices = query.order_by(Invoice.invoice_date.asc(), Invoice.id.asc()).limit(2000).all()
+
+    voucher_blocks: list[str] = []
+    for inv in invoices:
+        dt_str = inv.invoice_date.strftime("%Y%m%d") if inv.invoice_date else ""
+        v_num = _xml_escape(inv.invoice_number or f"INV-{inv.id}")
+        party = _xml_escape(inv.ledger_name or "Cash")
+        total = float(inv.total_amount or 0)
+        is_purchase = inv.voucher_type == "purchase"
+        vch_type = "Purchase" if is_purchase else "Sales"
+        ledger_head = "Purchase" if is_purchase else "Sales"
+        party_pos = "No" if is_purchase else "Yes"
+        party_amt = f"{total:.2f}" if is_purchase else f"-{total:.2f}"
+        head_pos = "Yes" if is_purchase else "No"
+        head_amt = f"-{total:.2f}" if is_purchase else f"{total:.2f}"
+        voucher_blocks.append(
+            f"""<TALLYMESSAGE xmlns:UDF="TallyUDF">
+  <VOUCHER VCHTYPE="{vch_type}" ACTION="Create">
+    <DATE>{dt_str}</DATE>
+    <VOUCHERTYPENAME>{vch_type}</VOUCHERTYPENAME>
+    <VOUCHERNUMBER>{v_num}</VOUCHERNUMBER>
+    <PARTYLEDGERNAME>{party}</PARTYLEDGERNAME>
+    <ALLLEDGERENTRIES.LIST>
+      <LEDGERNAME>{party}</LEDGERNAME>
+      <ISDEEMEDPOSITIVE>{party_pos}</ISDEEMEDPOSITIVE>
+      <AMOUNT>{party_amt}</AMOUNT>
+    </ALLLEDGERENTRIES.LIST>
+    <ALLLEDGERENTRIES.LIST>
+      <LEDGERNAME>{ledger_head}</LEDGERNAME>
+      <ISDEEMEDPOSITIVE>{head_pos}</ISDEEMEDPOSITIVE>
+      <AMOUNT>{head_amt}</AMOUNT>
+    </ALLLEDGERENTRIES.LIST>
+  </VOUCHER>
+</TALLYMESSAGE>"""
+        )
+
+    acct_names = {
+        a.id: a.display_name
+        for a in db.query(CompanyAccount).filter(CompanyAccount.company_id == active_company.id).all()
+    }
+    pay_q = db.query(Payment).filter(
+        Payment.company_id == active_company.id,
+        Payment.status == "active",
+        Payment.voucher_type.in_(("receipt", "payment")),
+    )
+    if from_date:
+        pay_q = pay_q.filter(func.date(Payment.date) >= from_date)
+    if to_date:
+        pay_q = pay_q.filter(func.date(Payment.date) <= to_date)
+    for p in pay_q.order_by(Payment.date.asc(), Payment.id.asc()).limit(2000).all():
+        dt_str = p.date.strftime("%Y%m%d") if p.date else ""
+        v_num = _xml_escape(p.payment_number or f"PAY-{p.id}")
+        party = _xml_escape((p.ledger.name if getattr(p, "ledger", None) else None) or f"Ledger #{p.ledger_id}")
+        bank_head = _xml_escape(acct_names.get(p.account_id) or p.mode or "Cash")
+        amt = float(p.amount or 0)
+        is_rec = p.voucher_type == "receipt"
+        vch_type = "Receipt" if is_rec else "Payment"
+        bank_pos = "Yes" if is_rec else "No"
+        bank_amt = f"-{amt:.2f}" if is_rec else f"{amt:.2f}"
+        party_pos = "No" if is_rec else "Yes"
+        party_amt = f"{amt:.2f}" if is_rec else f"-{amt:.2f}"
+        voucher_blocks.append(
+            f"""<TALLYMESSAGE xmlns:UDF="TallyUDF">
+  <VOUCHER VCHTYPE="{vch_type}" ACTION="Create">
+    <DATE>{dt_str}</DATE>
+    <VOUCHERTYPENAME>{vch_type}</VOUCHERTYPENAME>
+    <VOUCHERNUMBER>{v_num}</VOUCHERNUMBER>
+    <PARTYLEDGERNAME>{party}</PARTYLEDGERNAME>
+    <NARRATION>{_xml_escape(p.notes or p.reference or "")}</NARRATION>
+    <ALLLEDGERENTRIES.LIST>
+      <LEDGERNAME>{bank_head}</LEDGERNAME>
+      <ISDEEMEDPOSITIVE>{bank_pos}</ISDEEMEDPOSITIVE>
+      <AMOUNT>{bank_amt}</AMOUNT>
+    </ALLLEDGERENTRIES.LIST>
+    <ALLLEDGERENTRIES.LIST>
+      <LEDGERNAME>{party}</LEDGERNAME>
+      <ISDEEMEDPOSITIVE>{party_pos}</ISDEEMEDPOSITIVE>
+      <AMOUNT>{party_amt}</AMOUNT>
+    </ALLLEDGERENTRIES.LIST>
+  </VOUCHER>
+</TALLYMESSAGE>"""
+        )
+
+    je_q = db.query(JournalEntry).filter(JournalEntry.company_id == active_company.id).order_by(JournalEntry.entry_date.asc(), JournalEntry.id.asc()).limit(2000).all()
+    for je in je_q:
+        raw_dt = str(je.entry_date or "")[:10]
+        if from_date and raw_dt and raw_dt < from_date.isoformat():
+            continue
+        if to_date and raw_dt and raw_dt > to_date.isoformat():
+            continue
+        dt_str = raw_dt.replace("-", "")
+        vch_type = "Contra" if je.entry_type == "contra" else "Journal"
+        dr = _xml_escape(je.debit_account or "Cash")
+        cr = _xml_escape(je.credit_account or "Capital")
+        amt = float(je.amount or 0)
+        voucher_blocks.append(
+            f"""<TALLYMESSAGE xmlns:UDF="TallyUDF">
+  <VOUCHER VCHTYPE="{vch_type}" ACTION="Create">
+    <DATE>{dt_str}</DATE>
+    <VOUCHERTYPENAME>{vch_type}</VOUCHERTYPENAME>
+    <VOUCHERNUMBER>{_xml_escape(je.voucher_number or f"JRN-{je.id}")}</VOUCHERNUMBER>
+    <NARRATION>{_xml_escape(je.narration or "")}</NARRATION>
+    <ALLLEDGERENTRIES.LIST>
+      <LEDGERNAME>{dr}</LEDGERNAME>
+      <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
+      <AMOUNT>-{amt:.2f}</AMOUNT>
+    </ALLLEDGERENTRIES.LIST>
+    <ALLLEDGERENTRIES.LIST>
+      <LEDGERNAME>{cr}</LEDGERNAME>
+      <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
+      <AMOUNT>{amt:.2f}</AMOUNT>
+    </ALLLEDGERENTRIES.LIST>
+  </VOUCHER>
+</TALLYMESSAGE>"""
+        )
+
+    xml_doc = f"""<?xml version="1.0" encoding="UTF-8"?>
+<ENVELOPE>
+  <HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER>
+  <BODY>
+    <IMPORTDATA>
+      <REQUESTDESC><REPORTNAME>Vouchers</REPORTNAME></REQUESTDESC>
+      <REQUESTDATA>
+        {"".join(voucher_blocks)}
+      </REQUESTDATA>
+    </IMPORTDATA>
+  </BODY>
+</ENVELOPE>"""
+    return StreamingResponse(
+        BytesIO(xml_doc.encode("utf-8")),
+        media_type="application/xml; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="tally_vouchers.xml"'},
+    )
+
+
+@router.get("/accounting-books")
+def get_accounting_books(
+    from_date: date | None = Query(default=None),
+    to_date: date | None = Query(default=None),
+    financial_year_id: int | None = Query(default=None),
+    db: Session = Depends(get_tenant_db),
+    _: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """Compute Tally-style Trial Balance, Trading & P&L, Balance Sheet, and Cash/Bank summary from real DB records."""
+    from collections import defaultdict
+    from src.models.buyer import Buyer
+    from src.models.company_account import CompanyAccount
+    from src.models.expense import Expense
+    from src.models.financial_year import FinancialYear
+    from src.models.inventory import Inventory
+    from src.models.journal_entry import JournalEntry
+    from src.models.product import Product
+
+    cid = active_company.id
+    if financial_year_id and (from_date is None or to_date is None):
+        fy = db.query(FinancialYear).filter(FinancialYear.id == financial_year_id, FinancialYear.company_id == cid).first()
+        if fy:
+            from_date = from_date or fy.start_date
+            to_date = to_date or fy.end_date
+
+    inv_q = db.query(Invoice).filter(Invoice.company_id == cid, Invoice.status == "active")
+    if from_date:
+        inv_q = inv_q.filter(func.date(Invoice.invoice_date) >= from_date)
+    if to_date:
+        inv_q = inv_q.filter(func.date(Invoice.invoice_date) <= to_date)
+    invoices = inv_q.all()
+
+    cn_q = db.query(CreditNote).filter(CreditNote.company_id == cid, CreditNote.status == "active")
+    if from_date:
+        cn_q = cn_q.filter(CreditNote.credit_note_date >= from_date)
+    if to_date:
+        cn_q = cn_q.filter(CreditNote.credit_note_date <= to_date)
+    credit_notes = cn_q.all()
+
+    pay_q = db.query(Payment).filter(Payment.company_id == cid, Payment.status == "active")
+    if from_date:
+        pay_q = pay_q.filter(func.date(Payment.date) >= from_date)
+    if to_date:
+        pay_q = pay_q.filter(func.date(Payment.date) <= to_date)
+    payments = pay_q.all()
+
+    exp_q = db.query(Expense).filter(Expense.company_id == cid)
+    if from_date:
+        exp_q = exp_q.filter(Expense.expense_date >= from_date)
+    if to_date:
+        exp_q = exp_q.filter(Expense.expense_date <= to_date)
+    expenses = exp_q.all()
+
+    jrn_q = db.query(JournalEntry).filter(JournalEntry.company_id == cid)
+    if from_date:
+        jrn_q = jrn_q.filter(JournalEntry.entry_date >= from_date.isoformat())
+    if to_date:
+        jrn_q = jrn_q.filter(JournalEntry.entry_date <= to_date.isoformat())
+    journals = jrn_q.all()
+
+    accounts = db.query(CompanyAccount).filter(CompanyAccount.company_id == cid, CompanyAccount.is_active.is_(True)).order_by(CompanyAccount.id.asc()).all()
+    buyers = db.query(Buyer).filter(Buyer.company_id == cid, Buyer.deleted_at.is_(None)).order_by(Buyer.name.asc()).all()
+    products = db.query(Product).filter(Product.company_id == cid, Product.is_active.is_(True)).all()
+
+    # 1. Sales, Purchases & GST
+    sales_taxable = 0.0
+    sales_gst = 0.0
+    sales_gross = 0.0
+    purchase_taxable = 0.0
+    purchase_gst = 0.0
+    purchase_gross = 0.0
+    party_delta: dict[int, float] = defaultdict(float)  # + = receivable (Dr), - = payable (Cr)
+    party_dr: dict[int, float] = defaultdict(float)
+    party_cr: dict[int, float] = defaultdict(float)
+
+    for inv in invoices:
+        taxable = float(inv.taxable_amount or 0)
+        gst = float(inv.total_tax_amount or 0)
+        total = float(inv.total_amount or 0)
+        if inv.voucher_type == "purchase":
+            purchase_taxable += taxable
+            purchase_gst += gst
+            purchase_gross += total
+            if inv.ledger_id:
+                party_delta[inv.ledger_id] -= total
+                party_cr[inv.ledger_id] += total
+        else:
+            sales_taxable += taxable
+            sales_gst += gst
+            sales_gross += total
+            if inv.ledger_id:
+                party_delta[inv.ledger_id] += total
+                party_dr[inv.ledger_id] += total
+
+    for cn in credit_notes:
+        taxable = float(cn.taxable_amount or 0)
+        gst = float(cn.total_tax_amount or 0)
+        total = float(cn.total_amount or 0)
+        if getattr(cn, "note_type", "credit") == "debit":
+            purchase_taxable -= taxable
+            purchase_gst -= gst
+            purchase_gross -= total
+            if cn.ledger_id:
+                party_delta[cn.ledger_id] += total
+                party_dr[cn.ledger_id] += total
+        else:
+            sales_taxable -= taxable
+            sales_gst -= gst
+            sales_gross -= total
+            if cn.ledger_id:
+                party_delta[cn.ledger_id] -= total
+                party_cr[cn.ledger_id] += total
+
+    # 2. Cash & Bank Accounts + Payments/Receipts
+    acct_receipts: dict[int, float] = defaultdict(float)
+    acct_payments: dict[int, float] = defaultdict(float)
+    acct_contra_in: dict[int, float] = defaultdict(float)
+    acct_contra_out: dict[int, float] = defaultdict(float)
+    acct_by_name = {a.display_name.strip().lower(): a for a in accounts if a.display_name}
+    tds_collected = 0.0
+    tds_deducted = 0.0
+
+    default_acct_id = accounts[0].id if accounts else None
+    for pay in payments:
+        amt = float(pay.amount or 0)
+        tds = float(getattr(pay, "tds_amount", 0) or 0)
+        aid = pay.account_id or default_acct_id
+        if pay.voucher_type == "payment":
+            if aid:
+                acct_payments[aid] += amt
+            tds_deducted += tds
+            if pay.ledger_id:
+                party_delta[pay.ledger_id] += amt + tds
+                party_dr[pay.ledger_id] += amt + tds
+        else:
+            if aid:
+                acct_receipts[aid] += amt
+            tds_collected += tds
+            if pay.ledger_id:
+                party_delta[pay.ledger_id] -= amt + tds
+                party_cr[pay.ledger_id] += amt + tds
+
+    # 3. Expenses by category
+    expense_by_cat: dict[str, float] = defaultdict(float)
+    total_expenses = 0.0
+    for ex in expenses:
+        amt = float(ex.amount or 0)
+        total_expenses += amt
+        expense_by_cat[ex.category or "Other"] += amt
+        # Deduct cash/bank expenses from matching account or default cash account
+        mode = (ex.payment_mode or "").lower()
+        matched_aid = default_acct_id
+        for a in accounts:
+            if a.account_type == "cash" and "cash" in mode:
+                matched_aid = a.id
+                break
+            if a.account_type == "bank" and "cash" not in mode:
+                matched_aid = a.id
+                break
+        if matched_aid:
+            acct_payments[matched_aid] += amt
+
+    # 4. Journal & Contra entries
+    journal_net: dict[str, float] = defaultdict(float)  # + = Dr, - = Cr
+    for j in journals:
+        amt = float(j.amount or 0)
+        dr_name = (j.debit_account or "").strip()
+        cr_name = (j.credit_account or "").strip()
+        dr_acct = acct_by_name.get(dr_name.lower())
+        cr_acct = acct_by_name.get(cr_name.lower())
+        if dr_acct:
+            acct_contra_in[dr_acct.id] += amt
+        elif dr_name:
+            journal_net[dr_name] += amt
+        if cr_acct:
+            acct_contra_out[cr_acct.id] += amt
+        elif cr_name:
+            journal_net[cr_name] -= amt
+
+    cash_bank_accounts = []
+    total_cash_bank = 0.0
+    for a in accounts:
+        opening = float(a.opening_balance or 0)
+        rec = acct_receipts[a.id] + acct_contra_in[a.id]
+        pmt = acct_payments[a.id] + acct_contra_out[a.id]
+        closing = opening + rec - pmt
+        total_cash_bank += closing
+        cash_bank_accounts.append(
+            {
+                "id": a.id,
+                "name": a.display_name,
+                "account_type": a.account_type,
+                "upi_vpa": a.upi_vpa,
+                "opening_balance": round(opening, 2),
+                "total_in": round(rec, 2),
+                "total_out": round(pmt, 2),
+                "closing_balance": round(closing, 2),
+            }
+        )
+
+    # 5. Party Ledgers (Sundry Debtors & Creditors)
+    sundry_debtors = []
+    sundry_creditors = []
+    total_debtors = 0.0
+    total_creditors = 0.0
+    for b in buyers:
+        opening = float(getattr(b, "opening_balance", 0) or 0)
+        if getattr(b, "opening_balance_type", "debit") == "credit":
+            opening = -opening
+        bal = round(opening + party_delta.get(b.id, 0.0), 2)
+        if bal > 0.005:
+            total_debtors += bal
+            sundry_debtors.append({
+                "ledger_id": b.id,
+                "name": b.name,
+                "opening": round(opening, 2),
+                "period_dr": round(party_dr.get(b.id, 0.0), 2),
+                "period_cr": round(party_cr.get(b.id, 0.0), 2),
+                "balance": bal,
+            })
+        elif bal < -0.005:
+            total_creditors += abs(bal)
+            sundry_creditors.append({
+                "ledger_id": b.id,
+                "name": b.name,
+                "opening": round(opening, 2),
+                "period_dr": round(party_dr.get(b.id, 0.0), 2),
+                "period_cr": round(party_cr.get(b.id, 0.0), 2),
+                "balance": round(abs(bal), 2),
+            })
+
+    # 6. Inventory valuation (Closing Stock)
+    inv_qty_by_product = {
+        row.product_id: float(row.quantity or 0)
+        for row in db.query(Inventory).filter(Inventory.company_id == cid).all()
+    }
+    closing_stock = round(
+        sum(
+            max(0.0, inv_qty_by_product.get(p.id, 0.0)) * float(p.purchase_price or p.price or 0)
+            for p in products
+            if getattr(p, "maintain_inventory", True)
+        ),
+        2,
+    )
+
+    journal_indirect_income = 0.0
+    journal_indirect_expense = 0.0
+    _income_kw = ("income", "revenue", "interest received", "commission received", "discount received", "other receipts")
+    _expense_kw = (
+        "expense",
+        "rent",
+        "salary",
+        "wages",
+        "depreciation",
+        "interest paid",
+        "charges",
+        "freight",
+        "travel",
+        "office",
+        "electricity",
+        "utility",
+        "maintenance",
+        "marketing",
+        "commission paid",
+    )
+    for jhead, jamt in journal_net.items():
+        low = str(jhead or "").lower()
+        if any(k in low for k in _income_kw) and jamt < 0:
+            journal_indirect_income += abs(jamt)
+        elif any(k in low for k in _expense_kw) and jamt > 0:
+            journal_indirect_expense += jamt
+
+    gross_profit = round(sales_taxable - purchase_taxable, 2)
+    net_profit = round(gross_profit + journal_indirect_income - total_expenses - journal_indirect_expense, 2)
+
+    # 7. Build Trial Balance rows (real accounts + drill-down links)
+    trial_balance: list[dict] = []
+
+    def _add_tb(
+        group: str,
+        head: str,
+        amount: float,
+        *,
+        side_if_pos: str = "dr",
+        drill_to: str | None = None,
+        opening_debit: float = 0.0,
+        opening_credit: float = 0.0,
+        period_debit: float | None = None,
+        period_credit: float | None = None,
+    ):
+        if abs(amount) < 0.005 and abs(opening_debit) < 0.005 and abs(opening_credit) < 0.005:
+            return
+        is_dr = (amount >= 0) if side_if_pos == "dr" else (amount < 0)
+        closing_dr = round(abs(amount), 2) if is_dr and abs(amount) >= 0.005 else 0.0
+        closing_cr = round(abs(amount), 2) if (not is_dr) and abs(amount) >= 0.005 else 0.0
+        trial_balance.append(
+            {
+                "group": group,
+                "head": head,
+                "opening_debit": round(opening_debit, 2),
+                "opening_credit": round(opening_credit, 2),
+                "period_debit": round(closing_dr if period_debit is None else period_debit, 2),
+                "period_credit": round(closing_cr if period_credit is None else period_credit, 2),
+                "debit": closing_dr,
+                "credit": closing_cr,
+                "closing_debit": closing_dr,
+                "closing_credit": closing_cr,
+                "drill_to": drill_to,
+            }
+        )
+
+    for ca in cash_bank_accounts:
+        op = float(ca["opening_balance"] or 0)
+        _add_tb(
+            "Cash & Bank Accounts",
+            ca["name"],
+            ca["closing_balance"],
+            side_if_pos="dr",
+            drill_to="/cash-bank",
+            opening_debit=max(0.0, op),
+            opening_credit=max(0.0, -op),
+            period_debit=float(ca["total_in"] or 0),
+            period_credit=float(ca["total_out"] or 0),
+        )
+    for d in sundry_debtors:
+        op = float(d.get("opening", 0) or 0)
+        _add_tb(
+            "Sundry Debtors (Receivables)",
+            d["name"],
+            d["balance"],
+            side_if_pos="dr",
+            drill_to=f"/ledgers/{d['ledger_id']}",
+            opening_debit=max(0.0, op),
+            opening_credit=max(0.0, -op),
+            period_debit=float(d.get("period_dr", 0) or 0),
+            period_credit=float(d.get("period_cr", 0) or 0),
+        )
+    for c in sundry_creditors:
+        op = float(c.get("opening", 0) or 0)
+        _add_tb(
+            "Sundry Creditors (Payables)",
+            c["name"],
+            c["balance"],
+            side_if_pos="cr",
+            drill_to=f"/ledgers/{c['ledger_id']}",
+            opening_debit=max(0.0, op),
+            opening_credit=max(0.0, -op),
+            period_debit=float(c.get("period_dr", 0) or 0),
+            period_credit=float(c.get("period_cr", 0) or 0),
+        )
+
+    _add_tb("Sales Accounts", "Sales Revenue (Taxable)", sales_taxable, side_if_pos="cr", drill_to="/day-book")
+    _add_tb("Purchase Accounts", "Purchases (Taxable)", purchase_taxable, side_if_pos="dr", drill_to="/day-book")
+    _add_tb("Duties & Taxes", "Output GST Payable", sales_gst, side_if_pos="cr", drill_to="/tax-ledger")
+    _add_tb("Duties & Taxes", "Input Tax Credit (ITC)", purchase_gst, side_if_pos="dr", drill_to="/tax-ledger")
+    if tds_deducted > 0:
+        _add_tb("Duties & Taxes", "TDS Payable (Supplier Deductions)", tds_deducted, side_if_pos="cr", drill_to="/tds")
+    if tds_collected > 0:
+        _add_tb("Duties & Taxes", "TDS Receivable (Customer Deductions)", tds_collected, side_if_pos="dr", drill_to="/tds")
+
+    for cat, amt in sorted(expense_by_cat.items()):
+        _add_tb("Indirect Expenses", cat, amt, side_if_pos="dr", drill_to="/accounting/expenses")
+
+    for jhead, jamt in sorted(journal_net.items()):
+        _add_tb("Journal / Capital Accounts", jhead, jamt, side_if_pos="dr", drill_to="/accounting/journal")
+
+    total_dr = round(sum(r["debit"] for r in trial_balance), 2)
+    total_cr = round(sum(r["credit"] for r in trial_balance), 2)
+    diff = round(total_dr - total_cr, 2)
+    if abs(diff) >= 0.01:
+        _add_tb(
+            "Capital & Opening Balance Diff",
+            "Opening Equity / Retained Earnings",
+            diff,
+            side_if_pos="cr",
+            drill_to="/accounting/journal",
+        )
+        total_dr = round(sum(r["debit"] for r in trial_balance), 2)
+        total_cr = round(sum(r["credit"] for r in trial_balance), 2)
+
+    # 8. Balance Sheet (Liabilities vs Assets)
+    net_gst_payable = round(max(0.0, sales_gst - purchase_gst), 2)
+    net_itc_asset = round(max(0.0, purchase_gst - sales_gst), 2)
+    liabilities = [
+        {"head": "Sundry Creditors (Payables)", "amount": round(total_creditors, 2), "drill_to": "/ledgers"},
+        {"head": "Output GST Payable (Net)", "amount": net_gst_payable, "drill_to": "/tax-ledger"},
+        {"head": "TDS Payable", "amount": round(tds_deducted, 2), "drill_to": "/tds"},
+    ]
+    if net_profit >= 0:
+        liabilities.append({"head": "Net Profit (Current Period)", "amount": round(net_profit, 2), "drill_to": "/accounting"})
+    assets = [
+        {"head": "Cash & Bank Balances", "amount": round(max(0.0, total_cash_bank), 2), "drill_to": "/cash-bank"},
+        {"head": "Sundry Debtors (Receivables)", "amount": round(total_debtors, 2), "drill_to": "/ledgers"},
+        {"head": "Closing Stock (Inventory)", "amount": closing_stock, "drill_to": "/catalogue"},
+        {"head": "Input Tax Credit (Net ITC)", "amount": net_itc_asset, "drill_to": "/tax-ledger"},
+    ]
+    if net_profit < 0:
+        assets.append({"head": "Net Loss (Current Period)", "amount": round(abs(net_profit), 2), "drill_to": "/accounting"})
+    total_assets = round(sum(a["amount"] for a in assets), 2)
+    raw_liabilities = round(sum(l["amount"] for l in liabilities), 2)
+    capital_reserves = round(total_assets - raw_liabilities, 2)
+    liabilities.insert(0, {"head": "Capital & Reserves (Balancing)", "amount": capital_reserves, "drill_to": "/accounting/journal"})
+    total_liabilities = round(sum(l["amount"] for l in liabilities), 2)
+
+    total_open_dr = round(sum(r.get("opening_debit", 0.0) for r in trial_balance), 2)
+    total_open_cr = round(sum(r.get("opening_credit", 0.0) for r in trial_balance), 2)
+    total_per_dr = round(sum(r.get("period_debit", 0.0) for r in trial_balance), 2)
+    total_per_cr = round(sum(r.get("period_credit", 0.0) for r in trial_balance), 2)
+    return {
+        "currency_code": active_company.currency_code or "INR",
+        "from_date": from_date.isoformat() if from_date else None,
+        "to_date": to_date.isoformat() if to_date else None,
+        "pnl": {
+            "sales_taxable": round(sales_taxable, 2),
+            "sales_gst": round(sales_gst, 2),
+            "sales_gross": round(sales_gross, 2),
+            "purchase_taxable": round(purchase_taxable, 2),
+            "purchase_gst": round(purchase_gst, 2),
+            "purchase_gross": round(purchase_gross, 2),
+            "gross_profit": gross_profit,
+            "journal_indirect_income": round(journal_indirect_income, 2),
+            "journal_indirect_expense": round(journal_indirect_expense, 2),
+            "total_expenses": round(total_expenses, 2),
+            "expenses_by_category": [
+                {"category": k, "amount": round(v, 2)} for k, v in sorted(expense_by_cat.items(), key=lambda x: -x[1])
+            ],
+            "net_profit": net_profit,
+        },
+        "trial_balance": trial_balance,
+        "trial_totals": {
+            "opening_debit": total_open_dr,
+            "opening_credit": total_open_cr,
+            "period_debit": total_per_dr,
+            "period_credit": total_per_cr,
+            "debit": total_dr,
+            "credit": total_cr,
+            "balanced": abs(total_dr - total_cr) < 0.05,
+        },
+        "balance_sheet": {
+            "liabilities": liabilities,
+            "assets": assets,
+            "total_liabilities": total_liabilities,
+            "total_assets": total_assets,
+        },
+        "cash_bank_accounts": cash_bank_accounts,
+        "total_cash_bank": round(total_cash_bank, 2),
+        "sundry_debtors": sundry_debtors,
+        "sundry_creditors": sundry_creditors,
+        "total_debtors": round(total_debtors, 2),
+        "total_creditors": round(total_creditors, 2),
+        "closing_stock": closing_stock,
+    }
+
+
+@router.get("/accounting-books/pdf", include_in_schema=False)
+def export_accounting_books_pdf(
+    report: Literal["all", "trial_balance", "pnl", "balance_sheet"] = Query("all"),
+    from_date: date | None = Query(None),
+    to_date: date | None = Query(None),
+    db: Session = Depends(get_tenant_db),
+    current_user: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """Export Trial Balance, Profit & Loss, or Balance Sheet as a Tally-style PDF."""
+    import html as html_lib
+    from io import BytesIO
+    from fastapi.responses import StreamingResponse
+    from src.services.pdf_paper import render_pdf
+
+    books = get_accounting_books(
+        from_date=from_date,
+        to_date=to_date,
+        db=db,
+        _=current_user,
+        active_company=active_company,
+    )
+    ccy = html_lib.escape(str(books.get("currency_code") or "INR"))
+    comp_name = html_lib.escape(str(active_company.name or "Company"))
+    period_label = (
+        f"{from_date.isoformat()} to {to_date.isoformat()}"
+        if from_date and to_date
+        else (f"From {from_date.isoformat()}" if from_date else (f"Up to {to_date.isoformat()}" if to_date else "All Dates"))
+    )
+
+    def _f(v: float) -> str:
+        return f"{ccy} {float(v or 0):,.2f}"
+
+    sections: list[str] = []
+
+    if report in ("all", "trial_balance"):
+        tb_rows = "".join(
+            f"<tr><td>{html_lib.escape(r['group'])}</td><td>{html_lib.escape(r['head'])}</td>"
+            f"<td class='tr'>{_f(r['debit']) if r['debit'] else ''}</td>"
+            f"<td class='tr'>{_f(r['credit']) if r['credit'] else ''}</td></tr>"
+            for r in books["trial_balance"]
+        )
+        tt = books["trial_totals"]
+        sections.append(
+            f"""
+            <h3>Trial Balance</h3>
+            <table>
+              <thead><tr><th>Group</th><th>Particulars</th><th class='tr'>Debit</th><th class='tr'>Credit</th></tr></thead>
+              <tbody>
+                {tb_rows}
+                <tr class='tot'><td colspan='2' class='tr'>Grand Total</td><td class='tr'>{_f(tt['debit'])}</td><td class='tr'>{_f(tt['credit'])}</td></tr>
+              </tbody>
+            </table>
+            """
+        )
+
+    if report in ("all", "pnl"):
+        p = books["pnl"]
+        exp_rows = "".join(
+            f"<tr><td>{html_lib.escape(e['category'])}</td><td class='tr'>{_f(e['amount'])}</td></tr>"
+            for e in p["expenses_by_category"]
+        )
+        sections.append(
+            f"""
+            <h3>Profit &amp; Loss Account</h3>
+            <table>
+              <thead><tr><th>Particulars</th><th class='tr'>Amount</th></tr></thead>
+              <tbody>
+                <tr><td>Sales Revenue (Taxable)</td><td class='tr'>{_f(p['sales_taxable'])}</td></tr>
+                <tr><td>Less: Purchases (Taxable)</td><td class='tr'>{_f(p['purchase_taxable'])}</td></tr>
+                <tr class='tot'><td>Gross Profit</td><td class='tr'>{_f(p['gross_profit'])}</td></tr>
+                {f"<tr><td>Add: Indirect Income (Journal)</td><td class='tr'>{_f(p['journal_indirect_income'])}</td></tr>" if p.get('journal_indirect_income') else ""}
+                {exp_rows}
+                {f"<tr><td>Indirect Expenses (Journal)</td><td class='tr'>{_f(p['journal_indirect_expense'])}</td></tr>" if p.get('journal_indirect_expense') else ""}
+                <tr class='tot'><td>Net Profit / (Loss)</td><td class='tr'>{_f(p['net_profit'])}</td></tr>
+              </tbody>
+            </table>
+            """
+        )
+
+    if report in ("all", "balance_sheet"):
+        bs = books["balance_sheet"]
+        liab_rows = "".join(
+            f"<tr><td>{html_lib.escape(l['head'])}</td><td class='tr'>{_f(l['amount'])}</td></tr>"
+            for l in bs["liabilities"]
+        )
+        asset_rows = "".join(
+            f"<tr><td>{html_lib.escape(a['head'])}</td><td class='tr'>{_f(a['amount'])}</td></tr>"
+            for a in bs["assets"]
+        )
+        sections.append(
+            f"""
+            <h3>Balance Sheet</h3>
+            <div class='bs-grid'>
+              <table>
+                <thead><tr><th>Liabilities</th><th class='tr'>Amount</th></tr></thead>
+                <tbody>{liab_rows}<tr class='tot'><td>Total Liabilities</td><td class='tr'>{_f(bs['total_liabilities'])}</td></tr></tbody>
+              </table>
+              <table>
+                <thead><tr><th>Assets</th><th class='tr'>Amount</th></tr></thead>
+                <tbody>{asset_rows}<tr class='tot'><td>Total Assets</td><td class='tr'>{_f(bs['total_assets'])}</td></tr></tbody>
+              </table>
+            </div>
+            """
+        )
+
+    html = f"""<!DOCTYPE html>
+<html><head><meta charset='utf-8'/><title>Accounting Books - {comp_name}</title>
+<style>
+  @page {{ size: A4; margin: 10mm; }}
+  body {{ font-family: Arial, Helvetica, sans-serif; font-size: 9pt; color: #000; }}
+  .hdr {{ text-align: center; border-bottom: 2px solid #000; padding-bottom: 6px; margin-bottom: 10px; }}
+  .hdr h2 {{ margin: 0; font-size: 13pt; }}
+  .hdr p {{ margin: 2px 0 0; font-size: 8.5pt; }}
+  h3 {{ margin: 12px 0 4px; font-size: 10.5pt; border-bottom: 1px solid #000; padding-bottom: 2px; }}
+  table {{ width: 100%; border-collapse: collapse; margin-bottom: 10px; }}
+  th, td {{ border: 1px solid #000; padding: 4px 6px; text-align: left; }}
+  th {{ background: #f3f4f6; font-weight: 700; }}
+  .tr {{ text-align: right; }}
+  .tot td {{ font-weight: 700; background: #f9fafb; }}
+  .bs-grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }}
+</style></head>
+<body>
+  <div class='hdr'><h2>{comp_name}</h2><p>Accounting Statements &middot; Period: {html_lib.escape(period_label)}</p></div>
+  {"".join(sections)}
+</body></html>"""
+
+    pdf_bytes = render_pdf(html, "a4")
+    fname = f"accounting-{report}.pdf"
+    return StreamingResponse(
+        BytesIO(pdf_bytes),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
 @router.get("/{ledger_id}", response_model=LedgerOut)
 def get_ledger(
     ledger_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -1353,7 +2163,7 @@ def list_unpaid_invoices(
     voucher_type: str = Query("receipt", pattern="^(receipt|payment)$"),
     amount: float | None = Query(None, gt=0),
     payment_id: int | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -1393,7 +2203,7 @@ def list_unpaid_invoices(
 def update_ledger(
     ledger_id: int,
     payload: LedgerCreate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
   current_user: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
   active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -1458,7 +2268,7 @@ def update_ledger(
 @router.delete("/{ledger_id}")
 def delete_ledger(
     ledger_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -1512,7 +2322,7 @@ def delete_ledger(
 @router.get("/{ledger_id}/delete-preview", response_model=LedgerDeletePreviewOut, include_in_schema=False)
 def preview_delete_ledger(
     ledger_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -1532,7 +2342,7 @@ def preview_delete_ledger(
 @router.post("/{ledger_id}/delete-with-entries", response_model=LedgerDeleteWithEntriesOut, include_in_schema=False)
 def delete_ledger_with_entries_route(
     ledger_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(require_company_role(UserRole.admin)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -1570,7 +2380,7 @@ def get_ledger_statement(
     ledger_id: int,
     from_date: date | None = Query(None),
     to_date: date | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -1616,7 +2426,12 @@ def download_ledger_statement_pdf(
     from_date: date = Query(...),
     to_date: date = Query(...),
     paper: ReportPaper | None = Query(None),
-    db: Session = Depends(get_db),
+    exclude_keys: str | None = Query(None),
+    entry_type: str | None = Query(None),
+    hide_invoices: bool = Query(False),
+    hide_payments: bool = Query(False),
+    search: str | None = Query(None),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -1634,6 +2449,11 @@ def download_ledger_statement_pdf(
     buf = render_statement_pdf(
         db, company_id, ledger_id, from_date, to_date,
         paper=resolve_paper(paper, active_company, report=True),
+        exclude_keys=exclude_keys,
+        entry_type=entry_type,
+        hide_invoices=hide_invoices,
+        hide_payments=hide_payments,
+        search=search,
     )
     filename = _statement_filename(ledger, from_date, to_date, "pdf")
 
@@ -1644,26 +2464,74 @@ def download_ledger_statement_pdf(
     )
 
 
-def _statement_filename(ledger: Ledger, from_date: date, to_date: date, extension: str) -> str:
-    """The download name for a ledger statement.
+@router.post("/{ledger_id}/statement/send-whatsapp", include_in_schema=False)
+def send_ledger_statement_whatsapp(
+    ledger_id: int,
+    from_date: date = Query(...),
+    to_date: date = Query(...),
+    payload: dict | None = None,
+    paper: ReportPaper | None = Query(None),
+    db: Session = Depends(get_tenant_db),
+    _: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    from src.services.whatsapp_sender import send_document_whatsapp
 
-    Response headers are encoded as latin-1, so a ledger named in Devanagari (or
-    any other non-Latin script) made the download fail with a 500. A quote in the
-    name would also end the quoted filename early. Only plain ASCII survives.
-    """
-    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", ledger.name).strip("_")[:30] or f"ledger_{ledger.id}"
-    return f"statement_{safe_name}_{from_date}_{to_date}.{extension}"
+    if from_date > to_date:
+        raise HTTPException(status_code=400, detail="from_date must be before or equal to to_date")
+    ledger = get_shared_ledger(db, active_company.id, ledger_id)
+    if not ledger:
+        raise HTTPException(status_code=404, detail=f"Ledger {ledger_id} not found")
+    buf = render_statement_pdf(
+        db, active_company.id, ledger_id, from_date, to_date,
+        paper=resolve_paper(paper, active_company, report=True),
+    )
+    filename = _statement_filename(ledger, from_date, to_date, "pdf")
+    return send_document_whatsapp(
+        db,
+        active_company,
+        ledger_id=ledger_id,
+        explicit_phone=(payload or {}).get("phone"),
+        custom_message=(payload or {}).get("message"),
+        default_caption=f"Hello {ledger.name}, please find attached your Account Statement ({from_date} to {to_date}) from {active_company.name}.",
+        pdf_bytes=buf.getvalue(),
+        filename=filename,
+    )
 
 
-def _statement_balance_cells(balance: Decimal) -> list[str]:
-    """A balance as an unsigned amount and its side, the way a ledger prints it.
+@router.post("/{ledger_id}/statement/send-whatsapp", include_in_schema=False)
+def send_ledger_statement_whatsapp(
+    ledger_id: int,
+    from_date: date = Query(...),
+    to_date: date = Query(...),
+    payload: dict | None = None,
+    paper: ReportPaper | None = Query(None),
+    db: Session = Depends(get_tenant_db),
+    _: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    from src.services.whatsapp_sender import send_document_whatsapp
 
-    Dr means the party owes us; Cr means we owe them (the same reading as the
-    shared statement page).
-    """
-    if balance == 0:
-        return ["0.00", ""]
-    return [f"{abs(balance):.2f}", "Dr" if balance > 0 else "Cr"]
+    if from_date > to_date:
+        raise HTTPException(status_code=400, detail="from_date must be before or equal to to_date")
+    ledger = get_shared_ledger(db, active_company.id, ledger_id)
+    if not ledger:
+        raise HTTPException(status_code=404, detail=f"Ledger {ledger_id} not found")
+    buf = render_statement_pdf(
+        db, active_company.id, ledger_id, from_date, to_date,
+        paper=resolve_paper(paper, active_company, report=True),
+    )
+    filename = _statement_filename(ledger, from_date, to_date, "pdf")
+    return send_document_whatsapp(
+        db,
+        active_company,
+        ledger_id=ledger_id,
+        explicit_phone=(payload or {}).get("phone"),
+        custom_message=(payload or {}).get("message"),
+        default_caption=f"Hello {ledger.name}, please find attached your Account Statement ({from_date} to {to_date}) from {active_company.name}.",
+        pdf_bytes=buf.getvalue(),
+        filename=filename,
+    )
 
 
 @router.get("/{ledger_id}/statement/csv")
@@ -1671,7 +2539,7 @@ def download_ledger_statement_csv(
     ledger_id: int,
     from_date: date = Query(...),
     to_date: date = Query(...),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -1745,7 +2613,7 @@ def _get_ledger_or_404(db: Session, ledger_id: int, company_id: int | None) -> L
 @router.get("/{ledger_id}/addresses/", response_model=list[LedgerAddressOut])
 def list_ledger_addresses(
     ledger_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -1764,7 +2632,7 @@ def list_ledger_addresses(
 def create_ledger_address(
     ledger_id: int,
     payload: LedgerAddressCreate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -1789,7 +2657,7 @@ def update_ledger_address(
     ledger_id: int,
     address_id: int,
     payload: LedgerAddressUpdate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -1818,7 +2686,7 @@ def update_ledger_address(
 def delete_ledger_address(
     ledger_id: int,
     address_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -1847,7 +2715,7 @@ def download_tax_ledger_csv(
     to_date: date = Query(...),
     voucher_type: str | None = Query(None, pattern="^(sales|purchase)$"),
     gst_rate: float | None = Query(None, ge=0, allow_inf_nan=False),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -1898,7 +2766,7 @@ def download_tax_ledger_pdf(
     voucher_type: str | None = Query(None, pattern="^(sales|purchase)$"),
     gst_rate: float | None = Query(None, ge=0, allow_inf_nan=False),
     paper: ReportPaper | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -1934,985 +2802,48 @@ def download_tax_ledger_pdf(
     )
 
 
-def _build_full_tax_ledger(
-    db: Session,
-    from_date: date,
-    to_date: date,
-    voucher_type: str | None,
-    gst_rate: float | None,
-    company_id: int | None,
-) -> TaxLedgerOut:
-    """Shared builder for tax ledger data used by CSV/PDF endpoints."""
-    period_start = datetime.combine(from_date, time.min)
-    period_end = datetime.combine(to_date, time.max)
+@router.post("/{ledger_id}/statement/send-whatsapp", include_in_schema=False)
+def send_ledger_statement_whatsapp(
+    ledger_id: int,
+    from_date: date = Query(...),
+    to_date: date = Query(...),
+    payload: dict | None = None,
+    paper: ReportPaper | None = Query(None),
+    db: Session = Depends(get_tenant_db),
+    _: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    from src.services.whatsapp_sender import send_document_whatsapp
 
-    invoice_query = (
-        db.query(
-            Invoice.id.label("entry_id"),
-            Invoice.invoice_date.label("entry_date"),
-            Invoice.voucher_type.label("source_voucher_type"),
-            Invoice.invoice_number.label("reference_number"),
-            Invoice.ledger_name.label("ledger_name"),
-            Invoice.ledger_gst.label("ledger_gst"),
-            InvoiceItem.gst_rate.label("gst_rate"),
-            func.coalesce(func.sum(InvoiceItem.taxable_amount), 0).label("taxable_amount"),
-            func.coalesce(func.sum(InvoiceItem.cgst_amount), 0).label("cgst_amount"),
-            func.coalesce(func.sum(InvoiceItem.sgst_amount), 0).label("sgst_amount"),
-            func.coalesce(func.sum(InvoiceItem.igst_amount), 0).label("igst_amount"),
-        )
-        .join(InvoiceItem, InvoiceItem.invoice_id == Invoice.id)
-        .filter(Invoice.status == "active")
-        .filter(Invoice.invoice_date >= period_start)
-        .filter(Invoice.invoice_date <= period_end)
+    if from_date > to_date:
+        raise HTTPException(status_code=400, detail="from_date must be before or equal to to_date")
+    ledger = get_shared_ledger(db, active_company.id, ledger_id)
+    if not ledger:
+        raise HTTPException(status_code=404, detail=f"Ledger {ledger_id} not found")
+    buf = render_statement_pdf(
+        db, active_company.id, ledger_id, from_date, to_date,
+        paper=resolve_paper(paper, active_company, report=True),
     )
-    if company_id is not None:
-        invoice_query = invoice_query.filter(company_scope(Invoice.company_id, company_id))
-    if voucher_type is not None:
-        invoice_query = invoice_query.filter(Invoice.voucher_type == voucher_type)
-    if gst_rate is not None:
-        invoice_query = invoice_query.filter(InvoiceItem.gst_rate == gst_rate)
-
-    invoice_rows = (
-        invoice_query
-        .group_by(Invoice.id, Invoice.invoice_date, Invoice.voucher_type,
-                  Invoice.invoice_number, Invoice.ledger_name, Invoice.ledger_gst,
-                  InvoiceItem.gst_rate)
-        .order_by(Invoice.invoice_date.asc(), Invoice.id.asc(), InvoiceItem.gst_rate.asc())
-        .all()
-    )
-
-    entries: list[TaxLedgerEntry] = []
-    for row in invoice_rows:
-        cgst_amount = float(row.cgst_amount or 0)
-        sgst_amount = float(row.sgst_amount or 0)
-        igst_amount = float(row.igst_amount or 0)
-        total_tax = cgst_amount + sgst_amount + igst_amount
-        is_sales = row.source_voucher_type == "sales"
-        entries.append(TaxLedgerEntry(
-            entry_id=row.entry_id,
-            entry_type="invoice",
-            date=row.entry_date,
-            voucher_type=row.source_voucher_type.title(),
-            source_voucher_type=row.source_voucher_type,
-            reference_number=row.reference_number or f"INV-{row.entry_id}",
-            ledger_name=row.ledger_name or "Unknown ledger",
-            ledger_gst=row.ledger_gst,
-            particulars=f"{row.source_voucher_type.title()} Invoice",
-            gst_rate=float(row.gst_rate or 0),
-            taxable_amount=float(row.taxable_amount or 0),
-            debit_taxable=float(row.taxable_amount or 0) if is_sales else 0.0,
-            credit_taxable=0.0 if is_sales else float(row.taxable_amount or 0),
-            debit_cgst=cgst_amount if is_sales else 0.0,
-            debit_sgst=sgst_amount if is_sales else 0.0,
-            debit_igst=igst_amount if is_sales else 0.0,
-            debit_total_tax=total_tax if is_sales else 0.0,
-            credit_cgst=0.0 if is_sales else cgst_amount,
-            credit_sgst=0.0 if is_sales else sgst_amount,
-            credit_igst=0.0 if is_sales else igst_amount,
-            credit_total_tax=0.0 if is_sales else total_tax,
-        ))
-
-    # Credit notes
-    cn_query = (
-        db.query(
-            CreditNote.id.label("entry_id"),
-            CreditNote.credit_note_date.label("entry_date"),
-            Invoice.voucher_type.label("source_voucher_type"),
-            CreditNote.credit_note_number.label("reference_number"),
-            Invoice.ledger_name.label("ledger_name"),
-            Invoice.ledger_gst.label("ledger_gst"),
-            CreditNoteItem.gst_rate.label("gst_rate"),
-            func.coalesce(func.sum(CreditNoteItem.taxable_amount), 0).label("taxable_amount"),
-            func.coalesce(func.sum(case((func.coalesce(InvoiceItem.igst_amount, 0) > 0, 0), else_=CreditNoteItem.tax_amount / 2)), 0).label("cgst_amount"),
-            func.coalesce(func.sum(case((func.coalesce(InvoiceItem.igst_amount, 0) > 0, 0), else_=CreditNoteItem.tax_amount / 2)), 0).label("sgst_amount"),
-            func.coalesce(func.sum(case((func.coalesce(InvoiceItem.igst_amount, 0) > 0, CreditNoteItem.tax_amount), else_=0)), 0).label("igst_amount"),
-        )
-        .join(CreditNoteItem, CreditNoteItem.credit_note_id == CreditNote.id)
-        .join(Invoice, Invoice.id == CreditNoteItem.invoice_id)
-        .outerjoin(InvoiceItem, InvoiceItem.id == CreditNoteItem.invoice_item_id)
-        .filter(CreditNote.status == "active")
-        .filter(CreditNote.credit_note_date >= period_start)
-        .filter(CreditNote.credit_note_date <= period_end)
-    )
-    if company_id is not None:
-        cn_query = cn_query.filter(company_scope(CreditNote.company_id, company_id))
-    if voucher_type is not None:
-        cn_query = cn_query.filter(Invoice.voucher_type == voucher_type)
-    if gst_rate is not None:
-        cn_query = cn_query.filter(CreditNoteItem.gst_rate == gst_rate)
-
-    cn_rows = (
-        cn_query
-        .group_by(CreditNote.id, CreditNote.credit_note_date, Invoice.voucher_type,
-                  CreditNote.credit_note_number, Invoice.ledger_name,
-                  Invoice.ledger_gst, CreditNoteItem.gst_rate)
-        .order_by(CreditNote.credit_note_date.asc(), CreditNote.id.asc(), CreditNoteItem.gst_rate.asc())
-        .all()
-    )
-
-    for row in cn_rows:
-        cgst_amount = float(row.cgst_amount or 0)
-        sgst_amount = float(row.sgst_amount or 0)
-        igst_amount = float(row.igst_amount or 0)
-        total_tax = cgst_amount + sgst_amount + igst_amount
-        source_is_sales = row.source_voucher_type == "sales"
-        entries.append(TaxLedgerEntry(
-            entry_id=row.entry_id,
-            entry_type="credit_note",
-            date=row.entry_date,
-            voucher_type="Credit Note",
-            source_voucher_type=row.source_voucher_type,
-            reference_number=row.reference_number or f"CN-{row.entry_id}",
-            ledger_name=row.ledger_name or "Unknown ledger",
-            ledger_gst=row.ledger_gst,
-            particulars=f"Credit Note against {row.source_voucher_type.title()} Invoice",
-            gst_rate=float(row.gst_rate or 0),
-            taxable_amount=float(row.taxable_amount or 0),
-            debit_taxable=0.0 if source_is_sales else float(row.taxable_amount or 0),
-            credit_taxable=float(row.taxable_amount or 0) if source_is_sales else 0.0,
-            debit_cgst=0.0 if source_is_sales else cgst_amount,
-            debit_sgst=0.0 if source_is_sales else sgst_amount,
-            debit_igst=0.0 if source_is_sales else igst_amount,
-            debit_total_tax=0.0 if source_is_sales else total_tax,
-            credit_cgst=cgst_amount if source_is_sales else 0.0,
-            credit_sgst=sgst_amount if source_is_sales else 0.0,
-            credit_igst=igst_amount if source_is_sales else 0.0,
-            credit_total_tax=total_tax if source_is_sales else 0.0,
-        ))
-
-    entries.sort(key=lambda entry: (*_entry_order(entry), entry.entry_id, entry.gst_rate))
-    return TaxLedgerOut(
-        from_date=from_date, to_date=to_date,
-        voucher_type=voucher_type, gst_rate=gst_rate,
-        entries=entries, totals=_build_tax_ledger_totals(entries),
-        liability=_build_tax_liability(entries),
+    filename = _statement_filename(ledger, from_date, to_date, "pdf")
+    return send_document_whatsapp(
+        db,
+        active_company,
+        ledger_id=ledger_id,
+        explicit_phone=(payload or {}).get("phone"),
+        custom_message=(payload or {}).get("message"),
+        default_caption=f"Hello {ledger.name}, please find attached your Account Statement ({from_date} to {to_date}) from {active_company.name}.",
+        pdf_bytes=buf.getvalue(),
+        filename=filename,
     )
 
 
-# A5 overrides for the plain report PDFs (tax ledger, GSTR-1). They follow the
-# template's own styles; A4 output is unchanged.
-_A5_PLAIN_REPORT_CSS = """
-    body { margin: 0; }
-    h1 { font-size: 14px; }
-    th, td { padding: 3px 2px; font-size: 7px; }
-    td { white-space: nowrap; }
-"""
-# The party name wraps; the nine columns do not fit on A5 otherwise.
-_A5_TAX_LEDGER_CSS = """
-    .party { white-space: normal; }
-"""
-_A5_GSTR1_CSS = """
-    h2 { font-size: 11px; }
-    td.category { white-space: normal; }
-"""
-
-
-def _build_tax_ledger_pdf_html(
-    *,
-    company,
-    from_date: date,
-    to_date: date,
-    entries: list[TaxLedgerEntry],
-    totals: TaxLedgerTotals,
-    liability: TaxLiability,
-    currency: str,
-    paper: ReportPaper = "a4",
-) -> str:
-    rows_html = ""
-    for entry in entries:
-        cgst = entry.debit_cgst + entry.credit_cgst
-        sgst = entry.debit_sgst + entry.credit_sgst
-        igst = entry.debit_igst + entry.credit_igst
-        rows_html += f"""
-        <tr>
-            <td>{entry.date.date().isoformat()}</td>
-            <td>{_e(entry.reference_number)}</td>
-            <td class="party">{_e(entry.ledger_name)}</td>
-            <td>{_e(entry.ledger_gst or '')}</td>
-            <td>{entry.gst_rate:.0f}%</td>
-            <td style="text-align:right">₹{entry.taxable_amount:,.2f}</td>
-            <td style="text-align:right">₹{cgst:,.2f}</td>
-            <td style="text-align:right">₹{sgst:,.2f}</td>
-            <td style="text-align:right">₹{igst:,.2f}</td>
-        </tr>"""
-
-    a5_style = f"<style>{_A5_PLAIN_REPORT_CSS}{_A5_TAX_LEDGER_CSS}</style>" if paper == "a5" else ""
-
-    return f"""<!DOCTYPE html>
-<html><head><meta charset="utf-8">
-<style>
-    {page_css(paper) if paper == "a5" else ""}
-    body {{ font-family: Arial, sans-serif; font-size: 11px; margin: 24px; }}
-    h1 {{ font-size: 18px; margin-bottom: 4px; }}
-    .meta {{ color: #555; margin-bottom: 16px; }}
-    table {{ border-collapse: collapse; width: 100%; }}
-    th, td {{ border: 1px solid #ccc; padding: 5px 8px; font-size: 10px; }}
-    th {{ background: #f5f5f5; text-align: left; }}
-    .totals {{ margin-top: 16px; }}
-    .totals table {{ width: 60%; }}
-</style>
-{a5_style}</head><body>
-<h1>Tax Ledger</h1>
-<p class="meta">
-    {_e(company.name if company else '')} &mdash;
-    {from_date} to {to_date} &mdash; Currency: {currency}
-</p>
-<table>
-    <thead><tr>
-        <th>Date</th><th>Voucher No.</th><th>Party</th><th>GSTIN</th>
-        <th>Rate</th><th>Taxable</th><th>CGST</th><th>SGST</th><th>IGST</th>
-    </tr></thead>
-    <tbody>{rows_html}</tbody>
-</table>
-<div class="totals">
-    <table>
-        <tr><th>Net Taxable Value</th><td>₹{totals.net_taxable:,.2f}</td></tr>
-        <tr><th>Net CGST</th><td>₹{totals.net_cgst:,.2f}</td></tr>
-        <tr><th>Net SGST</th><td>₹{totals.net_sgst:,.2f}</td></tr>
-        <tr><th>Net IGST</th><td>₹{totals.net_igst:,.2f}</td></tr>
-        <tr><th>Net Total Tax</th><td>₹{totals.net_total_tax:,.2f}</td></tr>
-        <tr><th>Net Gross Value</th><td>₹{totals.net_gross:,.2f}</td></tr>
-    </table>
-    <table style="margin-top:12px">
-        <tr><th>Output Tax</th><td>₹{liability.output_tax:,.2f}</td></tr>
-        <tr><th>Input Credit</th><td>₹{liability.input_credit:,.2f}</td></tr>
-        <tr><th>Credit Set Off</th><td>₹{liability.credit_used:,.2f}</td></tr>
-        <tr><th>Payable in Cash</th><td><b>₹{liability.payable:,.2f}</b></td></tr>
-        <tr><th>Credit Carried Forward</th><td>₹{liability.credit_carried_forward:,.2f}</td></tr>
-    </table>
-</div>
-</body></html>"""
-
-
-# ═══════════════════════════════════════════════════════════════════════════
-#  GSTR-1 Filing Endpoints
-# ═══════════════════════════════════════════════════════════════════════════
-
-
-def _derive_place_of_supply(company_gst: str | None) -> str:
-    """Derive a state code from a GSTIN (first 2 digits), or "00" without one."""
-    if company_gst and len(company_gst) >= 2 and company_gst[:2].isdigit():
-        return company_gst[:2]
-    return "00"
-
-
-# GSTN caps the Table 12 description at 30 characters.
-HSN_DESC_LIMIT = 30
-
-
-def _gstr1_period_error(from_date: date, to_date: date) -> str | None:
-    """Why a date range cannot be one GSTR-1 file, or None if it can."""
-    # A return covers one month, or one quarter under QRMP. Anything else would
-    # file the whole range under a single return period.
-    month_ends = to_date == to_date.replace(day=calendar.monthrange(to_date.year, to_date.month)[1])
-    if from_date.day == 1 and month_ends and from_date.year == to_date.year:
-        if from_date.month == to_date.month:
-            return None
-        if from_date.month in (1, 4, 7, 10) and to_date.month == from_date.month + 2:
-            return None
-    return (
-        f"{from_date} to {to_date} is not a return period. "
-        "A GSTR-1 file covers one whole month, or one whole quarter if you file quarterly."
-    )
-
-
-def _gstr1_credit_notes(
-    db: Session, from_date: date, to_date: date, company_id: int | None, *, status: str = "active",
-    include_expired: bool = False,
-) -> list[CreditNote]:
-    """Credit notes on our sales dated in the range, with items eagerly loaded.
-
-    Eligible active ones by default; validation and Table 13 also need expired
-    commercial notes, whose numbers still belong to the issued series.
-    """
-    query = (
-        db.query(CreditNote)
-        .options(joinedload(CreditNote.items).joinedload(CreditNoteItem.invoice_item))
-        .filter(CreditNote.status == status)
-        .filter(CreditNote.credit_note_date >= datetime.combine(from_date, time.min))
-        .filter(CreditNote.credit_note_date <= datetime.combine(to_date, time.max))
-    )
-    if company_id is not None:
-        query = query.filter(company_scope(CreditNote.company_id, company_id))
-    notes = query.all()
-
-    invoice_ids = {item.invoice_id for cn in notes for item in cn.items if item.invoice_id}
-    sources: dict[int, Invoice] = {}
-    if invoice_ids:
-        types_query = db.query(Invoice).filter(Invoice.id.in_(invoice_ids))
-        if company_id is not None:
-            types_query = types_query.filter(company_scope(Invoice.company_id, company_id))
-        sources = {inv.id: inv for inv in types_query.all()}
-
-    def _is_on_a_sale(cn: CreditNote) -> bool:
-        # GSTR-1 reports outward supplies. A note against a purchase is the
-        # supplier's own, which they file and which reaches us through GSTR-2B, so
-        # filing it here would lower our output tax. The invoice decides, as it does
-        # on the Tax Ledger: migration 20260904000001 stamped every older note
-        # outward, including those against purchases. With no known invoice, the
-        # note's direction is all there is to go by.
-        types = {sources[item.invoice_id].voucher_type for item in cn.items if item.invoice_id in sources}
-        return "sales" in types if types else (cn.direction or "outward") == "outward"
-
-    return [
-        cn for cn in notes if _is_on_a_sale(cn)
-        and (include_expired or status != "active" or not _note_deadline_warnings(cn, sources))
-    ]
-
-
-def _note_invoices(db: Session, credit_notes: list[CreditNote], company_id: int | None = None) -> dict[int, Invoice]:
-    """The invoices these notes were raised against, by id."""
-    invoice_ids = {item.invoice_id for cn in credit_notes for item in cn.items if item.invoice_id}
-    if not invoice_ids:
-        return {}
-    query = db.query(Invoice).filter(Invoice.id.in_(invoice_ids))
-    if company_id is not None:
-        query = query.filter(company_scope(Invoice.company_id, company_id))
-    return {inv.id: inv for inv in query.all()}
-
-
-def _note_deadline_warnings(cn: CreditNote, invoices_by_id: dict[int, Invoice]) -> list[str]:
-    warnings = []
-    for invoice_id in sorted({item.invoice_id for item in cn.items if item.invoice_id}):
-        inv = invoices_by_id.get(invoice_id)
-        if inv is not None and inv.voucher_type == "sales":
-            warning = section34_warning(cn.credit_note_date, inv.invoice_date, inv.invoice_number or f"INV-{inv.id}")
-            if warning:
-                warnings.append(warning)
-    return warnings
-
-
-def _note_item_heads(cn: CreditNote, item: CreditNoteItem) -> tuple[float, float, float]:
-    """A note line's tax as (IGST, CGST, SGST)."""
-    # Items carry a single tax_amount, so split it across the heads the note
-    # itself used. Apportioning the note total by item count would land the
-    # wrong tax in each bucket once a note mixes GST rates.
-    tax = float(item.tax_amount or 0)
-    if float(cn.igst_amount or 0) > 0:
-        return tax, 0.0, 0.0
-    return 0.0, tax / 2, tax / 2
-
-
-def _note_item_hsn(item: CreditNoteItem) -> str:
-    return ((item.invoice_item.hsn_sac if item.invoice_item else None) or "").strip()
-
-
-def _note_item_qty(cn: CreditNote, item: CreditNoteItem) -> float:
-    """The quantity a note line takes off Table 12."""
-    # Only a return brings goods back. A discount or an adjustment lowers the
-    # value of what was sold, and its line quantity is a placeholder.
-    return float(item.quantity or 0) if cn.credit_note_type == "return" else 0.0
-
-
-def _note_section(cn: CreditNote, invoices_by_id: dict[int, Invoice], company_pos: str) -> tuple[str, str, str]:
-    """Where a credit note is filed, as (CDNR, CDNUR or B2CS; buyer GSTIN; state)."""
-    originals = [invoices_by_id[item.invoice_id] for item in cn.items if item.invoice_id in invoices_by_id]
-    original = originals[0] if originals else None
-    ctin = (original.ledger_gst or "").strip().upper() if original else ""
-    pos = invoice_filing_pos(original, company_pos) if original else company_pos
-    if ctin and GSTIN_REGEX.fullmatch(ctin):
-        return "CDNR", ctin, pos
-    # An unregistered note goes in CDNUR only when it belongs with a B2CL invoice.
-    # The rest reduce their B2CS row, because CDNUR takes no B2CS type. Its invoices
-    # decide: several small ones in B2CS can add up to a note over the limit.
-    large = (
-        any(is_b2cl_invoice(inv, company_pos) for inv in originals)
-        if originals
-        else float(cn.total_amount or 0) > b2cl_limit(cn.credit_note_date)
-    )
-    return ("CDNUR" if is_interstate_pos(pos, company_pos) and large else "B2CS"), "", pos
-
-
-def _tax_heads_error(igst: float, cgst: float, sgst: float, pos: str, company_pos: str) -> str | None:
-    """Why this tax cannot be filed under this place of supply, or None."""
-    if company_pos == "00":
-        return None
-    if is_interstate_pos(pos, company_pos):
-        if cgst + sgst > 0:
-            return f"CGST/SGST charged, but the place of supply ({pos}) is another state, which needs IGST"
-    elif igst > 0:
-        return f"IGST charged, but the place of supply ({pos}) is the seller's own state, which needs CGST/SGST"
-    return None
-
-
-def _is_zero_value_invoice(inv: Invoice) -> bool:
-    """A real invoice that charges nothing, such as a 100% discount.
-
-    It has a number, so Table 13 counts it, but no value for any other table.
-    """
-    if inv.taxable_amount is None:
-        return False
-    amounts = [inv.taxable_amount, inv.total_tax_amount, inv.total_amount]
-    for item in inv.items:
-        amounts += [item.taxable_amount, item.tax_amount]
-    return all(float(amount or 0) == 0 for amount in amounts)
-
-
-def _is_zero_value_note(cn: CreditNote) -> bool:
-    """A note with nothing left to credit. Like a zero-value invoice, only Table 13 sees it."""
-    return all(
-        float(amount or 0) == 0
-        for amount in (cn.taxable_amount, cn.cgst_amount, cn.sgst_amount, cn.igst_amount, cn.total_amount)
-    )
-
-
-def _filed_sales(invoices: list[Invoice]) -> list[Invoice]:
-    """The sales that carry a value into the GSTR-1 tables."""
-    return [inv for inv in invoices if inv.voucher_type == "sales" and not _is_zero_value_invoice(inv)]
-
-
-def _invoice_filing_errors(inv: Invoice, company_gstin: str | None, company_pos: str) -> list[tuple[str, str]]:
-    """What stops a sales invoice being filed, as (field, message), beyond its GSTIN and lines."""
-    errors: list[tuple[str, str]] = []
-    if inv.taxable_amount is None or float(inv.taxable_amount) <= 0:
-        errors.append(("Taxable Value", "Missing or zero taxable value"))
-
-    # Tax calculation checks: CGST+SGST or IGST
-    total_item_tax = sum(
-        (float(item.cgst_amount or 0) + float(item.sgst_amount or 0) + float(item.igst_amount or 0))
-        for item in inv.items
-    )
-    expected_tax = float(inv.total_tax_amount or 0)
-    if total_item_tax > 0 and abs(total_item_tax - expected_tax) > 0.01:
-        errors.append((
-            "Tax Calculation",
-            f"Item tax sum ({total_item_tax:.2f}) ≠ invoice tax total ({expected_tax:.2f})",
-        ))
-
-    ctin = (inv.ledger_gst or "").strip().upper()
-    if needs_place_of_supply(inv):
-        errors.append((
-            "Place of Supply",
-            f"The buyer's GSTIN {ctin} starts with a code that isn't a state. Edit the invoice and choose a place of supply",
-        ))
-    else:
-        heads_error = _tax_heads_error(
-            float(inv.igst_amount or 0), float(inv.cgst_amount or 0), float(inv.sgst_amount or 0),
-            invoice_filing_pos(inv, company_pos), company_pos,
-        )
-        if heads_error:
-            errors.append(("Place of Supply", heads_error))
-
-    if ctin and ctin == (company_gstin or "").strip().upper():
-        errors.append(("GSTIN", "The buyer's GSTIN is your own, and a sale to yourself is not a B2B supply"))
-    return errors
-
-
-def _note_line_fix(cn_num: str, item: CreditNoteItem, invoices_by_id: dict[int, Invoice], change: str) -> str:
-    """How to repair the invoice line behind a note, which the note itself stops being edited."""
-    original = invoices_by_id.get(item.invoice_id)
-    inv_num = (original.invoice_number or f"INV-{original.id}") if original else "the original invoice"
-    return (
-        f"The line is on {inv_num}, which can't be edited while this note is against it. "
-        f"Cancel credit note {cn_num}, edit {inv_num} to {change}, "
-        "then raise the note again with the same date (it takes a new number)"
-    )
-
-
-def _buyer_gstin_filing_error(gstin: str | None) -> str | None:
-    problem = gstin_problem(gstin)
-    if problem is None:
-        return None
-    return (
-        f"Invalid GSTIN '{gstin.strip().upper()}': {problem}. "
-        "Correct the customer's GSTIN on the ledger, then save this invoice again"
-    )
-
-
-def _note_filing_errors(cn: CreditNote, invoices_by_id: dict[int, Invoice], company_pos: str) -> list[tuple[str, str]]:
-    """What stops an outward credit note being filed, as (field, message)."""
-    errors: list[tuple[str, str]] = []
-    cn_num = cn.credit_note_number or f"CN-{cn.id}"
-    if not is_gstr1_document_number(cn_num):
-        errors.append(("Credit Note Number", f"GSTR-1 needs a number of {GSTR1_DOCUMENT_NUMBER_RULE}"))
-
-    # Only its number reaches the file, so nothing else on it can block one.
-    if _is_zero_value_note(cn) or _note_deadline_warnings(cn, invoices_by_id):
-        return errors
-
-    for item in cn.items:
-        hsn_error = _validate_hsn(_note_item_hsn(item))
-        if hsn_error:
-            errors.append((
-                f"HSN (item #{item.id})",
-                f"{hsn_error}, which Table 12 needs. {_note_line_fix(cn_num, item, invoices_by_id, 'correct the HSN')}",
-            ))
-        if not is_gst_rate_slab(item.gst_rate):
-            errors.append((
-                f"GST Rate (item #{item.id})",
-                f"{float(item.gst_rate or 0):g}% is not a GST rate. "
-                f"{_note_line_fix(cn_num, item, invoices_by_id, 'correct the rate')}",
-            ))
-
-    originals = {item.invoice_id: invoices_by_id.get(item.invoice_id) for item in cn.items if item.invoice_id}
-    for original in originals.values():
-        ctin = ((original.ledger_gst if original else None) or "").strip().upper()
-        problem = gstin_problem(ctin)
-        if problem:
-            errors.append((
-                "GSTIN",
-                f"Invoice {original.invoice_number} has an invalid buyer GSTIN '{ctin}': {problem}. "
-                f"Cancel credit note {cn_num}, correct the customer's GSTIN on the ledger, "
-                "save the original invoice again, then raise the note again with the same date "
-                "(it takes a new number)",
-            ))
-
-    without_state = [inv for inv in originals.values() if inv and needs_place_of_supply(inv)]
-    if without_state:
-        errors.append((
-            "Place of Supply",
-            f"Invoice {without_state[0].invoice_number} has no place of supply, and its buyer's GSTIN starts "
-            "with a code that isn't a state. Cancel this note, edit the invoice to choose one, and raise the "
-            "note again with the same date",
-        ))
-        return errors
-
-    _, _, pos = _note_section(cn, invoices_by_id, company_pos)
-    heads_error = _tax_heads_error(
-        float(cn.igst_amount or 0), float(cn.cgst_amount or 0), float(cn.sgst_amount or 0), pos, company_pos,
-    )
-    if heads_error:
-        errors.append(("Place of Supply", heads_error))
-    return errors
-
-
-def _strip_empty(value):
-    """Drop blanks at every level, which the portal rejects. Zero is a value."""
-    if isinstance(value, list):
-        stripped = [s for s in (_strip_empty(v) for v in value) if s is not None]
-        return stripped or None
-    if isinstance(value, dict):
-        stripped = {k: s for k, s in ((k, _strip_empty(v)) for k, v in value.items()) if s is not None}
-        return stripped or None
-    return None if value is None or value == "" else value
-
-
-def _hsn_desc(value: str | None, hsn: str) -> str:
-    """A Table 12 description: single line, at most 30 characters."""
-    # Item descriptions are free text and routinely hold newlines and serial
-    # number lists, both of which the portal rejects or silently truncates.
-    text = " ".join((value or "").split())
-    return text[:HSN_DESC_LIMIT].strip() or hsn
-
-
-def _joined_hsns(codes) -> str:
-    """The distinct HSN/SAC codes of a document, in first-seen order, comma-separated."""
-    return ", ".join(dict.fromkeys(code.strip() for code in codes if code and code.strip()))
-
-
-def _doc_number_sort_key(number: str) -> tuple[list[int | str], str]:
-    """Natural sort key for a document number: digit runs compare as integers."""
-    # A counter can outgrow its zero padding (INV-999 -> INV-1000), so a plain
-    # text sort would put INV-1000 before INV-999. re.split with a capture group
-    # alternates text and digit parts, so the parts line up between numbers.
-    parts = [int(p) if p.isdigit() else p.casefold() for p in re.split(r"(\d+)", number)]
-    return parts, number
-
-
-def _doc_range(numbers: list[str], num: int = 1, cancelled: frozenset[str] = frozenset()) -> dict | None:
-    """A Table 13 (documents issued) row: first and last number in issue order."""
-    nums = sorted((n for n in numbers if n), key=_doc_number_sort_key)
-    if not nums:
-        return None
-    cancel = sum(1 for n in nums if n in cancelled)
-    return {
-        "num": num,
-        "from": nums[0],
-        "to": nums[-1],
-        "totnum": len(nums),
-        "cancel": cancel,
-        "net_issue": len(nums) - cancel,
-    }
-
-
-def _counter_position(number: list[str], other: list[str]) -> int | None:
-    """Which digit run differs between two split numbers, if they differ in exactly one."""
-    if len(number) != len(other):
-        return None
-    differing = [i for i, (a, b) in enumerate(zip(number, other)) if a != b]
-    if len(differing) == 1 and number[differing[0]].isdigit() and other[differing[0]].isdigit():
-        return differing[0]
-    return None
-
-
-def _doc_ranges(numbers: list[str], cancelled: frozenset[str] = frozenset()) -> list[dict]:
-    """Table 13 rows, one per number series, so a range never spans two of them."""
-    # Two numbers share a series when one run of digits, the counter, is all that
-    # differs. Which run that is depends on the format: a suffix can hold a year.
-    series: list[dict] = []
-    for number in sorted((n for n in numbers if n), key=_doc_number_sort_key):
-        parts = re.split(r"(\d+)", number)
-        for group in series:
-            position = _counter_position(group["first"], parts)
-            if position is not None and group["counter"] in (None, position):
-                group["counter"] = position
-                group["numbers"].append(number)
-                break
-        else:
-            series.append({"first": parts, "counter": None, "numbers": [number]})
-    return [
-        _doc_range(group["numbers"], num, cancelled)
-        for num, group in enumerate(series, start=1)
-    ]
-
-
-def _validate_hsn(hsn: str | None) -> str | None:
-    """Validate HSN/SAC code. Returns error message or None."""
-    if not hsn or not hsn.strip():
-        return "Missing HSN"
-    hsn = hsn.strip()
-    if not HSN_SAC_REGEX.fullmatch(hsn):
-        if hsn.isdigit():
-            return f"HSN {hsn} has {len(hsn)} digits — GST accepts 4, 6 or 8 only"
-        return f"Invalid HSN: {hsn}"
-    return None
-
-
-def _round_amount(value: float) -> float:
-    """Two decimals, without the -0.0 that rounding a tiny negative leaves behind."""
-    return round(value, 2) + 0.0
-
-
-def _b2cs_rows(
-    sales: list[Invoice],
-    credit_notes: list[CreditNote],
-    invoices_by_id: dict[int, Invoice],
-    company_pos: str,
-) -> list[dict]:
-    """Table 7 rows by (POS, rate, supply type), net of the notes that reduce them.
-
-    A row can go negative when a period's notes outweigh its sales, and one they
-    exactly cancel has nothing to report.
-    """
-    by_key: dict[tuple[str, float, str], dict] = {}
-
-    def add(pos: str, rate: float, txval: float, iamt: float, camt: float, samt: float) -> None:
-        sply_ty = "INTER" if is_interstate_pos(pos, company_pos) else "INTRA"
-        agg = by_key.setdefault((pos, rate, sply_ty), {"txval": 0.0, "iamt": 0.0, "camt": 0.0, "samt": 0.0})
-        agg["txval"] += txval
-        agg["iamt"] += iamt
-        agg["camt"] += camt
-        agg["samt"] += samt
-
-    for inv in sales:
-        if gstr1_section(inv, company_pos) != "B2CS":
-            continue
-        for item in inv.items:
-            add(
-                invoice_filing_pos(inv, company_pos),
-                float(item.gst_rate or 0),
-                float(item.taxable_amount or 0),
-                float(item.igst_amount or 0),
-                float(item.cgst_amount or 0),
-                float(item.sgst_amount or 0),
-            )
-
-    for cn in credit_notes:
-        section, _, pos = _note_section(cn, invoices_by_id, company_pos)
-        if section != "B2CS":
-            continue
-        for item in cn.items or []:
-            iamt, camt, samt = _note_item_heads(cn, item)
-            add(pos, float(item.gst_rate or 0), -float(item.taxable_amount or 0), -iamt, -camt, -samt)
-
-    rows: list[dict] = []
-    for (pos, rate, sply_ty), data in by_key.items():
-        row = {
-            "sply_ty": sply_ty,
-            "pos": pos,
-            "typ": "OE",  # OE = supplies other than through an e-commerce operator
-            "rt": rate,
-            "txval": _round_amount(data["txval"]),
-            "iamt": _round_amount(data["iamt"]),
-            "camt": _round_amount(data["camt"]),
-            "samt": _round_amount(data["samt"]),
-            "csamt": 0.0,
-        }
-        if any(row[amount] for amount in ("txval", "iamt", "camt", "samt")):
-            rows.append(row)
-    return rows
-
-
-def _hsn_off_gst_list(hsn: str | None) -> str | None:
-    """A well-formed code GSTN's master doesn't have, for the validate step only.
-
-    Our copy of the master can lag GSTN's, so this must not reach the export
-    checks: skipping validation is the way past a code that is newer than our copy.
-    """
-    code = (hsn or "").strip()
-    if _validate_hsn(code) or is_known_hsn_sac(code):
-        return None
-    return f"HSN {code} is not on GST's HSN/SAC list — the portal rejects it"
-
-
-def _hsn_section(
-    db: Session,
-    sales: list[Invoice],
-    credit_notes: list[CreditNote],
-    invoices_by_id: dict[int, Invoice],
-    to_date: date,
-) -> dict[str, list[dict]]:
-    """Table 12, by (HSN, rate, UQC), net of credit notes whichever period the invoice fell in."""
-    # The unit lives on the product master, not on the invoice line.
-    product_ids = {item.product_id for inv in sales for item in inv.items if item.product_id}
-    product_ids |= {item.product_id for cn in credit_notes for item in cn.items if item.product_id}
-    units_by_product: dict[int, str] = {}
-    names_by_product: dict[int, str] = {}
-    if product_ids:
-        for pid, unit, name in db.query(Product.id, Product.unit, Product.name).filter(Product.id.in_(product_ids)).all():
-            units_by_product[pid] = unit
-            names_by_product[pid] = name or ""
-
-    b2b_map: dict[tuple[str, float, str], dict] = {}
-    b2c_map: dict[tuple[str, float, str], dict] = {}
-
-    def row_for(target: dict, hsn: str, rate: float, product_id: int | None) -> dict:
-        uqc = hsn_uqc(hsn, units_by_product.get(product_id))
-        return target.setdefault((hsn, rate, uqc), {"qty": 0.0, "txval": 0.0, "iamt": 0.0, "camt": 0.0, "samt": 0.0, "desc": ""})
-
-    for inv in sales:
-        target = b2b_map if (inv.ledger_gst and inv.ledger_gst.strip()) else b2c_map
-        for item in inv.items:
-            agg = row_for(target, (item.hsn_sac or "").strip(), float(item.gst_rate or 0), item.product_id)
-            agg["qty"] += float(item.quantity or 0)
-            agg["txval"] += float(item.taxable_amount or 0)
-            agg["iamt"] += float(item.igst_amount or 0)
-            agg["camt"] += float(item.cgst_amount or 0)
-            agg["samt"] += float(item.sgst_amount or 0)
-            # Carry the first non-empty item description as the HSN desc; a
-            # line with none falls back to its product's name (not the HSN).
-            if not agg["desc"]:
-                agg["desc"] = (item.description or "").strip() or names_by_product.get(item.product_id, "").strip()
-
-    for cn in credit_notes:
-        for item in cn.items:
-            # A return against a zero-value invoice: the sale isn't here, so
-            # neither is taking its quantity back.
-            if not float(item.taxable_amount or 0) and not float(item.tax_amount or 0):
-                continue
-            original = invoices_by_id.get(item.invoice_id)
-            target = b2b_map if (original and original.ledger_gst and original.ledger_gst.strip()) else b2c_map
-            agg = row_for(target, _note_item_hsn(item), float(item.gst_rate or 0), item.product_id)
-            iamt, camt, samt = _note_item_heads(cn, item)
-            agg["qty"] -= _note_item_qty(cn, item)
-            agg["txval"] -= float(item.taxable_amount or 0)
-            agg["iamt"] -= iamt
-            agg["camt"] -= camt
-            agg["samt"] -= samt
-            if not agg["desc"]:
-                original_line = (item.invoice_item.description or "").strip() if item.invoice_item else ""
-                agg["desc"] = original_line or names_by_product.get(item.product_id, "").strip()
-
-    def rows_of(hsn_map: dict[tuple[str, float, str], dict]) -> list[dict]:
-        rows: list[dict] = []
-        for (hsn, rate, uqc), data in sorted(hsn_map.items()):
-            is_service = hsn.startswith("99")
-            row = {
-                "hsn_sc": hsn,
-                # Either hsn_sc or desc must be present (RET191194).
-                "desc": _hsn_desc(data.get("desc"), hsn),
-                "num": len(rows) + 1,
-                "uqc": uqc,
-                "rt": rate,
-                "qty": 0.0 if is_service else _round_amount(data["qty"]),
-                "txval": _round_amount(data["txval"]),
-                "iamt": _round_amount(data["iamt"]),
-                "camt": _round_amount(data["camt"]),
-                "samt": _round_amount(data["samt"]),
-                "csamt": 0.0,
-            }
-            # Sold and fully returned in one period leaves nothing to report.
-            if any(row[amount] for amount in ("qty", "txval", "iamt", "camt", "samt")):
-                rows.append(row)
-        return rows
-
-    # Table 12 has been split into B2B and B2C lists since the May 2025 return.
-    if (to_date.year, to_date.month) >= (2025, 5):
-        return {"hsn_b2b": rows_of(b2b_map), "hsn_b2c": rows_of(b2c_map)}
-    merged = {key: dict(data) for key, data in b2b_map.items()}
-    for key, data in b2c_map.items():
-        row = merged.get(key)
-        if row is None:
-            merged[key] = dict(data)
-            continue
-        for amount in ("qty", "txval", "iamt", "camt", "samt"):
-            row[amount] += data[amount]
-        row["desc"] = row["desc"] or data["desc"]
-    return {"data": rows_of(merged)}
-
-
-def _negative_row_warnings(b2cs_rows: list[dict], hsn_section: dict[str, list[dict]]) -> list[Gstr1ValidationError]:
-    """A warning for each row in the file that a period's credit notes took below zero."""
-    advice = "Credit notes outweigh this period's sales there, and the portal may refuse a negative row. Check it before filing."
-    warnings: list[Gstr1ValidationError] = []
-    for row in b2cs_rows:
-        if min(row["txval"], row["iamt"], row["camt"], row["samt"]) < 0:
-            warnings.append(Gstr1ValidationError(
-                invoice_number="", field="B2CS", severity="warning",
-                message=f"The row for state {row['pos']} at {row['rt']:g}% is negative (taxable {row['txval']:.2f}). {advice}",
-            ))
-    for rows in hsn_section.values():
-        for row in rows:
-            if min(row["qty"], row["txval"], row["iamt"], row["camt"], row["samt"]) < 0:
-                warnings.append(Gstr1ValidationError(
-                    invoice_number="", field="HSN summary", severity="warning",
-                    message=(
-                        f"The row for HSN {row['hsn_sc']} at {row['rt']:g}% is negative "
-                        f"(quantity {row['qty']:g}, taxable {row['txval']:.2f}). {advice}"
-                    ),
-                ))
-    return warnings
-
-
-def _zero_rate_sales(sales: list[Invoice]) -> tuple[int, float]:
-    """How many invoices have lines at 0%, and the taxable value of those lines."""
-    count = 0
-    value = 0.0
-    for inv in sales:
-        lines = [item for item in inv.items if float(item.gst_rate or 0) == 0]
-        if lines:
-            count += 1
-            value += sum(float(item.taxable_amount or 0) for item in lines)
-    return count, round(value, 2)
-
-
-def _company_gstin_error(company_gstin: str | None) -> str | None:
-    """The company-level prerequisite shared by validation and JSON export."""
-    if not company_gstin or not company_gstin.strip():
-        return "Company GSTIN is required to generate GSTR-1 export. Please set your company GSTIN in Settings."
-    if not GSTIN_REGEX.fullmatch(company_gstin.strip().upper()):
-        return f"Company GSTIN '{company_gstin}' is invalid. Please set a valid 15-character GSTIN in Settings."
-    if _derive_place_of_supply(company_gstin) == "00":
-        return "Cannot determine Place of Supply from company GSTIN. Please set a valid company GSTIN in Settings."
-    return None
-
-
-def _validate_gstr1_export(
-    db: Session,
-    company_gstin: str | None,
-    invoices: list[Invoice],
-    credit_notes: list[CreditNote] = (),
-    invoices_by_id: dict[int, Invoice] | None = None,
-) -> list[str]:
-    """Validate GSTR-1 data before JSON/CSV export.
-
-    Returns a list of error messages. If empty, validation passed.
-    """
-    errors: list[str] = []
-
-    company_error = _company_gstin_error(company_gstin)
-    if company_error:
-        errors.append(company_error)
-    company_pos = _derive_place_of_supply(company_gstin)
-
-    # Check each invoice
-    seen_numbers: set[str] = set()
-    for inv in invoices:
-        if inv.voucher_type != "sales":
-            continue
-
-        inv_num = inv.invoice_number or f"INV-{inv.id}"
-        ctin = (inv.ledger_gst or "").strip().upper()
-
-        # Check for duplicate invoice numbers
-        if inv_num in seen_numbers:
-            errors.append(f"Invoice {inv_num}: Duplicate invoice number detected.")
-        else:
-            seen_numbers.add(inv_num)
-
-        if not is_gstr1_document_number(inv_num):
-            errors.append(f"Invoice {inv_num}: GSTR-1 needs a number of {GSTR1_DOCUMENT_NUMBER_RULE}.")
-
-        # Only its number reaches the file, so nothing else on it can block one.
-        if _is_zero_value_invoice(inv):
-            continue
-
-        # Match the state-code and check-digit checks used by GSTR-3B.
-        gstin_error = _buyer_gstin_filing_error(ctin)
-        if gstin_error:
-            errors.append(f"Invoice {inv_num}: {gstin_error}.")
-
-        # Check for HSN codes. A malformed code is as fatal as a missing one —
-        # the portal drops the whole HSN summary over a single bad row.
-        missing_hsn = [item for item in inv.items if not item.hsn_sac or not item.hsn_sac.strip()]
-        if missing_hsn:
-            item_ids = ", ".join(str(item.id) for item in missing_hsn)
-            errors.append(f"Invoice {inv_num}: Missing HSN/SAC code for item(s) #{item_ids}.")
-        for item in inv.items:
-            hsn = (item.hsn_sac or "").strip()
-            if hsn and not HSN_SAC_REGEX.fullmatch(hsn):
-                errors.append(
-                    f"Invoice {inv_num}: HSN/SAC '{hsn}' on item #{item.id} is not a valid "
-                    f"4, 6 or 8 digit code."
-                )
-            if not is_gst_rate_slab(item.gst_rate):
-                errors.append(
-                    f"Invoice {inv_num}: {float(item.gst_rate or 0):g}% on item #{item.id} is not a GST rate."
-                )
-
-        for _, message in _invoice_filing_errors(inv, company_gstin, company_pos):
-            errors.append(f"Invoice {inv_num}: {message}.")
-
-    for cn in credit_notes:
-        cn_num = cn.credit_note_number or f"CN-{cn.id}"
-        for _, message in _note_filing_errors(cn, invoices_by_id or {}, company_pos):
-            errors.append(f"Credit note {cn_num}: {message}.")
-
-    return errors
-
-
-def _gstr1_invoice_query(db: Session, from_date: date, to_date: date, company_id: int | None):
-    """Return active invoices in the date range with items eagerly loaded."""
-    period_start = datetime.combine(from_date, time.min)
-    period_end = datetime.combine(to_date, time.max)
-    query = (
-        db.query(Invoice)
-        .options(joinedload(Invoice.items))
-        .filter(Invoice.status == "active")
-        .filter(Invoice.invoice_date >= period_start)
-        .filter(Invoice.invoice_date <= period_end)
-    )
-    if company_id is not None:
-        query = query.filter(company_scope(Invoice.company_id, company_id))
-    return query.order_by(Invoice.invoice_date.asc()).all()
-
-
-def _gstr1_cancelled_credit_note_numbers(
-    db: Session, from_date: date, to_date: date, company_id: int | None
-) -> list[str]:
-    """Numbers of the credit notes on our sales cancelled in the range, which Table 13 still counts."""
-    return [
-        cn.credit_note_number
-        for cn in _gstr1_credit_notes(db, from_date, to_date, company_id, status="cancelled")
-        if cn.credit_note_number
-    ]
-
-
-def _gstr1_cancelled_numbers(db: Session, from_date: date, to_date: date, company_id: int | None) -> list[str]:
-    """Numbers of the sales invoices cancelled in the range, which Table 13 still counts."""
-    query = (
-        db.query(Invoice.invoice_number)
-        .filter(Invoice.status == "cancelled")
-        .filter(Invoice.voucher_type == "sales")
-        .filter(Invoice.invoice_date >= datetime.combine(from_date, time.min))
-        .filter(Invoice.invoice_date <= datetime.combine(to_date, time.max))
-    )
-    if company_id is not None:
-        query = query.filter(company_scope(Invoice.company_id, company_id))
-    return [number for (number,) in query.all() if number]
-
-
-def _table13_cancelled(numbers: list[str]) -> list[str]:
-    """The cancelled numbers Table 13 reports. GSTR-1 can't take the others, so the
-    export leaves them out (validate warns about each), and the summary must too."""
-    return [number for number in numbers if is_gstr1_document_number(number)]
 
 
 @router.get("/tax-ledger/gstr1/validate", response_model=Gstr1ValidationResult)
 def gstr1_validate(
     from_date: date = Query(...),
     to_date: date = Query(...),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -3100,7 +3031,7 @@ def gstr1_validate(
 def gstr1_summary(
     from_date: date = Query(...),
     to_date: date = Query(...),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -3233,7 +3164,7 @@ def gstr1_summary(
 def gstr1_export_json(
     from_date: date = Query(...),
     to_date: date = Query(...),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -3499,7 +3430,7 @@ def gstr1_export_json(
 def gstr1_export_csv(
     from_date: date = Query(...),
     to_date: date = Query(...),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -3587,7 +3518,7 @@ def gstr1_export_pdf(
     from_date: date = Query(...),
     to_date: date = Query(...),
     paper: ReportPaper | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -3677,4 +3608,41 @@ def gstr1_export_pdf(
         buf,
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+
+
+@router.post("/{ledger_id}/statement/send-whatsapp", include_in_schema=False)
+def send_ledger_statement_whatsapp(
+    ledger_id: int,
+    from_date: date = Query(...),
+    to_date: date = Query(...),
+    payload: dict | None = None,
+    paper: ReportPaper | None = Query(None),
+    db: Session = Depends(get_tenant_db),
+    _: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    from src.services.whatsapp_sender import send_document_whatsapp
+
+    if from_date > to_date:
+        raise HTTPException(status_code=400, detail="from_date must be before or equal to to_date")
+    ledger = get_shared_ledger(db, active_company.id, ledger_id)
+    if not ledger:
+        raise HTTPException(status_code=404, detail=f"Ledger {ledger_id} not found")
+    buf = render_statement_pdf(
+        db, active_company.id, ledger_id, from_date, to_date,
+        paper=resolve_paper(paper, active_company, report=True),
+    )
+    filename = _statement_filename(ledger, from_date, to_date, "pdf")
+    return send_document_whatsapp(
+        db,
+        active_company,
+        ledger_id=ledger_id,
+        explicit_phone=(payload or {}).get("phone"),
+        custom_message=(payload or {}).get("message"),
+        default_caption=f"Hello {ledger.name}, please find attached your Account Statement ({from_date} to {to_date}) from {active_company.name}.",
+        pdf_bytes=buf.getvalue(),
+        filename=filename,
     )

@@ -1,4 +1,4 @@
-import { Pencil, RotateCcw, Trash2, FileMinus, Copy } from 'lucide-react';
+import { CheckCircle2, Copy, FileMinus, Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import type { Invoice } from '../types/api';
 import formatCurrency, { plural } from '../utils/formatting';
 import { formatInvoiceDateLabel } from '../utils/invoiceDueDate.ts';
@@ -15,11 +15,13 @@ interface InvoicesCompactCardProps {
   onCreditNote?: (invoice: Invoice) => void;
   onDuplicate?: (invoice: Invoice) => void;
   onRecordPayment?: (invoice: Invoice) => void;
+  onFinalize?: (invoice: Invoice) => void;
 }
 
-  export default function InvoicesCompactCard({ invoice, currencyCode, onPreview, onEdit, onCancel, onRestore, onCreditNote, onDuplicate, onRecordPayment }: InvoicesCompactCardProps) {
+  export default function InvoicesCompactCard({ invoice, currencyCode, onPreview, onEdit, onCancel, onRestore, onCreditNote, onDuplicate, onRecordPayment, onFinalize }: InvoicesCompactCardProps) {
   const isCredit = invoice.voucher_type === 'purchase';
   const isCancelled = invoice.status === 'cancelled';
+  const isDraft = invoice.status === 'draft';
 
   return (
       <article className={`invoice-compact-card invoice-compact-card--${invoice.voucher_type} ${isCancelled ? 'invoice-compact-card--cancelled' : ''}`}>
@@ -42,6 +44,11 @@ interface InvoicesCompactCardProps {
             </div>
               <div className="invoice-compact-card__badges">
               <OverdueBadge invoice={invoice} />
+              {isDraft && (
+                <span className="invoice-feed-table__status invoice-feed-table__status--draft">
+                  Draft
+                </span>
+              )}
               {isCancelled && (
                   <span className="invoice-compact-card__cancelled-badge">
                   Cancelled
@@ -104,7 +111,17 @@ interface InvoicesCompactCardProps {
 
           {/* Action Buttons */}
             <div className="invoice-compact-card__actions">
-            {onRecordPayment && (canRecordPayment(invoice) || canRecordSupplierPayment(invoice)) ? (
+            {isDraft && onFinalize ? (
+              <button
+                type="button"
+                className="button button--secondary button--small"
+                onClick={() => onFinalize(invoice)}
+                aria-label={`Finalize draft invoice ${invoice.invoice_number || `#${invoice.id}`}`}
+              >
+                <CheckCircle2 size={14} aria-hidden="true" /> Finalize &amp; Issue
+              </button>
+            ) : null}
+            {!isDraft && onRecordPayment && (canRecordPayment(invoice) || canRecordSupplierPayment(invoice)) ? (
               <button
                 type="button"
                 className="button button--secondary button--small"
@@ -124,15 +141,17 @@ interface InvoicesCompactCardProps {
             </button>
             {!isCancelled && (
               <>
-                <button
+                {!isDraft ? (
+                  <button
                     type="button"
                     className="button button--ghost button--icon"
-                  title="Create credit note (reduce this invoice, for a return or correction)"
-                  aria-label={`Create credit note for invoice ${invoice.invoice_number}`}
-                  onClick={() => onCreditNote?.(invoice)}
-                >
-                  <FileMinus size={16} aria-hidden="true" />
-                </button>
+                    title="Create credit note (reduce this invoice, for a return or correction)"
+                    aria-label={`Create credit note for invoice ${invoice.invoice_number}`}
+                    onClick={() => onCreditNote?.(invoice)}
+                  >
+                    <FileMinus size={16} aria-hidden="true" />
+                  </button>
+                ) : null}
                 <button
                     type="button"
                     className="button button--ghost button--icon"

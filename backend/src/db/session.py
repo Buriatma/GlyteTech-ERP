@@ -10,10 +10,11 @@ import src.db.tenant_context  # noqa: F401,E402
 # runs (see src/db/rls.py and src/db/tenant_context.py).
 engine = create_engine(
     settings.DATABASE_URL,
-    pool_size=10,
-    max_overflow=20,
+    pool_size=20,
+    max_overflow=10,
+    pool_timeout=30,
     pool_pre_ping=True,
-    pool_recycle=300,
+    pool_recycle=1800,
 )
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
@@ -33,6 +34,31 @@ migration_engine = (
     else engine
 )
 OwnerSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=migration_engine)
+
+read_engine = (
+    create_engine(
+        settings.READ_DATABASE_URL,
+        pool_size=20,
+        max_overflow=10,
+        pool_timeout=30,
+        pool_pre_ping=True,
+        pool_recycle=1800,
+    )
+    if settings.READ_DATABASE_URL
+    else engine
+)
+ReadSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=read_engine)
+
+
+def get_read_db():
+    db = ReadSessionLocal()
+    try:
+        yield db
+    finally:
+        try:
+            db.close()
+        except SQLAlchemyError:
+            pass
 
 
 def get_db():

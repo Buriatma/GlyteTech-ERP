@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from src.api.deps import get_active_company, get_current_user, get_db
+from src.api.deps import get_tenant_db, get_active_company, get_current_user, get_db
 from src.models.company import CompanyProfile
 from src.models.inventory import Inventory
 from src.models.product import Product
@@ -58,7 +58,7 @@ def _next_po_number(db: Session, company_id: int) -> str:
 
 @router.get("/", response_model=list[PurchaseOrderOut])
 def list_purchase_orders(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     company: CompanyProfile = Depends(get_active_company),
 ):
@@ -73,7 +73,7 @@ def list_purchase_orders(
 @router.post("/", response_model=PurchaseOrderOut, status_code=201)
 def create_purchase_order(
     payload: PurchaseOrderIn,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     company: CompanyProfile = Depends(get_active_company),
 ):
@@ -100,7 +100,7 @@ def create_purchase_order(
 @router.post("/{po_id}/receive", response_model=PurchaseOrderOut)
 def receive_purchase_order(
     po_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     company: CompanyProfile = Depends(get_active_company),
 ):
@@ -129,7 +129,7 @@ def receive_purchase_order(
 @router.delete("/{po_id}", status_code=204)
 def delete_purchase_order(
     po_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     company: CompanyProfile = Depends(get_active_company),
 ):
@@ -143,7 +143,7 @@ def delete_purchase_order(
 @router.get("/{po_id}/pdf")
 def download_po_pdf(
     po_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     company: CompanyProfile = Depends(get_active_company),
 ):

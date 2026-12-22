@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import distinct
 from sqlalchemy.orm import Session
 
-from src.api.deps import get_active_company, require_company_role
+from src.api.deps import get_tenant_db, get_active_company, require_company_role
 from src.db.session import get_db
 from src.models.audit_log import AuditLog
 from src.models.company import CompanyProfile
@@ -14,7 +14,7 @@ router = APIRouter()
 
 @router.get("/filters")
 def list_audit_filters(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     company: CompanyProfile = Depends(get_active_company),
 ):
@@ -50,7 +50,7 @@ def list_audit_logs(
     entity_type: str | None = Query(None, max_length=40),
     action: str | None = Query(None, pattern="^(created|updated|deleted)$"),
     actor_user_id: int | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     company: CompanyProfile = Depends(get_active_company),
 ):

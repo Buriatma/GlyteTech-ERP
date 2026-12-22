@@ -94,7 +94,7 @@ def test_initialize_echoes_a_supported_protocol_version(client, mcp_principal):
     result = response.json()["result"]
     assert result["protocolVersion"] == LATEST_PROTOCOL_VERSION
     assert result["capabilities"]["tools"] == {"listChanged": False}
-    assert result["serverInfo"]["name"] == "simple-invoicing"
+    assert result["serverInfo"]["name"] == "glytetech-books"
     assert result["instructions"]
 
 
@@ -165,7 +165,7 @@ def test_api_prefixed_alias_serves_the_same_endpoint(client, mcp_principal):
             "/api/mcp", content=json.dumps(INITIALIZE), headers={"Content-Type": "application/json"}
         )
     assert response.status_code == 200
-    assert response.json()["result"]["serverInfo"]["name"] == "simple-invoicing"
+    assert response.json()["result"]["serverInfo"]["name"] == "glytetech-books"
 
 
 def test_trailing_slash_is_registered_directly_not_mounted(client, mcp_principal):

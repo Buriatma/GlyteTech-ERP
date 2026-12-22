@@ -23,9 +23,16 @@ from email.utils import formataddr, make_msgid
 from pathlib import Path
 from urllib.parse import urlencode
 
+from dataclasses import dataclass
+
 from jinja2 import Environment, FileSystemLoader
 
+from sqlalchemy.orm import Session
+
 from src.core.config import settings
+from src.core.security import decrypt_value
+from src.db.session import SessionLocal
+from src.models.global_settings import GlobalSettings
 
 logger = logging.getLogger(__name__)
 
@@ -38,8 +45,79 @@ _jinja_env = Environment(
 )
 
 
+@dataclass
+class EffectivePlatformSmtp:
+    configured: bool
+    source: str
+    host: str | None
+    port: int
+    username: str | None
+    password: str | None
+    from_email: str | None
+    from_name: str
+    use_tls: bool
+
+
+def get_effective_smtp_config(db: Session | None = None) -> EffectivePlatformSmtp:
+    """Return DB-saved platform SMTP if set on GlobalSettings(id=1), else .env PLATFORM_SMTP_*."""
+    owns_session = db is None
+    try:
+        session = SessionLocal() if owns_session else db
+        try:
+            row = session.query(GlobalSettings).filter(GlobalSettings.id == 1).first()
+            if row is not None and row.platform_smtp_host:
+                pw = None
+                if row.platform_smtp_password_enc:
+                    try:
+                        pw = decrypt_value(row.platform_smtp_password_enc)
+                    except Exception:
+                        logger.warning("Could not decrypt global platform SMTP password")
+                return EffectivePlatformSmtp(
+                    configured=True,
+                    source="database",
+                    host=row.platform_smtp_host,
+                    port=int(row.platform_smtp_port or 587),
+                    username=row.platform_smtp_username,
+                    password=pw,
+                    from_email=row.platform_smtp_from_email or row.platform_smtp_username,
+                    from_name=row.platform_smtp_from_name or settings.PLATFORM_SMTP_FROM_NAME or "GlyteTech-ERP",
+                    use_tls=True if row.platform_smtp_use_starttls is None else bool(row.platform_smtp_use_starttls),
+                )
+        finally:
+            if owns_session:
+                session.close()
+    except Exception:
+        # DB might not be initialized during early unit tests; fall back cleanly to env.
+        pass
+
+    if settings.PLATFORM_SMTP_HOST:
+        return EffectivePlatformSmtp(
+            configured=True,
+            source="env",
+            host=settings.PLATFORM_SMTP_HOST,
+            port=int(settings.PLATFORM_SMTP_PORT or 587),
+            username=settings.PLATFORM_SMTP_USERNAME,
+            password=settings.PLATFORM_SMTP_PASSWORD,
+            from_email=settings.PLATFORM_SMTP_FROM_EMAIL or settings.PLATFORM_SMTP_USERNAME,
+            from_name=settings.PLATFORM_SMTP_FROM_NAME or "GlyteTech-ERP",
+            use_tls=bool(settings.PLATFORM_SMTP_USE_STARTTLS),
+        )
+
+    return EffectivePlatformSmtp(
+        configured=False,
+        source="none",
+        host=None,
+        port=587,
+        username=None,
+        password=None,
+        from_email=None,
+        from_name=settings.PLATFORM_SMTP_FROM_NAME or "GlyteTech-ERP",
+        use_tls=True,
+    )
+
+
 def is_configured() -> bool:
-    return bool(settings.PLATFORM_SMTP_HOST)
+    return get_effective_smtp_config().configured
 
 
 def app_link(path: str, **params: str) -> str:
@@ -48,18 +126,20 @@ def app_link(path: str, **params: str) -> str:
 
 
 def _common_context() -> dict:
+    cfg = get_effective_smtp_config()
     return {
         # base.html shows the brand mark when the ad is on and this name otherwise.
-        "company_name": settings.PLATFORM_SMTP_FROM_NAME,
+        "company_name": cfg.from_name,
         "ad": {"enabled": settings.SHARE_AD_ENABLED, "brand_name": settings.SHARE_AD_BRAND_NAME},
     }
 
 
 def _build_message(to: str, subject: str, text_body: str, html_body: str) -> EmailMessage:
-    from_email = settings.PLATFORM_SMTP_FROM_EMAIL or settings.PLATFORM_SMTP_USERNAME or ""
+    cfg = get_effective_smtp_config()
+    from_email = cfg.from_email or ""
     msg = EmailMessage()
     msg["Subject"] = subject
-    msg["From"] = formataddr((settings.PLATFORM_SMTP_FROM_NAME, from_email))
+    msg["From"] = formataddr((cfg.from_name, from_email))
     msg["To"] = to
     msg["Message-ID"] = make_msgid(domain=from_email.rpartition("@")[2] or None)
     # Plain text first, HTML as the preferred alternative: a client that cannot
@@ -70,9 +150,12 @@ def _build_message(to: str, subject: str, text_body: str, html_body: str) -> Ema
 
 
 def _deliver(msg: Message) -> None:
-    """Hand one message to PLATFORM_SMTP_HOST. Raises on failure; callers log."""
-    host = settings.PLATFORM_SMTP_HOST
-    port = settings.PLATFORM_SMTP_PORT
+    """Hand one message to effective platform SMTP host. Raises on failure; callers log."""
+    cfg = get_effective_smtp_config()
+    if not cfg.host:
+        raise RuntimeError("Platform SMTP host is not configured")
+    host = cfg.host
+    port = cfg.port
     # A verifying context, unlike smtplib's default: these mails carry live
     # credentials (a reset link is one), so a forged certificate must fail the send.
     context = ssl.create_default_context()
@@ -81,10 +164,10 @@ def _deliver(msg: Message) -> None:
     else:
         server = smtplib.SMTP(host, port, timeout=10)
     with server:
-        if port != 465 and settings.PLATFORM_SMTP_USE_STARTTLS:
+        if port != 465 and cfg.use_tls:
             server.starttls(context=context)
-        if settings.PLATFORM_SMTP_USERNAME:
-            server.login(settings.PLATFORM_SMTP_USERNAME, settings.PLATFORM_SMTP_PASSWORD or "")
+        if cfg.username:
+            server.login(cfg.username, cfg.password or "")
         server.send_message(msg)
 
 

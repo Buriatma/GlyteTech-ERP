@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from src.api.deps import get_active_company, require_company_role
+from src.api.deps import get_tenant_db, get_active_company, require_company_role
 from src.core.analytics import distinct_id_for, track
 from src.core.config import settings
 from src.core.csv_decoding import decode_csv_upload
@@ -65,7 +65,7 @@ def unprefixed(name: str) -> str:
 
 @router.get("/export")
 def export_bulk_update(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(editor),
     company: CompanyProfile = Depends(get_active_company),
 ):
@@ -157,7 +157,7 @@ def snapshot(product: Product) -> list:
 @router.post("/preview")
 def preview_bulk_update(
     file: UploadFile = File(...),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     user: User = Depends(editor),
     company: CompanyProfile = Depends(get_active_company),
 ):
@@ -233,7 +233,7 @@ class BulkConfirmation(BaseModel):
 @router.post("/confirm")
 def confirm_bulk_update(
     payload: BulkConfirmation,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     user: User = Depends(editor),
     company: CompanyProfile = Depends(get_active_company),
 ):

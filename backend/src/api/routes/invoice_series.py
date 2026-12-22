@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from typing import Optional
 
-from src.api.deps import require_company_role
+from src.api.deps import get_tenant_db, require_company_role
 from src.db.session import get_db
 from src.models.company import CompanyProfile
 from src.models.financial_year import FinancialYear
@@ -56,21 +56,63 @@ def _series_out(db: Session, series: InvoiceSeries, company: CompanyProfile) -> 
 @router.get("/", response_model=list[InvoiceSeriesOut])
 def list_invoice_series(
     financial_year_id: Optional[int] = Query(default=None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(UserRole.admin)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
+    from src.api.routes.financial_years import DEFAULT_SERIES_CONFIGS
+    from src.services.financial_year import get_active_fy
+
+    target_fy_id = financial_year_id
+    if target_fy_id is None:
+        active_fy = get_active_fy(db, company_id=active_company.id)
+        if active_fy is not None:
+            target_fy_id = active_fy.id
+
     q = db.query(InvoiceSeries).filter(InvoiceSeries.company_id == active_company.id)
-    if financial_year_id is not None:
-        q = q.filter(InvoiceSeries.financial_year_id == financial_year_id)
-    return [_series_out(db, series, active_company) for series in q.order_by(InvoiceSeries.id.asc()).all()]
+    if target_fy_id is not None:
+        q = q.filter(InvoiceSeries.financial_year_id == target_fy_id)
+    rows = q.order_by(InvoiceSeries.id.asc()).all()
+
+    if target_fy_id is not None:
+        existing_types = {r.voucher_type for r in rows}
+        added = False
+        for voucher_type, cfg in DEFAULT_SERIES_CONFIGS.items():
+            if voucher_type not in existing_types:
+                db.add(
+                    InvoiceSeries(
+                        company_id=active_company.id,
+                        voucher_type=voucher_type,
+                        financial_year_id=target_fy_id,
+                        prefix=cfg["prefix"],
+                        suffix=cfg["suffix"],
+                        include_year=cfg["include_year"],
+                        year_format=cfg["year_format"],
+                        separator=cfg["separator"],
+                        next_sequence=1,
+                        pad_digits=cfg["pad_digits"],
+                    )
+                )
+                added = True
+        if added:
+            db.commit()
+            rows = (
+                db.query(InvoiceSeries)
+                .filter(
+                    InvoiceSeries.company_id == active_company.id,
+                    InvoiceSeries.financial_year_id == target_fy_id,
+                )
+                .order_by(InvoiceSeries.id.asc())
+                .all()
+            )
+    return [_series_out(db, series, active_company) for series in rows]
 
 
 @router.put("/{series_id}", response_model=InvoiceSeriesOut)
 def update_invoice_series(
     series_id: int,
     payload: InvoiceSeriesUpdate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(UserRole.admin)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):

@@ -67,7 +67,8 @@ describe('CreditNotesPage', () => {
     expect(html).toContain('New credit note');
     expect(html).toContain('Export CSV');
     expect(html).toContain('placeholder="Number or customer"');
-    expect(html).toContain('More filters');
+    expect(html).toContain('From date');
+    expect(html).toContain('To date');
   });
 
   it('keeps the create form off the list page', () => {

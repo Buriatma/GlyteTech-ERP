@@ -1,14 +1,60 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Search } from 'lucide-react';
+import api from '../api/client';
 import { searchHsnCodes, type HsnEntry } from '../utils/hsnCodes';
 
 interface HsnLookupFieldProps {
   onSelect: (entry: HsnEntry) => void;
 }
 
+interface RemoteHsnItem {
+  code: string;
+  description: string;
+  gst_rate: number;
+  source?: string;
+}
+
 export default function HsnLookupField({ onSelect }: HsnLookupFieldProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [remoteResults, setRemoteResults] = useState<HsnEntry[] | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setRemoteResults(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setLoading(true);
+      try {
+        const res = await api.get<{ items: RemoteHsnItem[] }>('/products/hsn-search', {
+          params: { q: trimmed, limit: 12 },
+        });
+        if (!cancelled) {
+          setRemoteResults(
+            (res.data.items || []).map((item) => ({
+              code: item.code,
+              description: item.description,
+              gstRate: item.gst_rate,
+            })),
+          );
+        }
+      } catch {
+        if (!cancelled) setRemoteResults(null);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, query]);
 
   if (!open) {
     return (
@@ -23,7 +69,8 @@ export default function HsnLookupField({ onSelect }: HsnLookupFieldProps) {
     );
   }
 
-  const results = searchHsnCodes(query);
+  const localResults = searchHsnCodes(query);
+  const results = remoteResults && remoteResults.length > 0 ? remoteResults : localResults;
 
   return (
     <div
@@ -36,7 +83,7 @@ export default function HsnLookupField({ onSelect }: HsnLookupFieldProps) {
           className="input"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search item or code (e.g. laptop, repair, 8471)…"
+          placeholder="Search product or code (e.g. solar panel, cctv, shirt, repair, 8471)…"
           aria-label="Search HSN or SAC code"
           autoFocus
         />
@@ -44,10 +91,11 @@ export default function HsnLookupField({ onSelect }: HsnLookupFieldProps) {
           Close
         </button>
       </div>
-      {results.length === 0 ? (
-        <p className="table-subtext" style={{ margin: 0 }}>No common HSN/SAC matches. Type the code directly above.</p>
+      {loading && <p className="table-subtext" style={{ margin: 0 }}>Searching official GST HSN directory…</p>}
+      {!loading && results.length === 0 ? (
+        <p className="table-subtext" style={{ margin: 0 }}>No HSN/SAC matches found. Type the 4/6/8-digit code directly above.</p>
       ) : (
-        <div className="stack" style={{ gap: '4px', maxHeight: '160px', overflowY: 'auto' }}>
+        <div className="stack" style={{ gap: '4px', maxHeight: '200px', overflowY: 'auto' }}>
           {results.map((entry) => (
             <button
               key={entry.code}

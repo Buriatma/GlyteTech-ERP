@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import api from '../api/client';
+import api, { getApiErrorMessage } from '../api/client';
 import type { Ledger } from '../types/api';
+import { GSTIN_LENGTH, gstinError } from '../utils/gstin';
 
 type LedgerComboboxProps = {
   id: string;
@@ -20,6 +21,8 @@ type LedgerComboboxProps = {
   requiredMessage?: string;
   /** Placeholder while there are no ledgers at all. */
   emptyPlaceholder?: string;
+  /** Optional custom placeholder when ledgers exist. */
+  placeholder?: string;
   /**
    * Keep the box enabled with no ledgers, so a required check can still fail
    * on it. A disabled control is skipped by form validation, and the form
@@ -28,7 +31,7 @@ type LedgerComboboxProps = {
   keepEnabledWhenEmpty?: boolean;
 };
 
-export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, required, disabled, requiredMessage = 'Pick a ledger from the list.', emptyPlaceholder = 'No ledgers available', keepEnabledWhenEmpty }: LedgerComboboxProps) {
+export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, required, disabled, requiredMessage = 'Pick a ledger from the list.', emptyPlaceholder = 'No ledgers available', placeholder, keepEnabledWhenEmpty }: LedgerComboboxProps) {
   const formatLedgerLabel = (ledger: Ledger) => ledger.gst ? `${ledger.name} (${ledger.gst})` : ledger.name;
   const formatSearchText = (ledger: Ledger) => `${ledger.name} ${ledger.gst || ''}`.toLowerCase();
   const selectedLedger = ledgers.find((l) => String(l.id) === value);
@@ -36,6 +39,8 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [searching, setSearching] = useState(false);
+  const [creatingFromGstin, setCreatingFromGstin] = useState(false);
+  const [gstCreateError, setGstCreateError] = useState('');
   const [serverResults, setServerResults] = useState<Ledger[] | null>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestRequest = useRef(0);
@@ -55,10 +60,11 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
     latestRequest.current += 1;
   }, []);
 
-  // Sync label when external value changes (e.g. default ledger on load)
+  // Sync label when external value changes (e.g. default ledger on load or filter reset)
   useEffect(() => {
     const l = ledgers.find((ledger) => String(ledger.id) === value);
     if (l) setQuery(formatLedgerLabel(l));
+    else if (!value) setQuery('');
   }, [value, ledgers]);
 
   // Typed text is not a selection, so `required` alone would pass with a
@@ -195,7 +201,7 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
         onChange={handleInputChange}
         onFocus={() => { setOpen(true); setSearching(false); inputRef.current?.select(); }}
         onKeyDown={handleKeyDown}
-        placeholder={ledgers.length === 0 ? emptyPlaceholder : 'Search by name or GSTIN…'}
+        placeholder={ledgers.length === 0 ? emptyPlaceholder : (placeholder ?? 'Search by name or GSTIN…')}
         required={required}
         disabled={disabled || (ledgers.length === 0 && !keepEnabledWhenEmpty)}
         data-focus-on-error={ledgers.length === 0 ? 'true' : undefined}
@@ -273,7 +279,64 @@ export default function LedgerCombobox({ id, ledgers, value, onChange, onClear, 
             fontSize: '0.9em',
           }}
         >
-          No ledgers matching "{query}"
+          {(() => {
+            const candidateGstin = query.trim().toUpperCase();
+            const isValidGstin = candidateGstin.length === GSTIN_LENGTH && !gstinError(candidateGstin);
+            if (!isValidGstin) {
+              return <>No ledgers matching "{query}"</>;
+            }
+            return (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span>No party found for GSTIN <strong>{candidateGstin}</strong></span>
+                <button
+                  type="button"
+                  className="button button--primary button--small"
+                  disabled={creatingFromGstin}
+                    onMouseDown={(e) => {
+                    e.preventDefault();
+                    void (async () => {
+                      try {
+                        setCreatingFromGstin(true);
+                        setGstCreateError('');
+                        const lookup = await api.get<{
+                          trade_name?: string | null;
+                          legal_name?: string | null;
+                          address?: string | null;
+                          pan?: string | null;
+                          state_name?: string | null;
+                          party_type?: string | null;
+                        }>(`/ledgers/gstin-lookup/${encodeURIComponent(candidateGstin)}`);
+                        const partyName = (lookup.data.trade_name || lookup.data.legal_name || `Party ${candidateGstin}`).trim();
+                        const rawPt = (lookup.data.party_type || '').toLowerCase();
+                        const validPt = new Set(['individual', 'huf', 'company', 'firm', 'other']);
+                        const created = await api.post<Ledger>('/ledgers/', {
+                          name: partyName,
+                          gst: candidateGstin,
+                          pan: (lookup.data.pan || candidateGstin.slice(2, 12)).trim(),
+                          address: (lookup.data.address || lookup.data.state_name || '').trim(),
+                          party_type: validPt.has(rawPt) ? rawPt : 'company',
+                          account_type: 'both',
+                          opening_balance: 0,
+                        });
+                        setQuery(formatLedgerLabel(created.data));
+                        setOpen(false);
+                        setSearching(false);
+                        onChange(String(created.data.id));
+                        window.dispatchEvent(new CustomEvent('glyte:ledger-created', { detail: created.data }));
+                      } catch (err) {
+                        setGstCreateError(getApiErrorMessage(err, 'Unable to create party from GSTIN'));
+                      } finally {
+                        setCreatingFromGstin(false);
+                      }
+                    })();
+                  }}
+                >
+                  {creatingFromGstin ? 'Fetching & Creating…' : `Create party from GSTIN ${candidateGstin}`}
+                </button>
+                {gstCreateError ? <small className="field-error" style={{ width: '100%' }}>{gstCreateError}</small> : null}
+              </div>
+            );
+          })()}
         </div>
       )}
     </div>

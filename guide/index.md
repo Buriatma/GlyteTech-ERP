@@ -1,20 +1,20 @@
 ---
 layout: home
-title: "Simple Invoicing Guide: free GST billing software for India"
+title: "GlyteTech-ERP Guide: GST billing, inventory, WhatsApp & Enterprise ERP"
 titleTemplate: false
-description: "How to use Simple Invoicing, free and open-source GST billing software: make GST invoices, prepare GSTR-1, track stock, ledgers and UPI payments."
+description: "How to use GlyteTech-ERP: create GST invoices, quotations & proformas, send PDFs on WhatsApp, prepare GSTR-1/3B, manage multi-branch stock, bank reconciliation, and AI assistants."
 
 hero:
-  name: Simple Invoicing
+  name: GlyteTech-ERP
   text: User guide
-  tagline: How to create GST invoices, get paid, manage stock and prepare your returns.
+  tagline: GST billing, multi-branch inventory, WhatsApp automation, bank reconciliation, and enterprise controls.
   actions:
     - theme: brand
       text: Quick start
       link: /getting-started/
     - theme: alt
       text: Open the app
-      link: https://app.gstbill.in
+      link: https://books.glyte.tech
 
 features:
   - title: Get started

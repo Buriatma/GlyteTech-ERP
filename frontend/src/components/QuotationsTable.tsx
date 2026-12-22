@@ -14,7 +14,7 @@ type QuotationsTableProps = {
   onConvert: (quotation: Quotation) => void;
   onUpgradeToProforma?: (quotation: Quotation) => void;
   onRecordAdvance?: (quotation: Quotation) => void;
-  onStatusChange?: (quotation: Quotation, status: QuotationSettableStatus) => void;
+  onStatusChange?: (quotation: Quotation, status: QuotationSettableStatus | 'cancelled') => void;
   statusChangingId?: number | null;
   hideTypeColumn?: boolean;
 };
@@ -84,6 +84,9 @@ export default function QuotationsTable({
                       </option>
                       <option value="accepted">{QUOTATION_STATUS_LABELS.accepted}</option>
                       <option value="declined">{QUOTATION_STATUS_LABELS.declined}</option>
+                      {allowedQuotationActions(quotation).includes('cancel') ? (
+                        <option value="cancelled">{QUOTATION_STATUS_LABELS.cancelled}</option>
+                      ) : null}
                     </select>
                   ) : (
                     <span className={quotationStatusBadgeClass(quotation.display_status)}>

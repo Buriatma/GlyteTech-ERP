@@ -97,6 +97,10 @@ async def handle_message(
             return _answer(
                 notification, rpc_result(request_id, _tools_list(registry, principal, profile, tags))
             )
+        if method == "prompts/list":
+            return _answer(notification, rpc_result(request_id, _prompts_list()))
+        if method == "prompts/get":
+            return _answer(notification, _prompts_get(request_id, params))
         if method == "tools/call":
             return _answer(
                 notification, await _tools_call(registry, principal, request_id, params)
@@ -123,7 +127,10 @@ def _answer(notification: bool, response: dict[str, Any]) -> dict[str, Any] | No
 def _initialize(params: dict[str, Any]) -> dict[str, Any]:
     return {
         "protocolVersion": negotiate_protocol_version(params.get("protocolVersion")),
-        "capabilities": {"tools": {"listChanged": False}},
+        "capabilities": {
+            "tools": {"listChanged": False},
+            "prompts": {"listChanged": False},
+        },
         "serverInfo": {
             "name": SERVER_NAME,
             "title": SERVER_TITLE,
@@ -131,6 +138,63 @@ def _initialize(params: dict[str, Any]) -> dict[str, Any]:
         },
         "instructions": INSTRUCTIONS,
     }
+
+
+MCP_PROMPTS: dict[str, dict[str, Any]] = {
+    "gst_monthly_audit": {
+        "name": "gst_monthly_audit",
+        "description": "Audit this month's invoices, GSTR-1 validation, and GSTR-3B tax liability.",
+        "prompt": (
+            "Run a GST compliance check for the active company: "
+            "1) Fetch GSTR-1 validation & summary, 2) Fetch GSTR-3B worksheet, "
+            "3) Highlight any missing HSN codes, invalid GSTINs, or tax mismatches."
+        ),
+    },
+    "overdue_receivables_followup": {
+        "name": "overdue_receivables_followup",
+        "description": "Find overdue customer invoices and prepare WhatsApp/email reminders.",
+        "prompt": (
+            "List all unpaid/overdue sales invoices sorted by oldest due date. "
+            "Summarize total overdue receivables per customer and ask me which ones to send on WhatsApp or email."
+        ),
+    },
+    "create_gst_invoice": {
+        "name": "create_gst_invoice",
+        "description": "Create a GST sales invoice from natural language and return its PDF download link.",
+        "prompt": (
+            "Search for the customer and product(s) mentioned, verify GSTIN and rates, "
+            "create the sales invoice, and call the PDF tool so I get a direct download link."
+        ),
+    },
+}
+
+
+def _prompts_list() -> dict[str, Any]:
+    return {
+        "prompts": [
+            {"name": p["name"], "description": p["description"], "arguments": []}
+            for p in MCP_PROMPTS.values()
+        ]
+    }
+
+
+def _prompts_get(request_id: Any, params: dict[str, Any]) -> dict[str, Any]:
+    name = params.get("name")
+    prompt = MCP_PROMPTS.get(str(name or ""))
+    if prompt is None:
+        return rpc_error(request_id, INVALID_PARAMS, f"Unknown prompt: {name}")
+    return rpc_result(
+        request_id,
+        {
+            "description": prompt["description"],
+            "messages": [
+                {
+                    "role": "user",
+                    "content": {"type": "text", "text": prompt["prompt"]},
+                }
+            ],
+        },
+    )
 
 
 def _tools_list(

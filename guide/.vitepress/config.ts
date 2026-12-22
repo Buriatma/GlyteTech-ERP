@@ -14,22 +14,21 @@ function pageUrl(relativePath: string): string {
 const SOFTWARE_JSON_LD = JSON.stringify({
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',
-  name: 'Simple Invoicing',
+  name: 'GlyteTech-ERP',
   applicationCategory: 'BusinessApplication',
   operatingSystem: 'Web, Windows, macOS, Linux, Android, iOS',
   description:
-    'Free, open-source GST billing software for Indian small businesses: GST invoices, quotations, credit notes, e-way bills, GSTR-1 JSON export, inventory, ledgers and UPI payments.',
-  url: 'https://gstbill.in',
-  downloadUrl: 'https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software',
-  license: 'https://opensource.org/licenses/MIT',
-  offers: { '@type': 'Offer', price: '0', priceCurrency: 'INR', description: 'Free to self-host' },
+    'Enterprise GST billing & ERP software for Indian businesses: GST invoices, quotations, proformas, WhatsApp Baileys QR, e-invoice IRN, GSTR-1/3B, multi-branch stock, bank reconciliation, and AI assistants.',
+  url: 'https://books.glyte.tech',
+  downloadUrl: 'https://books.glyte.tech',
+  offers: { '@type': 'Offer', price: '0', priceCurrency: 'INR', description: 'Free & Enterprise plans' },
 });
 
 export default defineConfig({
   title: SITE_NAME,
   // Short suffix so page titles stay under ~60 characters in search results.
-  titleTemplate: ':title | Simple Invoicing',
-  description: 'How to use Simple Invoicing, free and open-source GST billing software for India: GST invoices, GSTR-1, stock, ledgers and payments.',
+  titleTemplate: ':title | GlyteTech-ERP',
+  description: 'How to use GlyteTech-ERP: GST invoices, WhatsApp automation, GSTR-1/3B, multi-branch stock, bank reconciliation, and enterprise security.',
   lang: 'en-IN',
   cleanUrls: true,
   lastUpdated: false,
@@ -62,15 +61,16 @@ export default defineConfig({
   },
   themeConfig: {
     logo: '/favicon.svg',
-    siteTitle: 'Simple Invoicing Guide',
+    siteTitle: 'GlyteTech-ERP Guide',
     search: { provider: 'local' },
     outline: { level: [2, 3], label: 'On this page' },
     nav: [
       { text: 'Quick start', link: '/getting-started/' },
+      { text: 'Enterprise', link: '/settings/enterprise' },
       { text: 'Troubleshooting', link: '/help/faq' },
-      { text: 'Open the app', link: 'https://app.gstbill.in' },
+      { text: 'Open the app', link: 'https://books.glyte.tech' },
     ],
-    socialLinks: [{ icon: 'github', link: 'https://github.com/nikhilb2/simple-invoicing-free-gst-billing-software' }],
+    socialLinks: [{ icon: 'github', link: 'https://github.com/Buriatma/Glyte-ERP' }],
     sidebar: [
       {
         text: 'Getting started',
@@ -121,7 +121,9 @@ export default defineConfig({
         items: [
           { text: 'Overview', link: '/settings/' },
           { text: 'Printing and paper size', link: '/settings/printing' },
-          { text: 'Email', link: '/settings/email' },
+          { text: 'Email (BYO SMTP)', link: '/settings/email' },
+          { text: 'WhatsApp Business QR', link: '/settings/whatsapp' },
+          { text: 'Enterprise Controls', link: '/settings/enterprise' },
           { text: 'Backups', link: '/settings/backups' },
         ],
       },
@@ -144,6 +146,6 @@ export default defineConfig({
       },
     ],
     docFooter: { prev: 'Previous', next: 'Next' },
-    footer: { message: 'Screenshots show a made-up demo business.', copyright: 'Open source under the MIT licence.' },
+    footer: { message: 'Screenshots show a made-up demo business.', copyright: '© 2026 GlyteTech Innovations. All rights reserved.' },
   },
 });

@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from src.api.deps import get_active_company, get_current_user, require_company_role
+from src.api.deps import get_tenant_db, get_active_company, get_current_user, require_company_role
 from src.core.config import settings
 from src.db.session import get_db
 from src.models.company import CompanyProfile
@@ -83,7 +83,7 @@ def _seed_series_for_fy(db: Session, new_fy_id: int, company_id: int | None = No
 @router.get("", response_model=list[FinancialYearOut], include_in_schema=False)
 @router.get("/", response_model=list[FinancialYearOut])
 def list_financial_years(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -98,7 +98,7 @@ def list_financial_years(
 @router.post("/", response_model=FinancialYearOut, status_code=201)
 def create_financial_year(
     payload: FinancialYearCreate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(UserRole.admin)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -170,7 +170,7 @@ def create_financial_year(
 @router.put("/{fy_id}/activate", response_model=FinancialYearOut)
 def activate_financial_year(
     fy_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(UserRole.admin)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -178,3 +178,88 @@ def activate_financial_year(
     if not fy:
         raise HTTPException(status_code=404, detail=f"Financial year {fy_id} not found")
     return fy
+
+
+@router.post("/{fy_id}/close-and-carry-forward", include_in_schema=False)
+def close_and_carry_forward_fy(
+    fy_id: int,
+    db: Session = Depends(get_tenant_db),
+    current_user: User = Depends(require_company_role(UserRole.admin)),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """Post year-end Net Profit/(Loss) transfer to Reserves & Surplus and activate the next FY."""
+    from datetime import timedelta
+    from src.api.routes.ledgers import get_accounting_books
+    from src.models.journal_entry import JournalEntry
+
+    fy = db.query(FinancialYear).filter(
+        FinancialYear.id == fy_id,
+        FinancialYear.company_id == active_company.id,
+    ).first()
+    if not fy:
+        raise HTTPException(status_code=404, detail=f"Financial year {fy_id} not found")
+
+    books = get_accounting_books(
+        from_date=fy.start_date,
+        to_date=fy.end_date,
+        financial_year_id=fy.id,
+        db=db,
+        _=current_user,
+        active_company=active_company,
+    )
+    net_profit = round(float(books["pnl"]["net_profit"] or 0), 2)
+
+    closing_voucher = None
+    if abs(net_profit) >= 0.01:
+        count = db.query(JournalEntry).filter(JournalEntry.company_id == active_company.id).count()
+        closing_voucher = f"FYC-{count + 1:04d}"
+        db.add(
+            JournalEntry(
+                company_id=active_company.id,
+                voucher_number=closing_voucher,
+                entry_type="journal",
+                entry_date=fy.end_date.isoformat(),
+                debit_account="Profit & Loss A/c" if net_profit > 0 else "Reserves & Surplus",
+                credit_account="Reserves & Surplus" if net_profit > 0 else "Profit & Loss A/c",
+                amount=abs(net_profit),
+                narration=f"Year-end closing transfer for FY {fy.label}",
+            )
+        )
+
+    next_start = fy.end_date + timedelta(days=1)
+    try:
+        next_end = next_start.replace(year=next_start.year + 1) - timedelta(days=1)
+    except ValueError:
+        next_end = next_start.replace(year=next_start.year + 1, day=28) - timedelta(days=1)
+    next_label = f"{next_start.year}-{str(next_end.year)[-2:]}"
+
+    next_fy = db.query(FinancialYear).filter(
+        FinancialYear.company_id == active_company.id,
+        FinancialYear.start_date == next_start,
+    ).first()
+    if not next_fy:
+        next_fy = FinancialYear(
+            company_id=active_company.id,
+            label=next_label,
+            start_date=next_start,
+            end_date=next_end,
+            is_active=False,
+        )
+        db.add(next_fy)
+        db.flush()
+        _seed_series_for_fy(db, next_fy.id, company_id=active_company.id)
+
+    db.commit()
+    activated = activate_fy(db, next_fy.id, company_id=active_company.id) or next_fy
+    return {
+        "closed_fy": {"id": fy.id, "label": fy.label},
+        "next_fy": {"id": activated.id, "label": activated.label, "start_date": activated.start_date.isoformat(), "end_date": activated.end_date.isoformat()},
+        "net_profit": net_profit,
+        "closing_voucher_number": closing_voucher,
+        "carried_forward": {
+            "total_cash_bank": books.get("total_cash_bank", 0),
+            "closing_stock": books.get("closing_stock", 0),
+            "total_debtors": books.get("total_debtors", 0),
+            "total_creditors": books.get("total_creditors", 0),
+        },
+    }

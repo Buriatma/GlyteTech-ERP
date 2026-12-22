@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Copy, Download, FileJson, IndianRupee, Mail, Printer, Share2 } from 'lucide-react';
+import { BookUser, Check, Copy, Download, FileJson, IndianRupee, Mail, MessageCircle, Printer, Share2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import api, { getApiErrorMessage } from '../api/client';
@@ -38,9 +38,13 @@ export default function InvoicePreview({ invoice, onClose, onError, onPaymentRec
   const [showEwayBillModal, setShowEwayBillModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [sendingWhatsApp, setSendingWhatsApp] = useState(false);
+  const [whatsappNotice, setWhatsappNotice] = useState<string | null>(null);
+  const [mintingIrn, setMintingIrn] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [copies, setCopies] = useState(1);
   const [paper, setPaper, requestPaper] = usePaperChoice();
+  const [selectedTemplate, setSelectedTemplate] = useState<string>('');
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [mobileHtml, setMobileHtml] = useState<string | null>(null);
   const [loadingPdf, setLoadingPdf] = useState(true);
@@ -51,11 +55,44 @@ export default function InvoicePreview({ invoice, onClose, onError, onPaymentRec
     /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '')
   );
   const [ewaySettings, setEwaySettings] = useState<EwayBillSettings | null>(null);
+  const [invoicePayments, setInvoicePayments] = useState<{
+    paid_amount: number;
+    tds_amount: number;
+    balance_due: number;
+    items: Array<{
+      allocation_id: number;
+      payment_id: number;
+      voucher_number: string;
+      voucher_type: string;
+      payment_date: string | null;
+      allocated_amount: number;
+      tds_amount: number;
+      payment_mode: string;
+      account_name: string | null;
+      reference_number: string | null;
+      status: string;
+    }>;
+  } | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<'idle' | 'copied' | 'error'>('idle');
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const copyFeedbackTimer = useRef<number | null>(null);
   const copyAttempt = useRef(0);
   const invoiceLabel = invoice.invoice_number || `#${invoice.id}`;
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get(`/invoices/${invoice.id}/payments`)
+      .then((res) => {
+        if (active) setInvoicePayments(res.data);
+      })
+      .catch(() => {
+        if (active) setInvoicePayments(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [invoice.id]);
 
   useEffect(() => {
     setCopyFeedback('idle');
@@ -114,15 +151,16 @@ export default function InvoicePreview({ invoice, onClose, onError, onPaymentRec
       setPreviewFailed(false);
 
       try {
+        const tplParam = selectedTemplate ? `&template=${encodeURIComponent(selectedTemplate)}` : '';
         if (isMobile) {
-          const htmlResp = await api.get<string>(`/invoices/${invoice.id}/html?copies=${copies}${requestPaper ? `&paper=${requestPaper}` : ''}`, {
+          const htmlResp = await api.get<string>(`/invoices/${invoice.id}/html?copies=${copies}${requestPaper ? `&paper=${requestPaper}` : ''}${tplParam}`, {
             responseType: 'text',
           });
           if (!isMounted) return;
           setMobileHtml(htmlResp.data);
           return;
         }
-        const response = await api.get(`/invoices/${invoice.id}/pdf?copies=${copies}${requestPaper ? `&paper=${requestPaper}` : ''}`, {
+        const response = await api.get(`/invoices/${invoice.id}/pdf?copies=${copies}${requestPaper ? `&paper=${requestPaper}` : ''}${tplParam}`, {
           responseType: 'blob',
         });
         const nextUrl = window.URL.createObjectURL(response.data as Blob);
@@ -155,11 +193,12 @@ export default function InvoicePreview({ invoice, onClose, onError, onPaymentRec
         window.URL.revokeObjectURL(objectUrlToRevoke);
       }
     };
-  }, [invoice.id, copies, requestPaper]);
+  }, [invoice.id, copies, requestPaper, selectedTemplate]);
 
   const handleDownloadPdf = async () => {
     try {
-      const response = await api.get(`/invoices/${invoice.id}/pdf?copies=${copies}${requestPaper ? `&paper=${requestPaper}` : ''}`, {
+      const tplParam = selectedTemplate ? `&template=${encodeURIComponent(selectedTemplate)}` : '';
+      const response = await api.get(`/invoices/${invoice.id}/pdf?copies=${copies}${requestPaper ? `&paper=${requestPaper}` : ''}${tplParam}`, {
         responseType: 'blob',
       });
       const url = window.URL.createObjectURL(response.data as Blob);
@@ -182,6 +221,51 @@ export default function InvoicePreview({ invoice, onClose, onError, onPaymentRec
     window.open(pdfUrl, '_blank', 'noopener,noreferrer');
   };
 
+  const handleSendWhatsApp = async () => {
+    setSendingWhatsApp(true);
+    setWhatsappNotice(null);
+    try {
+      const res = await api.post<{ ok: boolean; message: string }>(`/invoices/${invoice.id}/send-whatsapp`, {});
+      setWhatsappNotice(res.data.message || 'Sent via WhatsApp');
+    } catch (err) {
+      const msg = getApiErrorMessage(err, 'Unable to send via WhatsApp');
+      if (msg.toLowerCase().includes('no whatsapp phone')) {
+        const entered = window.prompt('Enter recipient WhatsApp number (with country code, e.g. 919876543210):');
+        if (entered && entered.trim()) {
+          try {
+            const retry = await api.post<{ ok: boolean; message: string }>(
+              `/invoices/${invoice.id}/send-whatsapp`,
+              { phone: entered.trim() },
+            );
+            setWhatsappNotice(retry.data.message || 'Sent via WhatsApp');
+          } catch (retryErr) {
+            onError?.(getApiErrorMessage(retryErr, 'Unable to send via WhatsApp'));
+          }
+        }
+      } else {
+        onError?.(msg);
+      }
+    } finally {
+      setSendingWhatsApp(false);
+    }
+  };
+
+  const handleMintIrn = async () => {
+    setMintingIrn(true);
+    setWhatsappNotice(null);
+    try {
+      const res = await api.post<{ ok: boolean; irn: string; acknowledgement_number?: string }>(
+        `/invoices/${invoice.id}/irn/generate`,
+        {},
+      );
+      setWhatsappNotice(`IRN generated: ${res.data.irn.slice(0, 16)}… (Ack #${res.data.acknowledgement_number || 'OK'})`);
+    } catch (err) {
+      onError?.(getApiErrorMessage(err, 'Unable to generate E-Invoice IRN'));
+    } finally {
+      setMintingIrn(false);
+    }
+  };
+
   const handleCopyInvoiceNumber = async () => {
     const attempt = ++copyAttempt.current;
     const copied = await copyTextToClipboard(invoiceLabel);
@@ -195,7 +279,8 @@ export default function InvoicePreview({ invoice, onClose, onError, onPaymentRec
   };
   // The backend reads voucher_type off the invoice, so one share button covers
   // both books — only the wording the customer reads has to change.
-  const showRecordPayment = Boolean(onPaymentRecorded) && (canRecordPayment(invoice) || canRecordSupplierPayment(invoice));
+  const isDraft = invoice.status === 'draft';
+  const showRecordPayment = !isDraft && Boolean(onPaymentRecorded) && (canRecordPayment(invoice) || canRecordSupplierPayment(invoice));
   const documentNoun = invoice.voucher_type === 'purchase' ? 'Purchase invoice' : 'Invoice';
   const canSend = invoice.status !== 'cancelled';
   const downloadAction = {
@@ -279,6 +364,12 @@ export default function InvoicePreview({ invoice, onClose, onError, onPaymentRec
               icon: <Mail size={16} aria-hidden="true" />,
               onClick: () => setShowEmailModal(true),
               title: 'Email invoice',
+            }, {
+              label: sendingWhatsApp ? 'Sending…' : 'WhatsApp',
+              icon: <MessageCircle size={16} aria-hidden="true" />,
+              onClick: () => void handleSendWhatsApp(),
+              disabled: sendingWhatsApp,
+              title: 'Send invoice PDF directly via connected Baileys WhatsApp',
             }] : []),
             {
               label: 'Print',
@@ -304,8 +395,37 @@ export default function InvoicePreview({ invoice, onClose, onError, onPaymentRec
               title: 'Generate E-Way Bill JSON',
               overflowOnPhone: true,
             }] : []),
+            ...(canSend && invoice.status === 'active' && invoice.voucher_type !== 'purchase' ? [{
+              label: mintingIrn ? 'Minting IRN…' : 'E-Invoice IRN',
+              icon: <FileJson size={16} aria-hidden="true" />,
+              onClick: () => void handleMintIrn(),
+              disabled: mintingIrn,
+              title: 'Generate NIC / GSP E-Invoice IRN & Signed QR',
+              overflowOnPhone: true,
+            }] : []),
           ]}
-          menuExtra={<><CopiesStepper value={copies} onChange={setCopies} /><PaperSizePicker value={paper} onChange={setPaper} /></>}
+          menuExtra={
+            <>
+              <select
+                className="select"
+                aria-label="Invoice PDF template"
+                value={selectedTemplate}
+                onChange={(e) => setSelectedTemplate(e.target.value)}
+                style={{ width: 'auto', minWidth: '150px', fontSize: '0.82rem' }}
+              >
+                <option value="">Company Default Template</option>
+                <option value="tally_classic">Tally Classic (ERP 9 / Prime)</option>
+                <option value="glytetech_innovations">GlyteTech Inovations</option>
+                <option value="glytetech_blue">GlyteTech Blue</option>
+                <option value="classic_gst">Classic GST</option>
+                <option value="modern_minimal">Modern Minimal</option>
+                <option value="letterhead">Letterhead</option>
+                <option value="custom">Custom Builder</option>
+              </select>
+              <CopiesStepper value={copies} onChange={setCopies} />
+              <PaperSizePicker value={paper} onChange={setPaper} />
+            </>
+          }
           menuOpen={menuOpen}
           onMenuOpenChange={setMenuOpen}
           onClose={onClose}
@@ -313,6 +433,7 @@ export default function InvoicePreview({ invoice, onClose, onError, onPaymentRec
         />
 
         {missingBank ? <BankDetailsNotice /> : null}
+        {whatsappNotice ? <div className="banner banner--success">{whatsappNotice}</div> : null}
 
         <div className="invoice-pdf-viewer" aria-live="polite">
           {loadingPdf ? <p className="muted-text">Loading PDF preview...</p> : null}
@@ -351,6 +472,86 @@ export default function InvoicePreview({ invoice, onClose, onError, onPaymentRec
               }}
             />
           ) : null}
+        </div>
+
+        <div className="panel stack" style={{ marginTop: 12, padding: 14 }}>
+          <div className="panel__header" style={{ marginBottom: 6 }}>
+            <div>
+              <p className="eyebrow">
+                {invoice.voucher_type === 'purchase' ? '💳 Supplier Payment Entries' : '💳 Customer Receipt Entries'}
+              </p>
+              <strong>
+                Paid: {formatCurrency(invoicePayments?.paid_amount ?? invoice.paid_amount ?? 0, invoice.company_currency_code || 'INR')}
+                {(invoicePayments?.tds_amount ?? 0) > 0
+                  ? ` · TDS: ${formatCurrency(invoicePayments?.tds_amount ?? 0, invoice.company_currency_code || 'INR')}`
+                  : ''}
+                {' · '}Balance Due: {formatCurrency(invoicePayments?.balance_due ?? invoice.remaining_amount ?? Math.max(0, invoice.total_amount - (invoice.paid_amount ?? 0)), invoice.company_currency_code || 'INR')}
+              </strong>
+            </div>
+            {invoice.ledger_id && (
+              <Link to={`/ledgers/${invoice.ledger_id}`} className="button button--ghost button--small" onClick={onClose}>
+                <BookUser size={14} aria-hidden="true" /> View Party Ledger
+              </Link>
+            )}
+          </div>
+          {!invoicePayments ? (
+            <p className="table-subtext">Loading payment entries…</p>
+          ) : invoicePayments.items.length === 0 ? (
+            <p className="table-subtext">
+              No {invoice.voucher_type === 'purchase' ? 'payment' : 'receipt'} entries recorded against this bill yet.
+            </p>
+          ) : (
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Voucher #</th>
+                    <th>Date</th>
+                    <th>Mode &amp; Account</th>
+                    <th>Reference</th>
+                    <th>Allocated</th>
+                    <th>Status</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {invoicePayments.items.map((p) => (
+                    <tr key={p.allocation_id}>
+                      <td><strong>{p.voucher_number}</strong></td>
+                      <td>{p.payment_date || '—'}</td>
+                      <td>
+                        {p.payment_mode}
+                        {p.account_name ? ` (${p.account_name})` : ''}
+                      </td>
+                      <td>{p.reference_number || '—'}</td>
+                      <td>
+                        <strong>{formatCurrency(p.allocated_amount, invoice.company_currency_code || 'INR')}</strong>
+                        {p.tds_amount > 0 ? ` (+TDS ${formatCurrency(p.tds_amount, invoice.company_currency_code || 'INR')})` : ''}
+                      </td>
+                      <td><span className="status-badge">{p.status}</span></td>
+                      <td>
+                        <button
+                          type="button"
+                          className="button button--ghost button--small"
+                          onClick={async () => {
+                            try {
+                              const r = await api.get(`/payments/${p.payment_id}/pdf`, { responseType: 'blob' });
+                              const blobUrl = URL.createObjectURL(r.data);
+                              window.open(blobUrl, '_blank', 'noopener,noreferrer');
+                            } catch (err) {
+                              onError?.(getApiErrorMessage(err, 'Could not open payment voucher PDF'));
+                            }
+                          }}
+                        >
+                          <Download size={13} aria-hidden="true" /> PDF
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       </div>
 

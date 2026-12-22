@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session, joinedload
 
-from src.api.deps import get_active_company, get_current_user, require_company_role
+from src.api.deps import get_tenant_db, get_active_company, get_current_user, require_company_role
 from src.core.analytics import distinct_id_for, track
 from src.db.session import get_db
 from src.services.gst_tax_service import india_now, money
@@ -112,7 +112,7 @@ def _ensure_single_opening_balance(
 @router.post("/", response_model=PaymentOut)
 def create_payment(
     payload: PaymentCreate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -192,6 +192,25 @@ def create_payment(
     result = _to_payment_out(payment)
     result.warnings = warnings
 
+    if getattr(company, "whatsapp_auto_send_receipt", False) and payment.voucher_type == "receipt":
+        try:
+            from src.models.buyer import Buyer
+            from src.services.tenant_quotas import effective_features_for
+            from src.services.whatsapp_sender import send_company_whatsapp
+
+            if effective_features_for(company).get("whatsapp_bot", False) and payment.ledger_id:
+                buyer = db.query(Buyer).filter(Buyer.id == payment.ledger_id).first()
+                phone = getattr(buyer, "phone", None) if buyer else None
+                if phone:
+                    rec_num = payment.payment_number or f"#{payment.id}"
+                    msg = (
+                        f"Hello {buyer.name}, we received your payment of ₹{float(payment.amount or 0):,.2f} "
+                        f"(Receipt {rec_num}) at {company.name}. Thank you!"
+                    )
+                    send_company_whatsapp(company.id, phone, msg)
+        except Exception:
+            pass
+
     # One endpoint, two events, because that is how the funnels were already
     # built: money coming in was `payment_recorded` and money going out was
     # `payment_voucher_created` back when each had its own screen. voucher_type
@@ -226,7 +245,7 @@ def list_payments(
     ledger_id: int | None = Query(None),
     voucher_type: str | None = Query(None),
     include_cancelled: bool = Query(False),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -250,7 +269,7 @@ def list_payments(
 @router.get("/{payment_id}", response_model=PaymentOut)
 def get_payment(
     payment_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -276,7 +295,7 @@ def get_payment(
 def update_payment(
     payment_id: int,
     payload: PaymentUpdate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -386,7 +405,7 @@ def update_payment(
 @router.delete("/{payment_id}")
 def delete_payment(
     payment_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -824,7 +843,7 @@ def _build_receipt_html(
 def download_payment_pdf(
     payment_id: int,
     paper: Paper | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
   active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -843,4 +862,32 @@ def download_payment_pdf(
         buf,
         media_type="application/pdf",
         headers={"Content-Disposition": f'inline; filename="{filename}"'},
+    )
+
+
+@router.post("/{payment_id}/send-whatsapp", include_in_schema=False)
+def send_payment_whatsapp(
+    payment_id: int,
+    payload: dict | None = None,
+    paper: Paper | None = Query(None),
+    db: Session = Depends(get_tenant_db),
+    _: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    from src.services.whatsapp_sender import send_document_whatsapp
+
+    payment = get_shared_payment(db, active_company.id, payment_id)
+    if not payment:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    buf = render_receipt_pdf(db, active_company.id, payment_id, paper=resolve_paper(paper, active_company))
+    number = payment.payment_number or f"#{payment.id}"
+    return send_document_whatsapp(
+        db,
+        active_company,
+        ledger_id=payment.ledger_id,
+        explicit_phone=(payload or {}).get("phone"),
+        custom_message=(payload or {}).get("message"),
+        default_caption=f"Hello, please find attached Receipt {number} for ₹{float(payment.amount or 0):.2f} from {active_company.name}.",
+        pdf_bytes=buf.getvalue(),
+        filename=f"receipt_{number.replace('/', '_')}.pdf",
     )

@@ -1,8 +1,10 @@
 import { useCallback, useState } from 'react';
-import { Download, ExternalLink, FileSpreadsheet, Mail, Printer, Share2 } from 'lucide-react';
+import { Download, ExternalLink, FileSpreadsheet, Mail, MessageCircle, Printer, Share2 } from 'lucide-react';
+import { sendDocumentViaWhatsApp } from '../utils/sendWhatsApp';
 import api, { getApiErrorMessage, getBlobErrorMessage } from '../api/client';
 import { parseContentDispositionFilename } from '../utils/contentDisposition';
 import type { CompanyProfile, Ledger, LedgerStatement } from '../types/api';
+import type { StatementVisibilityParams } from '../utils/ledgerStatement';
 import formatCurrency, { formatDate } from '../utils/formatting';
 import SendEmailModal from './SendEmailModal';
 import ShareModal from './ShareModal';
@@ -19,14 +21,17 @@ type StatementPreviewProps = {
    *  Still the name the email subject and the share message are written in. */
   company: CompanyProfile | null;
   currencyCode: string;
+  filterParams?: StatementVisibilityParams;
   onClose: () => void;
   onError?: (message: string) => void;
 };
 
-export default function StatementPreview({ ledger, statement, company, currencyCode, onClose, onError }: StatementPreviewProps) {
+export default function StatementPreview({ ledger, statement, company, currencyCode, filterParams, onClose, onError }: StatementPreviewProps) {
   const [showEmailModal, setShowEmailModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sendingWhatsApp, setSendingWhatsApp] = useState(false);
+  const [whatsappNotice, setWhatsappNotice] = useState<string | null>(null);
   const [downloadingCsv, setDownloadingCsv] = useState(false);
   const [paper, setPaper, requestPaper] = usePaperChoice(true);
 
@@ -43,7 +48,7 @@ export default function StatementPreview({ ledger, statement, company, currencyC
   // being previewed: change them on the page behind the modal and this refetches.
   const preview = usePdfPreview({
     path: `/ledgers/${ledger.id}/statement/pdf`,
-    params: { from_date: statement.from_date, to_date: statement.to_date, paper: requestPaper },
+    params: { from_date: statement.from_date, to_date: statement.to_date, paper: requestPaper, ...filterParams },
     errorMessage: 'Unable to load statement PDF preview',
     onError,
   });
@@ -51,7 +56,7 @@ export default function StatementPreview({ ledger, statement, company, currencyC
   const handleDownloadPdf = async () => {
     try {
       const response = await api.get(`/ledgers/${ledger.id}/statement/pdf`, {
-        params: { from_date: statement.from_date, to_date: statement.to_date, paper: requestPaper },
+        params: { from_date: statement.from_date, to_date: statement.to_date, paper: requestPaper, ...filterParams },
         responseType: 'blob',
       });
       const url = window.URL.createObjectURL(response.data as Blob);
@@ -61,7 +66,7 @@ export default function StatementPreview({ ledger, statement, company, currencyC
       link.click();
       window.URL.revokeObjectURL(url);
     } catch (err) {
-      onError?.(getApiErrorMessage(err, 'Unable to download PDF'));
+      onError?.(await getBlobErrorMessage(err, 'Unable to download PDF'));
     }
   };
 
@@ -113,6 +118,25 @@ export default function StatementPreview({ ledger, statement, company, currencyC
           }}
           secondary={[
             {
+              label: sendingWhatsApp ? 'Sending…' : 'WhatsApp',
+              icon: <MessageCircle size={16} aria-hidden="true" />,
+              onClick: async () => {
+                setSendingWhatsApp(true);
+                setWhatsappNotice(null);
+                try {
+                  await sendDocumentViaWhatsApp(`/ledgers/${ledger.id}/statement/send-whatsapp`, {
+                    params: { from_date: statement.from_date, to_date: statement.to_date, paper: requestPaper },
+                    onSuccess: setWhatsappNotice,
+                    onError,
+                  });
+                } finally {
+                  setSendingWhatsApp(false);
+                }
+              },
+              disabled: sendingWhatsApp,
+              title: 'Send statement PDF via WhatsApp',
+            },
+            {
               // Same reasoning as the invoice preview: the send action belongs
               // in the row, not behind an overflow menu nobody opens.
               label: 'Email',
@@ -157,6 +181,8 @@ export default function StatementPreview({ ledger, statement, company, currencyC
           onClose={onClose}
           closeLabel="Close statement preview"
         />
+
+        {whatsappNotice ? <div className="banner banner--success">{whatsappNotice}</div> : null}
 
         <PdfPreview preview={preview} title={`Statement for ${ledger.name} PDF preview`} />
       </div>

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -453,6 +454,68 @@ def _resolve(db: Session, token: str) -> ShareLink | None:
     return resolve_share_link(db, token)
 
 
+@contextmanager
+def _resolve_with_tenant_db(db: Session, token: str):
+    """Resolve ``token`` on the control-plane DB, falling back to shard/BYO DBs."""
+    link = _resolve(db, token)
+    if link is not None:
+        yield link, db
+        return
+
+    if not settings.SHARE_LINKS_ENABLED:
+        yield None, db
+        return
+
+    tenant_db: Session | None = None
+    try:
+        from src.models.company import CompanyProfile
+        from src.services.byo_db import get_byo_session_factory
+
+        rows = (
+            db.query(CompanyProfile.custom_database_url_enc)
+            .filter(
+                CompanyProfile.db_mode.in_(("shard", "byo")),
+                CompanyProfile.custom_database_url_enc.isnot(None),
+            )
+            .distinct()
+            .all()
+        )
+        for (enc_url,) in rows:
+            if not enc_url:
+                continue
+            cand_db: Session | None = None
+            try:
+                factory = get_byo_session_factory(enc_url)
+                cand_db = factory()
+                cand_link = resolve_share_link(cand_db, token)
+                if cand_link is not None:
+                    tenant_db = cand_db
+                    link = cand_link
+                    break
+                cand_db.close()
+            except Exception:
+                if cand_db is not None:
+                    try:
+                        cand_db.close()
+                    except Exception:
+                        pass
+                continue
+    except Exception:
+        pass
+
+    if link is not None and tenant_db is not None:
+        try:
+            yield link, tenant_db
+        finally:
+            try:
+                tenant_db.close()
+            except Exception:
+                pass
+        return
+
+    yield None, db
+
+
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
@@ -470,75 +533,75 @@ def public_share_page(
     if _rate_limited(request):
         return _too_many_requests()
 
-    link = _resolve(db, token)
-    if link is None:
-        # Not split into "revoked" from "never existed": telling them apart
-        # needs a second query on the exact path a scanner hammers, and
-        # resolve_share_link refuses the distinction by design.
-        _track_share("share_link_unavailable", None, request, {"reason": "unresolved"})
-        return _render_unavailable(request)
+    with _resolve_with_tenant_db(db, token) as (link, target_db):
+        if link is None:
+            # Not split into "revoked" from "never existed": telling them apart
+            # needs a second query on the exact path a scanner hammers, and
+            # resolve_share_link refuses the distinction by design.
+            _track_share("share_link_unavailable", None, request, {"reason": "unresolved"})
+            return _render_unavailable(request)
 
-    summary: ShareSummary | None = build_share_summary(db, link)
-    if summary is None:
-        # Dangling: the document row is gone. Same answer as an unknown token.
-        _track_share("share_link_unavailable", link, request, {"reason": "document_missing"})
-        return _render_unavailable(request)
+        summary: ShareSummary | None = build_share_summary(target_db, link)
+        if summary is None:
+            # Dangling: the document row is gone. Same answer as an unknown token.
+            _track_share("share_link_unavailable", link, request, {"reason": "document_missing"})
+            return _render_unavailable(request)
 
-    # Counted here and ONLY here. The PDF route is hit again by the download
-    # button, so counting it there would multiply every real open.
-    if not _is_crawler(request):
-        _record_view(db, link)
+        # Counted here and ONLY here. The PDF route is hit again by the download
+        # button, so counting it there would multiply every real open.
+        if not _is_crawler(request):
+            _record_view(target_db, link)
 
-    if not summary.available:
-        _track_share("share_link_unavailable", link, request, {"reason": "document_unavailable"})
-        return _render_unavailable(request)
+        if not summary.available:
+            _track_share("share_link_unavailable", link, request, {"reason": "document_unavailable"})
+            return _render_unavailable(request)
 
-    # After _record_view, so view_count is this visit's number rather than the
-    # one before it — and a first view is the moment the link actually reached
-    # someone, which is the number the owner is really asking about.
-    _track_share(
-        "share_page_viewed",
-        link,
-        request,
-        {
-            "view_count": link.view_count,
-            "is_first_view": link.view_count == 1,
-            # The only way to tell a scan off a printed invoice from a link somebody
-            # forwarded in a chat. "direct" covers both a forward and a typed URL.
-            "entry_source": "qr" if src == "qr" else "direct",
-            "has_upi_offer": summary.upi_qr_data_uri is not None,
-            "has_upi_button": summary.upi_uri is not None,
-        },
-    )
+        # After _record_view, so view_count is this visit's number rather than the
+        # one before it — and a first view is the moment the link actually reached
+        # someone, which is the number the owner is really asking about.
+        _track_share(
+            "share_page_viewed",
+            link,
+            request,
+            {
+                "view_count": link.view_count,
+                "is_first_view": link.view_count == 1,
+                # The only way to tell a scan off a printed invoice from a link somebody
+                # forwarded in a chat. "direct" covers both a forward and a typed URL.
+                "entry_source": "qr" if src == "qr" else "direct",
+                "has_upi_offer": summary.upi_qr_data_uri is not None,
+                "has_upi_button": summary.upi_uri is not None,
+            },
+        )
 
-    base = _base_path(request)
-    origin = _origin(request)
-    party_caption, date_caption, amount_caption = _captions(link, summary)
+        base = _base_path(request)
+        origin = _origin(request)
+        party_caption, date_caption, amount_caption = _captions(link, summary)
 
-    description_parts = [p for p in (summary.party_name, summary.amount_label, summary.date_label) if p]
+        description_parts = [p for p in (summary.party_name, summary.amount_label, summary.date_label) if p]
 
-    html = _jinja_env.get_template("share_document.html").render(
-        page_title=f"{summary.title} · {summary.company_name}".strip(" ·"),
-        summary=summary,
-        party_label=party_caption,
-        date_label_caption=date_caption,
-        amount_caption=amount_caption,
-        download_url=f"{base}/pdf?download=1",
-        upi_app_logos=_UPI_APP_LOGOS,
-        # No document_url or logo_url: the page no longer embeds the document or
-        # draws the sender's logo. Both routes still answer on their own — the
-        # logo is what a chat app fetches for the og:image below.
-        og={
-            "site_name": summary.company_name or "GlyteTech-ERP",
-            "title": f"{summary.title} · {summary.company_name}".strip(" ·"),
-            "description": " · ".join(description_parts),
-            "url": f"{origin}{base}",
-            # Absolute, because a crawler will not resolve a relative og:image.
-            "image": f"{origin}{base}/logo" if summary.logo_data else None,
-        },
-        ad=ad_context(link.resource_type, f"{base}/whatsapp"),
-    )
-    return HTMLResponse(content=html, headers=_html_headers())
+        html = _jinja_env.get_template("share_document.html").render(
+            page_title=f"{summary.title} · {summary.company_name}".strip(" ·"),
+            summary=summary,
+            party_label=party_caption,
+            date_label_caption=date_caption,
+            amount_caption=amount_caption,
+            download_url=f"{base}/pdf?download=1",
+            upi_app_logos=_UPI_APP_LOGOS,
+            # No document_url or logo_url: the page no longer embeds the document or
+            # draws the sender's logo. Both routes still answer on their own — the
+            # logo is what a chat app fetches for the og:image below.
+            og={
+                "site_name": summary.company_name or "GlyteTech-ERP",
+                "title": f"{summary.title} · {summary.company_name}".strip(" ·"),
+                "description": " · ".join(description_parts),
+                "url": f"{origin}{base}",
+                # Absolute, because a crawler will not resolve a relative og:image.
+                "image": f"{origin}{base}/logo" if summary.logo_data else None,
+            },
+            ad=ad_context(link.resource_type, f"{base}/whatsapp"),
+        )
+        return HTMLResponse(content=html, headers=_html_headers())
 
 
 @router.get("/s/{token}/pdf", include_in_schema=False)
@@ -551,28 +614,28 @@ def public_share_pdf(
     if _rate_limited(request):
         return _too_many_requests()
 
-    link = _resolve(db, token)
-    if link is None:
-        return _not_found()
+    with _resolve_with_tenant_db(db, token) as (link, target_db):
+        if link is None:
+            return _not_found()
 
-    summary = build_share_summary(db, link)
-    if summary is None or not summary.available:
-        return _not_found()
+        summary = build_share_summary(target_db, link)
+        if summary is None or not summary.available:
+            return _not_found()
 
-    buf = render_share_pdf(db, link, request=request)
+        buf = render_share_pdf(target_db, link, request=request)
 
-    disposition = "attachment" if download else "inline"
-    headers = {
-        **_PUBLIC_HEADERS,
-        "Content-Disposition": content_disposition(disposition, summary.pdf_filename),
-    }
-    # NOTE: no view counting here. See public_share_page. The event is a
-    # different question from the view count, though: `disposition` separates the
-    # page's Download button (attachment) from someone opening the PDF URL
-    # directly, and taking the document away is the step that says the link did
-    # its job.
-    _track_share("share_pdf_downloaded", link, request, {"disposition": disposition})
-    return StreamingResponse(buf, media_type="application/pdf", headers=headers)
+        disposition = "attachment" if download else "inline"
+        headers = {
+            **_PUBLIC_HEADERS,
+            "Content-Disposition": content_disposition(disposition, summary.pdf_filename),
+        }
+        # NOTE: no view counting here. See public_share_page. The event is a
+        # different question from the view count, though: `disposition` separates the
+        # page's Download button (attachment) from someone opening the PDF URL
+        # directly, and taking the document away is the step that says the link did
+        # its job.
+        _track_share("share_pdf_downloaded", link, request, {"disposition": disposition})
+        return StreamingResponse(buf, media_type="application/pdf", headers=headers)
 
 
 @router.get("/s/{token}/whatsapp", include_in_schema=False)
@@ -601,13 +664,13 @@ def public_share_whatsapp(
     if not destination:
         return _not_found()
 
-    link = _resolve(db, token)
-    _track_share(
-        "share_whatsapp_clicked",
-        link,
-        request,
-        {"placement": link.resource_type if link is not None else "unavailable"},
-    )
+    with _resolve_with_tenant_db(db, token) as (link, _target_db):
+        _track_share(
+            "share_whatsapp_clicked",
+            link,
+            request,
+            {"placement": link.resource_type if link is not None else "unavailable"},
+        )
 
     # 302, not 301: a permanent redirect would be cached by the browser and every
     # later press of the button would skip this route entirely.
@@ -629,16 +692,16 @@ def public_share_document_html(
     if _rate_limited(request):
         return _too_many_requests()
 
-    link = _resolve(db, token)
-    if link is None:
-        return _not_found()
+    with _resolve_with_tenant_db(db, token) as (link, target_db):
+        if link is None:
+            return _not_found()
 
-    summary = build_share_summary(db, link)
-    if summary is None or not summary.available:
-        return _not_found()
+        summary = build_share_summary(target_db, link)
+        if summary is None or not summary.available:
+            return _not_found()
 
-    html = render_share_document_html(db, link, request=request)
-    return HTMLResponse(content=html, headers=_html_headers())
+        html = render_share_document_html(target_db, link, request=request)
+        return HTMLResponse(content=html, headers=_html_headers())
 
 
 @router.get("/s/{token}/logo", include_in_schema=False)
@@ -655,13 +718,13 @@ def public_share_logo(
     if _rate_limited(request):
         return _too_many_requests()
 
-    link = _resolve(db, token)
-    if link is None:
-        return _not_found()
+    with _resolve_with_tenant_db(db, token) as (link, target_db):
+        if link is None:
+            return _not_found()
 
-    summary = build_share_summary(db, link)
-    if summary is None or not summary.available or not summary.logo_data:
-        return _not_found()
+        summary = build_share_summary(target_db, link)
+        if summary is None or not summary.available or not summary.logo_data:
+            return _not_found()
 
     try:
         raw = base64.b64decode(summary.logo_data, validate=False)

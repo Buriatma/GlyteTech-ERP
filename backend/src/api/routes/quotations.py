@@ -14,7 +14,7 @@ from sqlalchemy import and_, case, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from src.api.deps import get_active_company, get_current_user
+from src.api.deps import get_tenant_db, get_active_company, get_current_user
 from src.api.pagination import MAX_PAGE
 from src.api.routes.invoices import build_invoice_out, track_invoice_created
 from src.api.search import contains_pattern
@@ -140,7 +140,7 @@ def _write(db: Session, work, *, failure: str):
 @router.post("/", response_model=QuotationOut)
 def create(
     payload: QuotationCreate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -178,7 +178,7 @@ def list_quotations(
     ledger_id: int | None = Query(None),
     date_from: date | None = Query(None),
     date_to: date | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -232,7 +232,7 @@ def list_quotations(
 @router.get("/{quotation_id}", response_model=QuotationOut)
 def get_one(
     quotation_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -243,7 +243,7 @@ def get_one(
 def update(
     quotation_id: int,
     payload: QuotationUpdate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -270,7 +270,7 @@ def update(
 def set_status(
     quotation_id: int,
     payload: QuotationStatusUpdate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -296,7 +296,7 @@ def set_status(
 @router.post("/{quotation_id}/to-proforma", response_model=QuotationOut)
 def upgrade_to_proforma(
     quotation_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -358,7 +358,7 @@ def upgrade_to_proforma(
 @router.post("/{quotation_id}/cancel", response_model=QuotationOut)
 def cancel(
     quotation_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -380,7 +380,7 @@ def cancel(
 @router.post("/{quotation_id}/duplicate", response_model=QuotationOut)
 def duplicate(
     quotation_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -412,7 +412,7 @@ def duplicate(
 @router.get("/{quotation_id}/conversion-draft", response_model=QuotationConversionDraft)
 def conversion_draft(
     quotation_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -441,7 +441,7 @@ def _violates_one_live_invoice_index(exc: IntegrityError) -> bool:
 def convert(
     quotation_id: int,
     payload: QuotationConvert,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -510,7 +510,8 @@ def convert(
 def download_pdf(
     quotation_id: int,
     paper: Paper | None = Query(None),
-    db: Session = Depends(get_db),
+    template: str | None = Query(None),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -518,7 +519,7 @@ def download_pdf(
     # customer downloads from a share link are the same document.
     quotation = require_quotation(db, active_company.id, quotation_id)
     resolved_paper = resolve_paper(paper, active_company)
-    tpl = getattr(active_company, "pdf_template", None) if active_company else None
+    tpl = (template.strip() if template and template.strip() else None) or (getattr(active_company, "pdf_template", None) if active_company else None)
     if tpl in ("glytetech_innovations", "glytetech_blue", "custom"):
         from io import BytesIO
         from src.services.pdf_paper import render_pdf
@@ -537,18 +538,33 @@ def download_pdf(
             if prod_ids
             else {}
         )
+        q_tax_incl = bool(getattr(quotation, "tax_inclusive", False))
         q_items = []
         for it in raw_items:
             prod = products_by_id.get(getattr(it, "product_id", None))
             item_name = (prod.name if prod else None) or getattr(it, "description", None) or "Item"
-            item_hsn = (prod.hsn_sac if prod else None) or "—"
+            raw_desc = getattr(it, "description", None) or (getattr(prod, "description", None) if prod else None) or ""
+            if raw_desc == item_name and not (prod and prod.name):
+                raw_desc = ""
+            item_hsn = getattr(it, "hsn_sac", None) or (prod.hsn_sac if prod else None) or "—"
+            item_uom = (prod.unit if prod else None) or ""
+            qty_val = float(getattr(it, "quantity", 1) or 1)
+            taxable_val = float(getattr(it, "taxable_amount", 0) or 0)
+            rate_val = float(getattr(it, "unit_price", 0) or 0)
+            if q_tax_incl and taxable_val > 0:
+                line_amt = round(taxable_val, 2)
+                rate_val = round(line_amt / qty_val, 2) if qty_val > 0 else line_amt
+            else:
+                line_amt = float(getattr(it, "line_total", 0) or 0)
             q_items.append(
                 {
                     "name": item_name,
+                    "description": raw_desc,
                     "hsn": item_hsn,
-                    "qty": float(getattr(it, "quantity", 1) or 1),
-                    "rate": float(getattr(it, "unit_price", 0) or 0),
-                    "total": float(getattr(it, "line_total", 0) or 0),
+                    "qty": qty_val,
+                    "uom": item_uom,
+                    "rate": rate_val,
+                    "amount": line_amt,
                 }
             )
         doc_title = (
@@ -562,8 +578,10 @@ def download_pdf(
             doc_title=doc_title,
             doc_number=quotation.quotation_number,
             doc_date=str(getattr(quotation, "quotation_date", "") or ""),
-            party_name=getattr(quotation, "ledger_name", None) or "Customer",
-            party_gst=getattr(quotation, "ledger_gst", None) or "",
+            party_name=getattr(quotation, "ledger_name", None) or (quotation.ledger.name if getattr(quotation, "ledger", None) else None) or "Customer",
+            party_address=getattr(quotation, "ledger_address", None) or (quotation.ledger.address if getattr(quotation, "ledger", None) else None) or "",
+            party_phone=getattr(quotation, "ledger_phone", None) or (quotation.ledger.phone_number if getattr(quotation, "ledger", None) else None) or "",
+            party_gst=getattr(quotation, "ledger_gst", None) or (quotation.ledger.gst if getattr(quotation, "ledger", None) else None) or "",
             items=q_items,
             subtotal=float(getattr(quotation, "total_amount", 0) or 0) - float(getattr(quotation, "total_tax_amount", 0) or 0),
             tax_amount=float(getattr(quotation, "total_tax_amount", 0) or 0),
@@ -577,7 +595,7 @@ def download_pdf(
         pdf_buffer = BytesIO(render_pdf(html, resolved_paper))
     else:
         pdf_buffer = render_quotation_pdf(
-            db, active_company.id, quotation_id, paper=resolved_paper
+            db, active_company.id, quotation_id, paper=resolved_paper, template=template
         )
     number = quotation.quotation_number.replace("/", "_")
     track(
@@ -589,4 +607,41 @@ def download_pdf(
         pdf_buffer,
         media_type="application/pdf",
         headers={"Content-Disposition": content_disposition("attachment", f"{quotation.document_type}_{number}.pdf")},
+    )
+
+
+@router.post("/{quotation_id}/send-whatsapp", include_in_schema=False)
+async def send_quotation_whatsapp(
+    quotation_id: int,
+    payload: dict | None = None,
+    paper: Paper | None = Query(None),
+    template: str | None = Query(None),
+    db: Session = Depends(get_tenant_db),
+    current_user: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    from src.services.whatsapp_sender import read_pdf_response_bytes, send_document_whatsapp
+
+    quotation = require_quotation(db, active_company.id, quotation_id)
+    resp = download_pdf(
+        quotation_id=quotation_id,
+        paper=paper,
+        template=template,
+        db=db,
+        current_user=current_user,
+        active_company=active_company,
+    )
+    pdf_bytes = await read_pdf_response_bytes(resp)
+    doc_label = "Proforma Invoice" if quotation.document_type == "proforma" else "Quotation"
+    party = getattr(quotation, "ledger_name", None) or "Customer"
+    number = quotation.quotation_number or f"#{quotation.id}"
+    return send_document_whatsapp(
+        db,
+        active_company,
+        ledger_id=quotation.ledger_id,
+        explicit_phone=(payload or {}).get("phone"),
+        custom_message=(payload or {}).get("message"),
+        default_caption=f"Hello {party}, please find attached {doc_label} {number} for ₹{float(quotation.total_amount or 0):.2f} from {active_company.name}.",
+        pdf_bytes=pdf_bytes,
+        filename=f"{quotation.document_type}_{number.replace('/', '_')}.pdf",
     )

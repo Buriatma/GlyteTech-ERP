@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Download, ExternalLink, Printer, Share2 } from 'lucide-react';
+import { Download, ExternalLink, MessageCircle, Printer, Share2 } from 'lucide-react';
+import { sendDocumentViaWhatsApp } from '../utils/sendWhatsApp';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import { fetchQuotationPdf } from '../api/quotationPdf';
 import ShareModal from './ShareModal';
@@ -22,7 +23,10 @@ type QuotationPreviewProps = {
 export default function QuotationPreview({ quotation, menuActions = [], meta, onClose, onError }: QuotationPreviewProps) {
   const [showShareModal, setShowShareModal] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sendingWhatsApp, setSendingWhatsApp] = useState(false);
+  const [whatsappNotice, setWhatsappNotice] = useState<string | null>(null);
   const [paper, setPaper, requestPaper] = usePaperChoice();
+  const [selectedTemplate, setSelectedTemplate] = useState<string>('');
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [loadingPdf, setLoadingPdf] = useState(true);
   const [pdfError, setPdfError] = useState('');
@@ -48,7 +52,7 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
       setPdfUrl(null);
       setPreviewFailed(false);
       try {
-        const blob = await fetchQuotationPdf(quotation.id, 'Unable to load PDF preview', requestPaper);
+        const blob = await fetchQuotationPdf(quotation.id, 'Unable to load PDF preview', requestPaper, selectedTemplate || undefined);
         const nextUrl = window.URL.createObjectURL(blob);
         objectUrlToRevoke = nextUrl;
         if (!isMounted) {
@@ -72,11 +76,11 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
     };
     // The status is in the key: the PDF prints a mark when it is cancelled or expired.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [quotation.id, quotation.status, requestPaper]);
+  }, [quotation.id, quotation.status, requestPaper, selectedTemplate]);
 
   const handleDownload = async () => {
     try {
-      const blob = await fetchQuotationPdf(quotation.id, 'Unable to download PDF', requestPaper);
+      const blob = await fetchQuotationPdf(quotation.id, 'Unable to download PDF', requestPaper, selectedTemplate || undefined);
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -103,7 +107,24 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
     <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="quotation-preview-title">
       <div className="modal-panel modal-panel--invoice-preview">
         <PreviewToolbar
-          menuExtra={<PaperSizePicker value={paper} onChange={setPaper} />}
+          menuExtra={
+            <>
+              <select
+                className="select"
+                aria-label="Quotation PDF template"
+                value={selectedTemplate}
+                onChange={(e) => setSelectedTemplate(e.target.value)}
+                style={{ width: 'auto', minWidth: '150px', fontSize: '0.82rem' }}
+              >
+                <option value="">Company Default Template</option>
+                <option value="glytetech_innovations">GlyteTech Inovations</option>
+                <option value="glytetech_blue">GlyteTech Blue</option>
+                <option value="classic_gst">Classic GST</option>
+                <option value="custom">Custom Builder</option>
+              </select>
+              <PaperSizePicker value={paper} onChange={setPaper} />
+            </>
+          }
           eyebrow={`${label} preview`}
           titleId="quotation-preview-title"
           title={title}
@@ -117,6 +138,25 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
             title: `Share a link to this ${label.toLowerCase()}`,
           } : downloadAction}
           secondary={[
+            {
+              label: sendingWhatsApp ? 'Sending…' : 'WhatsApp',
+              icon: <MessageCircle size={16} aria-hidden="true" />,
+              onClick: async () => {
+                setSendingWhatsApp(true);
+                setWhatsappNotice(null);
+                try {
+                  await sendDocumentViaWhatsApp(`/quotations/${quotation.id}/send-whatsapp`, {
+                    params: { paper: requestPaper, template: selectedTemplate || undefined },
+                    onSuccess: setWhatsappNotice,
+                    onError,
+                  });
+                } finally {
+                  setSendingWhatsApp(false);
+                }
+              },
+              disabled: sendingWhatsApp,
+              title: `Send ${label.toLowerCase()} PDF via WhatsApp`,
+            },
             {
               label: 'Print',
               icon: <Printer size={16} aria-hidden="true" />,
@@ -142,6 +182,8 @@ export default function QuotationPreview({ quotation, menuActions = [], meta, on
           onClose={onClose}
           closeLabel={`Close ${label.toLowerCase()} preview`}
         />
+
+        {whatsappNotice ? <div className="banner banner--success">{whatsappNotice}</div> : null}
 
         <div className="invoice-pdf-viewer" aria-live="polite">
           {loadingPdf ? <p className="muted-text">Loading PDF preview...</p> : null}

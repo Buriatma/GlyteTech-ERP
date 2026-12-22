@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GlyteTech-ERP — Enterprise Suite &amp; Pricing Brief</title>
+<style>
+  @page {
+    size: A4;
+    margin: 16mm 15mm 14mm 15mm;
+    @bottom-center {
+      content: "GlyteTech-ERP · Enterprise Suite Brief · Proprietary — " counter(page) " / " counter(pages);
+      font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+      font-size: 7.5pt;
+      color: #898781;
+    }
+  }
+  * { box-sizing: border-box; }
+  html {
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    font-size: 9.8pt;
+    line-height: 1.52;
+    color: #0b0b0b;
+    background: #fcfcfb;
+  }
+  body { margin: 0 auto; max-width: 960px; padding: 32px 24px 56px; }
+  :root {
+    --accent: #0f766e;
+    --ink: #0b0b0b;
+    --ink-2: #52514e;
+    --muted: #898781;
+    --rule: #e1e0d9;
+    --wash: #f0fdfa;
+    --surface: #ffffff;
+  }
+  .eyebrow {
+    font-size: 7.8pt; letter-spacing: 1.4px; text-transform: uppercase;
+    color: var(--accent); font-weight: 700; margin-bottom: 8px;
+  }
+  h1 { font-size: 24pt; line-height: 1.15; margin: 0 0 8px; letter-spacing: -0.6px; }
+  h2 {
+    font-size: 13pt; margin: 28px 0 12px; padding-bottom: 5px;
+    border-bottom: 2px solid var(--ink); letter-spacing: -0.2px;
+  }
+  h3 { font-size: 10.5pt; margin: 0 0 6px; }
+  .lede { font-size: 11pt; color: var(--ink-2); margin: 0 0 18px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--rule);
+    border-radius: 10px; padding: 14px 16px;
+  }
+  .card--highlight { background: var(--wash); border-color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 18px; background: var(--surface); }
+  th, td {
+    padding: 9px 10px; border-bottom: 1px solid var(--rule);
+    text-align: left; font-size: 9.2pt;
+  }
+  th { background: #f5f5f2; font-weight: 700; }
+  .pill {
+    display: inline-block; padding: 2px 8px; border-radius: 999px;
+    font-size: 8pt; font-weight: 700; background: var(--wash); color: var(--accent);
+  }
+  .footer-note { margin-top: 28px; font-size: 8.5pt; color: var(--muted); border-top: 1px solid var(--rule); padding-top: 12px; }
+</style>
+</head>
+<body>
+  <div class="eyebrow">GlyteTech Innovations · Product &amp; Pricing Brief</div>
+  <h1>GlyteTech-ERP: Enterprise GST Billing, WhatsApp Automation &amp; Multi-Branch ERP</h1>
+  <p class="lede">
+    Built for Indian retail, wholesale, repair centres, and multi-branch distributors. Combine GST invoicing,
+    GSTR-1/3B compliance, WhatsApp Business QR delivery, bank reconciliation, and AI assistants in one platform.
+  </p>
+
+  <h2>1. Plan Comparison: Free vs Pro vs Enterprise</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Capability</th>
+        <th>Free</th>
+        <th>Pro</th>
+        <th>Enterprise</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>GST Invoices, Quotations, Proformas, Challans &amp; Credit Notes</td><td>Included</td><td>Included</td><td>Included</td></tr>
+      <tr><td>Rich-Text Customer Notes &amp; Branded PDF / Thermal Templates</td><td>Classic GST</td><td>All Templates</td><td>All + Custom Branding</td></tr>
+      <tr><td>GSTR-1 JSON/CSV/PDF &amp; GSTR-3B Worksheet</td><td>Included</td><td>Included</td><td>Included</td></tr>
+      <tr><td>WhatsApp Business QR (Baileys) &amp; Auto-Send PDFs/Receipts</td><td>—</td><td>Included</td><td>Included</td></tr>
+      <tr><td>Scheduled Payment &amp; AMC WhatsApp Reminders</td><td>—</td><td>Included</td><td>Included</td></tr>
+      <tr><td>Tally Prime XML Export &amp; Live E-Invoice (IRP/GSP)</td><td>—</td><td>Included</td><td>Included</td></tr>
+      <tr><td>Multi-Branch Warehouses, State GSTINs &amp; Stock Transfers</td><td>—</td><td>Up to 3 Branches</td><td>Unlimited Branches</td></tr>
+      <tr><td>Maker-Checker Approval Workflows &amp; Bank/UPI Recon</td><td>—</td><td>—</td><td>Included</td></tr>
+      <tr><td>TOTP 2FA, SAML/OIDC SSO &amp; Tenant IP Allowlisting</td><td>—</td><td>2FA</td><td>2FA + SSO + IP Allowlist</td></tr>
+      <tr><td>Bring Your Own PostgreSQL/Neon DB &amp; R2/B2 Storage ("Transfer &amp; Clean")</td><td>—</td><td>—</td><td>Included</td></tr>
+      <tr><td>ChatGPT / Claude / Cursor MCP AI Assistant (<code>/mcp</code>)</td><td>Read-Only</td><td>Full Read/Write</td><td>Full + Audit Trail</td></tr>
+    </tbody>
+  </table>
+
+  <h2>2. Enterprise Trust &amp; Security Architecture</h2>
+  <div class="grid-2">
+    <div class="card card--highlight">
+      <h3>Strict Multi-Tenant Isolation</h3>
+      <p>Every shared-hosting query runs inside PostgreSQL Row-Level Security (RLS) scoped to <code>app.company_id</code>, plus application-level membership &amp; RBAC verification.</p>
+    </div>
+    <div class="card">
+      <h3>2FA, SSO &amp; Network Controls</h3>
+      <p>Enforce RFC 6238 TOTP 2FA at sign-in, configure SAML 2.0 / OIDC SSO, and lock workspace access to approved office/VPN CIDR IP ranges.</p>
+    </div>
+    <div class="card">
+      <h3>Concurrency &amp; Financial Integrity</h3>
+      <p>All currency and inventory math uses exact <code>Decimal</code> (<code>ROUND_HALF_UP</code>), backed by <code>Idempotency-Key</code> Redis locks, row-level <code>FOR UPDATE</code>, and <code>409 Conflict</code> optimistic locking.</p>
+    </div>
+    <div class="card">
+      <h3>BYO Infrastructure &amp; DR Backups</h3>
+      <p>Migrate seamlessly to your own Neon/PostgreSQL DB or Cloudflare R2 / Backblaze B2 bucket with one-click <strong>Transfer &amp; Clean</strong> and SHA-256 verified DR snapshots.</p>
+    </div>
+  </div>
+
+  <h2>3. Industry Use Cases</h2>
+  <div class="grid-2">
+    <div class="card">
+      <span class="pill">Retail &amp; Wholesale GST</span>
+      <h3>Fast Counter Billing &amp; Thermal POS</h3>
+      <p>58mm/80mm thermal receipts, UPI QR on invoices, instant WhatsApp PDF delivery, and automated overdue reminders.</p>
+    </div>
+    <div class="card">
+      <span class="pill">Service &amp; Repair Centres</span>
+      <h3>Device Job Sheets, Serials &amp; AMC</h3>
+      <p>Track IMEI/serial numbers, technician commissions, replacement parts via BOM, and expiring AMC WhatsApp alerts.</p>
+    </div>
+    <div class="card">
+      <span class="pill">Multi-Branch Distributors</span>
+      <h3>Branch GSTINs &amp; Stock Transfers</h3>
+      <p>Manage state-wise GSTINs across warehouses with atomic inter-branch stock transfers and per-branch inventory balances.</p>
+    </div>
+    <div class="card">
+      <span class="pill">CA &amp; Accounting Teams</span>
+      <h3>GSTR-1/3B, Tally XML &amp; Maker-Checker</h3>
+      <p>Export Tally Prime XML vouchers, auto-reconcile UPI/bank CSV statements, and enforce manager sign-off above threshold amounts.</p>
+    </div>
+  </div>
+
+  <p class="footer-note">
+    <strong>GlyteTech Innovations</strong> · <a href="https://books.glyte.tech">books.glyte.tech</a> · <a href="mailto:info@glyte.tech">info@glyte.tech</a> · © 2026 GlyteTech Innovations. All rights reserved.
+  </p>
+</body>
+</html>

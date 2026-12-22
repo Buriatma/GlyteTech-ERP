@@ -828,6 +828,7 @@ def build_glytetech_invoice_html(
     company_email = getattr(invoice, "company_email", None) or (active_company.email if active_company else "")
     company_website = getattr(invoice, "company_website", None) or (active_company.website if active_company else "")
     company_gstin = getattr(invoice, "company_gst", None) or (active_company.gst if active_company else "")
+    company_cin = getattr(active_company, "cin", None) or ""
 
     logo_data = getattr(invoice, "company_logo_data", None) or (active_company.logo_data if active_company else None)
     logo_mime = getattr(invoice, "company_logo_mime_type", None) or (active_company.logo_mime_type if active_company else None)
@@ -845,10 +846,19 @@ def build_glytetech_invoice_html(
     else:
         doc_title = "INVOICE"
 
-    if template_id == "custom" and active_company and isinstance(getattr(active_company, "pdf_custom_config", None), dict):
-        custom_title = active_company.pdf_custom_config.get("title")
-        if custom_title:
-            doc_title = str(custom_title).upper()
+    custom_cfg = (
+        active_company.pdf_custom_config
+        if template_id == "custom" and active_company and isinstance(getattr(active_company, "pdf_custom_config", None), dict)
+        else {}
+    )
+    custom_show_logo = bool(custom_cfg.get("show_logo", True))
+    custom_show_gstin = bool(custom_cfg.get("show_gstin", True))
+    custom_show_hsn = bool(custom_cfg.get("show_hsn", True))
+    custom_show_sig = bool(custom_cfg.get("show_signature", True))
+    custom_footer = (custom_cfg.get("footer") or "").strip()
+    custom_footer = str(custom_cfg.get("footer") or "").strip() or "Thank you for your business!"
+    if template_id == "custom" and custom_cfg.get("title"):
+        doc_title = str(custom_cfg["title"]).upper()
 
     invoice_no = getattr(invoice, "invoice_number", None) or f"INV-{invoice.id}"
     posting_date = _fmt_date(getattr(invoice, "invoice_date", None))
@@ -904,7 +914,19 @@ def build_glytetech_invoice_html(
         or ""
     )
 
+    has_hsn = any(
+        bool(
+            (getattr(it, "hsn_code", None)
+             or getattr(it, "hsn_sac", None)
+             or (getattr(product_map.get(it.product_id), "hsn_sac", None) or getattr(product_map.get(it.product_id), "hsn_code", None) if product_map.get(it.product_id) else None)
+             or "").strip()
+        )
+        for it in (invoice.items or [])
+    )
+    show_hsn_col = has_hsn and custom_show_hsn
+
     # Line items & totals
+    tax_inclusive = bool(getattr(invoice, "tax_inclusive", False))
     rows_html = []
     subtotal = 0.0
     total_cgst = 0.0
@@ -928,10 +950,16 @@ def build_glytetech_invoice_html(
             )
             or 0
         )
-        line_gross = rate * qty
-        if line_gross <= 0 and float(getattr(item, "taxable_amount", 0) or 0) > 0:
-            line_gross = float(getattr(item, "taxable_amount", 0) or 0)
-            rate = (line_gross / qty) if qty > 0 else line_gross
+        taxable_amt = float(getattr(item, "taxable_amount", 0) or 0)
+        bill_disc_share = float(getattr(item, "bill_discount_amount", 0) or 0)
+        if tax_inclusive and taxable_amt > 0:
+            line_gross = round(taxable_amt + bill_disc_share, 2)
+            rate = round(line_gross / qty, 2) if qty > 0 else line_gross
+        else:
+            line_gross = rate * qty
+            if line_gross <= 0 and taxable_amt > 0:
+                line_gross = taxable_amt
+                rate = (line_gross / qty) if qty > 0 else line_gross
         subtotal += line_gross
         total_cgst += float(getattr(item, "cgst_amount", 0) or 0)
         total_sgst += float(getattr(item, "sgst_amount", 0) or 0)
@@ -951,7 +979,7 @@ def build_glytetech_invoice_html(
                     {serial_block}
                     {desc_block}
                 </td>
-                <td class="text-center"><span class="hsn-box">{_e(hsn_code)}</span></td>
+                {f'<td class="text-center"><span class="hsn-box">{_e(hsn_code)}</span></td>' if show_hsn_col else ''}
                 <td class="qty-inline">{qty_str}{uom_span}</td>
                 <td class="text-right">{_fmt_currency(rate, currency)}</td>
                 <td class="text-right amount-val">{_fmt_currency(line_gross, currency)}</td>
@@ -1056,11 +1084,17 @@ def build_glytetech_invoice_html(
         )
 
     has_tax = len(tax_lines_html) > 0
+    round_off_val = round(invoice_total - (taxable_after_discount + tax_total), 2)
+    round_off_row = (
+        f'<div class="total-line"><span class="total-label">Round Off</span><span class="total-value">{"+" if round_off_val > 0 else "-"}{_fmt_currency(abs(round_off_val), currency)}</span></div>'
+        if abs(round_off_val) >= 0.005
+        else ""
+    )
     amount_words = _amount_in_words_indian(amount_due if not is_fully_paid else invoice_total, currency)
 
     logo_block = (
         f'<div class="logo-cell"><div class="logo-box"><div class="logo-box-inner"><img src="{logo_uri}" alt="Logo"></div></div></div>'
-        if logo_uri
+        if logo_uri and custom_show_logo
         else ""
     )
     copy_badge = f'<div class="copy-badge">{_e(copy_label)}</div>' if copy_label else ""
@@ -1142,9 +1176,13 @@ def build_glytetech_invoice_html(
     )
 
     sig_block = (
-        f'<img class="sig-img" src="{sig_uri}" alt="Signature"><div class="authorized-line with-sig">Authorized Signatory</div>'
-        if sig_uri
-        else '<div class="authorized-line">Authorized Signatory</div>'
+        (
+            f'<img class="sig-img" src="{sig_uri}" alt="Signature"><div class="authorized-line with-sig">Authorized Signatory</div>'
+            if sig_uri
+            else '<div class="authorized-line">Authorized Signatory</div>'
+        )
+        if custom_show_sig
+        else ""
     )
 
     return f"""<!DOCTYPE html>
@@ -1175,7 +1213,8 @@ def build_glytetech_invoice_html(
             <div class="doc-section">
                 <div class="doc-type">{_e(doc_title)}</div>
                 <div class="doc-number">{_e(invoice_no)}</div>
-                {f'<div class="company-gstin">GST No. {_e(company_gstin)}</div>' if company_gstin else ''}
+                {f'<div class="company-gstin">GST No. {_e(company_gstin)}</div>' if company_gstin and custom_show_gstin else ''}
+                {f'<div class="company-gstin">CIN: {_e(company_cin)}</div>' if company_cin else ''}
                 {copy_badge}
             </div>
         </div>
@@ -1207,8 +1246,8 @@ def build_glytetech_invoice_html(
                     <thead>
                         <tr>
                             <th style="width: 3%;">#</th>
-                            <th style="width: 50%;">Product</th>
-                            <th style="width: 9%; text-align: center;">HSN/SAC</th>
+                            <th style="width: {'50%' if show_hsn_col else '59%'};">Product</th>
+                            {'<th style="width: 9%; text-align: center;">HSN/SAC</th>' if show_hsn_col else ''}
                             <th style="width: 10%; text-align: right;">Quantity</th>
                             <th style="width: 13%; text-align: right;">Unit Price</th>
                             <th style="width: 15%; text-align: right;">Subtotal</th>
@@ -1245,6 +1284,7 @@ def build_glytetech_invoice_html(
                 </div>
                 {discount_row}
                 {''.join(tax_lines_html)}
+                {round_off_row}
                 {invoice_total_row}
                 {partial_row}
                 {due_or_paid_block}
@@ -1259,10 +1299,7 @@ def build_glytetech_invoice_html(
             {qr_block}
         </div>
 
-        <div class="thank-you page-break-avoid">
-            <div class="thank-text">Thank you for your business!</div>
-            <div class="thank-sub">We appreciate your trust in {_e(company_name)}</div>
-        </div>
+        {f'<div class="thank-you page-break-avoid"><div class="thank-text">{_e(custom_footer)}</div></div>' if custom_footer else ''}
     </div>
 
     <div class="footer">
@@ -1310,6 +1347,18 @@ def build_glytetech_generic_doc_html(
     """ERPNext-exact HTML for Estimate, Sales Order, Purchase Order, Credit Note, Challan & Job Sheet."""
     accent = getattr(active_company, "pdf_accent_color", None) if active_company else None
     t = _theme_tokens(template_id, accent)
+    custom_cfg = (
+        active_company.pdf_custom_config
+        if template_id == "custom" and active_company and isinstance(getattr(active_company, "pdf_custom_config", None), dict)
+        else {}
+    )
+    custom_show_logo = bool(custom_cfg.get("show_logo", True))
+    custom_show_gstin = bool(custom_cfg.get("show_gstin", True))
+    custom_show_hsn = bool(custom_cfg.get("show_hsn", True))
+    custom_show_sig = bool(custom_cfg.get("show_signature", True))
+    custom_footer = (custom_cfg.get("footer") or "").strip()
+    has_hsn = any(str(it.get("hsn") or "").strip() not in ("", "—", "-", "N/A") for it in items)
+    show_hsn_col = has_hsn and custom_show_hsn
     cur_sym = _currency_symbol(currency)
 
     company_name = active_company.name if active_company else "GlyteTech"
@@ -1318,6 +1367,7 @@ def build_glytetech_generic_doc_html(
     company_email = (active_company.email or "") if active_company else ""
     company_website = (active_company.website or "") if active_company else ""
     company_gstin = (active_company.gst or "") if active_company else ""
+    company_cin = (getattr(active_company, "cin", None) or "") if active_company else ""
 
     logo_uri = (
         f"data:{active_company.logo_mime_type};base64,{active_company.logo_data}"
@@ -1346,6 +1396,7 @@ def build_glytetech_generic_doc_html(
         amount = float(it.get("amount") or (qty * rate))
         desc_block = f'<div class="item-description">{desc}</div>' if desc else ""
         uom_span = f'<span class="qty-uom">{_e(uom)}</span>' if uom else ""
+        hsn_td = f'<td class="text-center"><span class="hsn-box">{_e(hsn)}</span></td>' if show_hsn_col else ""
         rows_html.append(
             f"""
             <tr>
@@ -1354,7 +1405,7 @@ def build_glytetech_generic_doc_html(
                     <div class="item-name">{_e(name)}</div>
                     {desc_block}
                 </td>
-                <td class="text-center"><span class="hsn-box">{_e(hsn)}</span></td>
+                {hsn_td}
                 <td class="qty-inline">{qty:g}{uom_span}</td>
                 <td class="text-right">{_fmt_currency(rate, currency)}</td>
                 <td class="text-right amount-val">{_fmt_currency(amount, currency)}</td>
@@ -1368,7 +1419,7 @@ def build_glytetech_generic_doc_html(
 
     logo_block = (
         f'<div class="logo-cell"><div class="logo-box"><div class="logo-box-inner"><img src="{logo_uri}" alt="Logo"></div></div></div>'
-        if logo_uri
+        if logo_uri and custom_show_logo
         else ""
     )
     contact_line = " | ".join(x for x in [_e(company_email), _e(company_website)] if x)
@@ -1393,9 +1444,13 @@ def build_glytetech_generic_doc_html(
         else ""
     )
     sig_block = (
-        f'<img class="sig-img" src="{sig_uri}" alt="Signature"><div class="authorized-line with-sig">Authorized Signatory</div>'
-        if sig_uri
-        else '<div class="authorized-line">Authorized Signatory</div>'
+        (
+            f'<img class="sig-img" src="{sig_uri}" alt="Signature"><div class="authorized-line with-sig">Authorized Signatory</div>'
+            if sig_uri
+            else '<div class="authorized-line">Authorized Signatory</div>'
+        )
+        if custom_show_sig
+        else ""
     )
 
     return f"""<!DOCTYPE html>
@@ -1426,7 +1481,8 @@ def build_glytetech_generic_doc_html(
             <div class="doc-section">
                 <div class="doc-type">{_e(doc_title)}</div>
                 <div class="doc-number">{_e(doc_number)}</div>
-                {f'<div class="company-gstin">GST No. {_e(company_gstin)}</div>' if company_gstin else ''}
+                {f'<div class="company-gstin">GST No. {_e(company_gstin)}</div>' if company_gstin and custom_show_gstin else ''}
+                {f'<div class="company-gstin">CIN: {_e(company_cin)}</div>' if company_cin else ''}
             </div>
         </div>
     </div>
@@ -1456,8 +1512,8 @@ def build_glytetech_generic_doc_html(
                     <thead>
                         <tr>
                             <th style="width: 3%;">#</th>
-                            <th style="width: 50%;">Product</th>
-                            <th style="width: 9%; text-align: center;">HSN/SAC</th>
+                            <th style="width: {'50%' if show_hsn_col else '59%'};">Product</th>
+                            {'<th style="width: 9%; text-align: center;">HSN/SAC</th>' if show_hsn_col else ''}
                             <th style="width: 10%; text-align: right;">Quantity</th>
                             <th style="width: 13%; text-align: right;">Unit Price</th>
                             <th style="width: 15%; text-align: right;">Subtotal</th>
@@ -1508,10 +1564,7 @@ def build_glytetech_generic_doc_html(
             </div>
         </div>
 
-        <div class="thank-you page-break-avoid">
-            <div class="thank-text">Thank you for your business!</div>
-            <div class="thank-sub">We appreciate your trust in {_e(company_name)}</div>
-        </div>
+        {f'<div class="thank-you page-break-avoid"><div class="thank-text">{_e(custom_footer)}</div></div>' if custom_footer else ''}
     </div>
 
     <div class="footer">

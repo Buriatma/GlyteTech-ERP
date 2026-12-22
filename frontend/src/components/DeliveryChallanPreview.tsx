@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Download, ExternalLink, Printer } from 'lucide-react';
+import { Download, ExternalLink, MessageCircle, Printer } from 'lucide-react';
+import { sendDocumentViaWhatsApp } from '../utils/sendWhatsApp';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import { fetchDeliveryChallanPdf } from '../features/deliveryChallans/api';
 import CopiesStepper from './CopiesStepper';
@@ -21,6 +22,8 @@ type DeliveryChallanPreviewProps = {
 
 export default function DeliveryChallanPreview({ challan, menuActions = [], meta, onClose, onError }: DeliveryChallanPreviewProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sendingWhatsApp, setSendingWhatsApp] = useState(false);
+  const [whatsappNotice, setWhatsappNotice] = useState<string | null>(null);
   const [copies, setCopies] = useState(1);
   const [paper, setPaper, requestPaper] = usePaperChoice();
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
@@ -108,6 +111,25 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
           }}
           secondary={[
             {
+              label: sendingWhatsApp ? 'Sending…' : 'WhatsApp',
+              icon: <MessageCircle size={16} aria-hidden="true" />,
+              onClick: async () => {
+                setSendingWhatsApp(true);
+                setWhatsappNotice(null);
+                try {
+                  await sendDocumentViaWhatsApp(`/delivery-challans/${challan.id}/send-whatsapp`, {
+                    params: { paper: requestPaper },
+                    onSuccess: setWhatsappNotice,
+                    onError,
+                  });
+                } finally {
+                  setSendingWhatsApp(false);
+                }
+              },
+              disabled: sendingWhatsApp,
+              title: 'Send delivery challan PDF via WhatsApp',
+            },
+            {
               label: 'Print',
               icon: <Printer size={16} aria-hidden="true" />,
               onClick: () => {
@@ -132,6 +154,8 @@ export default function DeliveryChallanPreview({ challan, menuActions = [], meta
           onClose={onClose}
           closeLabel="Close delivery challan preview"
         />
+
+        {whatsappNotice ? <div className="banner banner--success">{whatsappNotice}</div> : null}
 
         <div className="invoice-pdf-viewer" aria-live="polite">
           {loadingPdf ? <p className="muted-text">Loading PDF preview...</p> : null}

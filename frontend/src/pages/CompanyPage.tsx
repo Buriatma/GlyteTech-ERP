@@ -745,6 +745,576 @@ function EWayBillSettingsCard({
   );
 }
 
+interface CompanyIntegrationsState {
+  gstincheck_api_key_configured: boolean;
+  gstincheck_api_key_masked: string | null;
+  platform_gstincheck_configured: boolean;
+  eway_enabled: boolean;
+  eway_gsp_provider: string;
+  eway_portal_username: string;
+  eway_gsp_client_id_masked: string | null;
+  eway_gsp_client_secret_configured: boolean;
+  eway_gsp_configured: boolean;
+}
+
+function GstEwayIntegrationsCard() {
+  const [guideTab, setGuideTab] = useState<'gstin' | 'eway'>('gstin');
+  const [gstSlideIdx, setGstSlideIdx] = useState(0);
+  const [ewaySlideIdx, setEwaySlideIdx] = useState(0);
+  const [status, setStatus] = useState<CompanyIntegrationsState | null>(null);
+  const [gstApiKey, setGstApiKey] = useState('');
+  const [gspProvider, setGspProvider] = useState('');
+  const [portalUser, setPortalUser] = useState('');
+  const [gspClientId, setGspClientId] = useState('');
+  const [gspClientSecret, setGspClientSecret] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [errMsg, setErrMsg] = useState('');
+  const [testGstin, setTestGstin] = useState('');
+  const [testingGst, setTestingGst] = useState(false);
+  const [testResult, setTestResult] = useState<{
+    gstin: string;
+    pan: string;
+    state_code: string;
+    state_name: string;
+    trade_name?: string | null;
+    legal_name?: string | null;
+    address?: string | null;
+    source: string;
+  } | null>(null);
+
+  const loadIntegrations = async () => {
+    try {
+      const res = await api.get<CompanyIntegrationsState>('/company/integrations');
+      setStatus(res.data);
+      setGspProvider(res.data.eway_gsp_provider || '');
+      setPortalUser(res.data.eway_portal_username || '');
+    } catch {
+      // ignore for non-admin
+    }
+  };
+
+  useEffect(() => {
+    void loadIntegrations();
+  }, []);
+
+  const handleSaveGstKey = async (clearKey = false) => {
+    try {
+      setSaving(true);
+      setErrMsg('');
+      setNotice('');
+      const res = await api.put<CompanyIntegrationsState>('/company/integrations', {
+        gstincheck_api_key: clearKey ? '' : gstApiKey.trim(),
+      });
+      setStatus(res.data);
+      setGstApiKey('');
+      setNotice(clearKey ? 'Removed company GSTIN Lookup API key.' : 'Saved company GSTIN Lookup API key.');
+    } catch (err) {
+      setErrMsg(getApiErrorMessage(err, 'Unable to save GSTIN Lookup key'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleTestGstLookup = async () => {
+    const clean = testGstin.trim().toUpperCase();
+    if (!clean) return;
+    try {
+      setTestingGst(true);
+      setErrMsg('');
+      const res = await api.get(`/ledgers/gstin-lookup/${encodeURIComponent(clean)}`);
+      setTestResult(res.data);
+    } catch (err) {
+      setTestResult(null);
+      setErrMsg(getApiErrorMessage(err, 'GSTIN lookup failed'));
+    } finally {
+      setTestingGst(false);
+    }
+  };
+
+  const handleSaveEwayGsp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      setSaving(true);
+      setErrMsg('');
+      setNotice('');
+      const payload: Record<string, string> = {
+        eway_gsp_provider: gspProvider,
+        eway_portal_username: portalUser,
+      };
+      if (gspClientId.trim()) payload.eway_gsp_client_id = gspClientId.trim();
+      if (gspClientSecret.trim()) payload.eway_gsp_client_secret = gspClientSecret.trim();
+      const res = await api.put<CompanyIntegrationsState>('/company/integrations', payload);
+      setStatus(res.data);
+      setGspClientId('');
+      setGspClientSecret('');
+      setNotice('Saved E-Way Bill GSP credentials.');
+    } catch (err) {
+      setErrMsg(getApiErrorMessage(err, 'Unable to save E-Way Bill credentials'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="panel stack" id="gst-eway-integrations">
+      <div className="panel__header">
+        <div>
+          <p className="eyebrow">🔑 Bring Your Own API Key</p>
+          <h3 className="nav-panel__title">GSTIN Auto-Lookup &amp; E-Way Bill Portal Guide</h3>
+        </div>
+        <div className="button-row">
+          <button
+            type="button"
+            className={`button button--small ${guideTab === 'gstin' ? 'button--primary' : 'button--ghost'}`}
+            onClick={() => setGuideTab('gstin')}
+          >
+            🔍 GSTIN Lookup Key
+          </button>
+          <button
+            type="button"
+            className={`button button--small ${guideTab === 'eway' ? 'button--primary' : 'button--ghost'}`}
+            onClick={() => setGuideTab('eway')}
+          >
+            🚚 E-Way Bill GSP
+          </button>
+        </div>
+      </div>
+
+      {notice && <div className="banner banner--success">{notice}</div>}
+      {errMsg && <div className="banner banner--error">{errMsg}</div>}
+
+      {guideTab === 'gstin' && (
+        <div className="stack">
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <span className="status-badge">
+              {status?.gstincheck_api_key_configured
+                ? `✅ Company Key Active (${status.gstincheck_api_key_masked})`
+                : status?.platform_gstincheck_configured
+                  ? '✅ Platform Key Active'
+                  : 'ℹ️ Checksum + State Mode (No API Key)'}
+            </span>
+          </div>
+
+          <div className="ppt-guide" role="region" aria-label="GSTIN Lookup Interactive Presentation">
+            <div className="ppt-guide__topbar">
+              <span className="eyebrow" style={{ margin: 0 }}>
+                Slide {gstSlideIdx + 1} of 4 · GSTIN Auto-Lookup Deck
+              </span>
+              <div className="ppt-guide__dots" role="tablist" aria-label="GSTIN guide slides">
+                {[0, 1, 2, 3].map((idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    role="tab"
+                    aria-selected={gstSlideIdx === idx}
+                    aria-label={`Slide ${idx + 1}`}
+                    className={`ppt-guide__dot${gstSlideIdx === idx ? ' ppt-guide__dot--active' : ''}`}
+                    onClick={() => setGstSlideIdx(idx)}
+                  />
+                ))}
+              </div>
+            </div>
+
+            {gstSlideIdx === 0 && (
+              <div className="ppt-guide__stage">
+                <div className="stack" style={{ gap: '8px' }}>
+                  <h4 style={{ margin: 0 }}>Step 1: Get Your GSTINCheck API Key</h4>
+                  <p className="section-copy" style={{ margin: 0 }}>
+                    Register at <strong>gstincheck.co.in</strong> with your business email. You get{' '}
+                    <strong>20 free GSTIN lookups</strong> immediately to test, and pay-as-you-go packs start at ₹0.60–₹0.80/lookup.
+                  </p>
+                  <div className="button-row">
+                    <a className="button button--primary button--small" href="https://gstincheck.co.in" target="_blank" rel="noreferrer">
+                      Open gstincheck.co.in ↗
+                    </a>
+                    <button type="button" className="button button--ghost button--small" onClick={() => setGstSlideIdx(1)}>
+                      Next Step →
+                    </button>
+                  </div>
+                </div>
+                <div className="ppt-guide__visual" aria-hidden="true">
+                  <div className="ppt-guide__mock-bar">
+                    <span>🌐 https://gstincheck.co.in</span>
+                    <span className="ppt-guide__mock-pill" style={{ marginLeft: 'auto' }}>20 Free Credits</span>
+                  </div>
+                  <div className="ppt-guide__mock-card">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong>Your API Key</strong>
+                      <span className="ppt-guide__mock-pill">Active</span>
+                    </div>
+                    <code style={{ fontSize: '0.78rem', opacity: 0.85 }}>gk_live_98a7c4•••e31f20</code>
+                    <span className="table-subtext">Copy this key for Step 2 →</span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {gstSlideIdx === 1 && (
+              <div className="ppt-guide__stage">
+                <div className="stack" style={{ gap: '8px' }}>
+                  <h4 style={{ margin: 0 }}>Step 2: Connect Key to Your Company</h4>
+                  <p className="section-copy" style={{ margin: 0 }}>
+                    Paste your key in the field below and click <strong>Save API Key</strong>. Your key is stored privately for this company only — never shared with other tenants.
+                  </p>
+                  <div className="button-row">
+                    <button
+                      type="button"
+                      className="button button--secondary button--small"
+                      onClick={() => document.getElementById('byo-gstincheck-key')?.focus()}
+                    >
+                      Paste Key Below ↓
+                    </button>
+                  </div>
+                </div>
+                <div className="ppt-guide__visual" aria-hidden="true">
+                  <div className="ppt-guide__mock-bar">
+                    <span>🔐 GlyteTech Company Vault</span>
+                    <span className="ppt-guide__mock-pill" style={{ marginLeft: 'auto' }}>Tenant-Scoped</span>
+                  </div>
+                  <div className="ppt-guide__mock-card">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <svg width="36" height="36" viewBox="0 0 36 36" fill="none">
+                        <rect x="3" y="3" width="30" height="30" rx="8" stroke="currentColor" strokeWidth="1.8" opacity="0.45" />
+                        <path d="M12 18l4 4 8-8" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                      <div>
+                        <strong>Per-Company Key Resolution</strong>
+                        <div className="table-subtext">1. Company Key → 2. Platform Key → 3. Checksum</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {gstSlideIdx === 2 && (
+              <div className="ppt-guide__stage">
+                <div className="stack" style={{ gap: '8px' }}>
+                  <h4 style={{ margin: 0 }}>Step 3: 1-Click Auto-Fill Everywhere</h4>
+                  <p className="section-copy" style={{ margin: 0 }}>
+                    Paste any 15-character GSTIN inside <strong>Invoice / Purchase Composer</strong>, <strong>Quick Create Party</strong>, <strong>Company Profile</strong>, or <strong>Admin</strong> — Trade Name, Legal Name, Address, PAN, and State populate automatically.
+                  </p>
+                </div>
+                <div className="ppt-guide__visual" aria-hidden="true">
+                  <div className="ppt-guide__mock-bar">
+                    <span>🧾 Sales / Purchase Composer</span>
+                    <span className="ppt-guide__mock-pill" style={{ marginLeft: 'auto' }}>Auto-Filled</span>
+                  </div>
+                  <div className="ppt-guide__mock-card">
+                    <div><strong>Search:</strong> <code>27AABCU9603R1ZV</code></div>
+                    <div className="ppt-guide__mock-pill" style={{ justifySelf: 'start' }}>+ Create party from GSTIN</div>
+                    <div className="table-subtext">→ SH ENTERPRISES · Mumbai, Maharashtra (27)</div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {gstSlideIdx === 3 && (
+              <div className="ppt-guide__stage">
+                <div className="stack" style={{ gap: '8px' }}>
+                  <h4 style={{ margin: 0 }}>Step 4: Verify Live Below</h4>
+                  <p className="section-copy" style={{ margin: 0 }}>
+                    Once saved, enter any valid 15-digit GSTIN in <strong>Test Live GSTIN Lookup</strong> below to confirm live portal Trade Name &amp; Address retrieval.
+                  </p>
+                  <div className="button-row">
+                    <button
+                      type="button"
+                      className="button button--primary button--small"
+                      onClick={() => document.getElementById('test-gstin-input')?.focus()}
+                    >
+                      Run Live Test ↓
+                    </button>
+                  </div>
+                </div>
+                <div className="ppt-guide__visual" aria-hidden="true">
+                  <div className="ppt-guide__mock-bar">
+                    <span>✅ Live Lookup Verification</span>
+                    <span className="ppt-guide__mock-pill" style={{ marginLeft: 'auto' }}>gst_portal</span>
+                  </div>
+                  <div className="ppt-guide__mock-card">
+                    <div><strong>Trade Name:</strong> ACME TRADERS PVT LTD</div>
+                    <div><strong>Address:</strong> Plot 14, MIDC, Pune - 411018</div>
+                    <div><strong>State:</strong> Maharashtra (27) · <strong>PAN:</strong> AABCU9603R</div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="ppt-guide__footer">
+              <button
+                type="button"
+                className="button button--ghost button--small"
+                disabled={gstSlideIdx === 0}
+                onClick={() => setGstSlideIdx((i) => Math.max(0, i - 1))}
+              >
+                ← Previous
+              </button>
+              <span className="table-subtext">
+                {['Get API Key', 'Save to Company', 'Auto-Fill Anywhere', 'Verify Live'][gstSlideIdx]}
+              </span>
+              <button
+                type="button"
+                className="button button--secondary button--small"
+                disabled={gstSlideIdx === 3}
+                onClick={() => setGstSlideIdx((i) => Math.min(3, i + 1))}
+              >
+                Next →
+              </button>
+            </div>
+          </div>
+
+          <div className="field-grid">
+            <div className="field field--full">
+              <label htmlFor="byo-gstincheck-key">Your GSTINCheck API Key</label>
+              <div className="button-row">
+                <input
+                  id="byo-gstincheck-key"
+                  type="password"
+                  className="input"
+                  style={{ flex: 1 }}
+                  value={gstApiKey}
+                  onChange={(e) => setGstApiKey(e.target.value)}
+                  placeholder={status?.gstincheck_api_key_configured ? `Configured (${status.gstincheck_api_key_masked}) — enter new key to replace` : 'Paste your gstincheck.co.in API key…'}
+                />
+                <button
+                  type="button"
+                  className="button button--primary button--small"
+                  disabled={saving || !gstApiKey.trim()}
+                  onClick={() => void handleSaveGstKey(false)}
+                >
+                  {saving ? 'Saving…' : 'Save API Key'}
+                </button>
+                {status?.gstincheck_api_key_configured && (
+                  <button
+                    type="button"
+                    className="button button--ghost button--small button--danger-text"
+                    disabled={saving}
+                    onClick={() => void handleSaveGstKey(true)}
+                  >
+                    Remove Key
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="field field--full">
+              <label htmlFor="test-gstin-input">Test Live GSTIN Lookup</label>
+              <div className="button-row">
+                <input
+                  id="test-gstin-input"
+                  className="input"
+                  style={{ flex: 1 }}
+                  value={testGstin}
+                  onChange={(e) => setTestGstin(e.target.value.toUpperCase())}
+                  placeholder="Enter 15-char GSTIN to test (e.g. 27AABCU9603R1ZV)"
+                />
+                <button
+                  type="button"
+                  className="button button--secondary button--small"
+                  disabled={testingGst || testGstin.trim().length !== 15}
+                  onClick={() => void handleTestGstLookup()}
+                >
+                  {testingGst ? 'Testing…' : 'Test Lookup'}
+                </button>
+              </div>
+              {testResult && (
+                <div className="summary-box stack" style={{ marginTop: '8px', padding: '10px', gap: '4px', fontSize: '0.86rem' }}>
+                  <div><strong>Source:</strong> {testResult.source === 'gst_portal' ? '🌐 Live GST Portal' : '🔢 Offline Checksum & State'}</div>
+                  <div><strong>Trade Name:</strong> {testResult.trade_name || '— (requires API key for portal name)'}</div>
+                  <div><strong>Legal Name:</strong> {testResult.legal_name || '—'}</div>
+                  <div><strong>Address:</strong> {testResult.address || '—'}</div>
+                  <div><strong>State:</strong> {testResult.state_name} ({testResult.state_code}) · <strong>PAN:</strong> {testResult.pan}</div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {guideTab === 'eway' && (
+        <form className="stack" onSubmit={handleSaveEwayGsp}>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <span className="status-badge">
+              {status?.eway_gsp_configured
+                ? `✅ GSP Configured (${status.eway_gsp_provider || 'Custom'})`
+                : '📄 NIC JSON Export Mode (No GSP Key Required)'}
+            </span>
+          </div>
+
+          <div className="ppt-guide" role="region" aria-label="E-Way Bill Interactive Presentation">
+            <div className="ppt-guide__topbar">
+              <span className="eyebrow" style={{ margin: 0 }}>
+                Slide {ewaySlideIdx + 1} of 3 · E-Way Bill Setup Deck
+              </span>
+              <div className="ppt-guide__dots" role="tablist" aria-label="E-Way Bill guide slides">
+                {[0, 1, 2].map((idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    role="tab"
+                    aria-selected={ewaySlideIdx === idx}
+                    aria-label={`E-Way Slide ${idx + 1}`}
+                    className={`ppt-guide__dot${ewaySlideIdx === idx ? ' ppt-guide__dot--active' : ''}`}
+                    onClick={() => setEwaySlideIdx(idx)}
+                  />
+                ))}
+              </div>
+            </div>
+
+            {ewaySlideIdx === 0 && (
+              <div className="ppt-guide__stage">
+                <div className="stack" style={{ gap: '8px' }}>
+                  <h4 style={{ margin: 0 }}>Option A: Built-In NIC JSON Mode (Free)</h4>
+                  <p className="section-copy" style={{ margin: 0 }}>
+                    No API key needed! Open any Invoice or Delivery Challan → click <strong>E-Way Bill</strong> → download the official NIC-ready JSON and bulk-upload on <strong>ewaybillgst.gov.in</strong>.
+                  </p>
+                  <div className="button-row">
+                    <a className="button button--secondary button--small" href="https://ewaybillgst.gov.in" target="_blank" rel="noreferrer">
+                      Open NIC E-Way Portal ↗
+                    </a>
+                  </div>
+                </div>
+                <div className="ppt-guide__visual" aria-hidden="true">
+                  <div className="ppt-guide__mock-bar">
+                    <span>📄 Invoice / Challan → E-Way JSON</span>
+                    <span className="ppt-guide__mock-pill" style={{ marginLeft: 'auto' }}>No Key Needed</span>
+                  </div>
+                  <div className="ppt-guide__mock-card">
+                    <div><strong>1. Precheck:</strong> HSN, Pin Code, Transport Mode</div>
+                    <div><strong>2. Export:</strong> <code>eway_INV-2026-002.json</code></div>
+                    <div className="table-subtext">Upload directly on NIC Portal → Get 12-digit EWB #</div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {ewaySlideIdx === 1 && (
+              <div className="ppt-guide__stage">
+                <div className="stack" style={{ gap: '8px' }}>
+                  <h4 style={{ margin: 0 }}>Option B: Direct GSP API Credentials</h4>
+                  <p className="section-copy" style={{ margin: 0 }}>
+                    Using ClearTax, MastersIndia, or NIC Direct API? Register an API sub-user on the E-Way portal and save your Provider, Portal Username, Client ID, and Secret below.
+                  </p>
+                </div>
+                <div className="ppt-guide__visual" aria-hidden="true">
+                  <div className="ppt-guide__mock-bar">
+                    <span>🚚 GSP Gateway Connection</span>
+                    <span className="ppt-guide__mock-pill" style={{ marginLeft: 'auto' }}>Encrypted</span>
+                  </div>
+                  <div className="ppt-guide__mock-card">
+                    <div><strong>Provider:</strong> NIC Direct / ClearTax / MastersIndia</div>
+                    <div><strong>Auth:</strong> Client ID + Client Secret + API User</div>
+                    <div className="table-subtext">Stored privately per company</div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {ewaySlideIdx === 2 && (
+              <div className="ppt-guide__stage">
+                <div className="stack" style={{ gap: '8px' }}>
+                  <h4 style={{ margin: 0 }}>Step 3: Thresholds &amp; Transporter Masters</h4>
+                  <p className="section-copy" style={{ margin: 0 }}>
+                    Configure your ₹50,000 Intra-State / Inter-State thresholds above and save frequent Transporters inside any Invoice E-Way modal for 1-click dispatch.
+                  </p>
+                </div>
+                <div className="ppt-guide__visual" aria-hidden="true">
+                  <div className="ppt-guide__mock-bar">
+                    <span>⚖️ Rule 138 Guidance</span>
+                    <span className="ppt-guide__mock-pill" style={{ marginLeft: 'auto' }}>Active</span>
+                  </div>
+                  <div className="ppt-guide__mock-card">
+                    <div><strong>Local Limit:</strong> ₹50,000 · <strong>Interstate:</strong> ₹50,000</div>
+                    <div className="table-subtext">Auto-prompts when bill total crosses threshold</div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="ppt-guide__footer">
+              <button
+                type="button"
+                className="button button--ghost button--small"
+                disabled={ewaySlideIdx === 0}
+                onClick={() => setEwaySlideIdx((i) => Math.max(0, i - 1))}
+              >
+                ← Previous
+              </button>
+              <span className="table-subtext">
+                {['NIC JSON Mode', 'Direct GSP Setup', 'Thresholds & Dispatch'][ewaySlideIdx]}
+              </span>
+              <button
+                type="button"
+                className="button button--secondary button--small"
+                disabled={ewaySlideIdx === 2}
+                onClick={() => setEwaySlideIdx((i) => Math.min(2, i + 1))}
+              >
+                Next →
+              </button>
+            </div>
+          </div>
+
+          <div className="field-grid">
+            <div className="field">
+              <label htmlFor="eway-gsp-provider">GSP Provider</label>
+              <select
+                id="eway-gsp-provider"
+                className="select"
+                value={gspProvider}
+                onChange={(e) => setGspProvider(e.target.value)}
+              >
+                <option value="">NIC JSON Export Only</option>
+                <option value="nic_direct">NIC E-Way Bill Portal (Direct)</option>
+                <option value="cleartax">ClearTax GSP</option>
+                <option value="mastersindia">MastersIndia GSP</option>
+                <option value="custom">Custom GSP</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="eway-portal-user">E-Way Portal API Username</label>
+              <input
+                id="eway-portal-user"
+                className="input"
+                value={portalUser}
+                onChange={(e) => setPortalUser(e.target.value)}
+                placeholder="e.g. API_USER_27..."
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="eway-client-id">GSP Client ID</label>
+              <input
+                id="eway-client-id"
+                className="input"
+                value={gspClientId}
+                onChange={(e) => setGspClientId(e.target.value)}
+                placeholder={status?.eway_gsp_client_id_masked ? `Configured (${status.eway_gsp_client_id_masked})` : 'Enter GSP Client ID'}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="eway-client-secret">GSP Client Secret</label>
+              <input
+                id="eway-client-secret"
+                type="password"
+                className="input"
+                value={gspClientSecret}
+                onChange={(e) => setGspClientSecret(e.target.value)}
+                placeholder={status?.eway_gsp_client_secret_configured ? 'Configured (enter new secret to replace)' : 'Enter GSP Client Secret'}
+              />
+            </div>
+          </div>
+
+          <div className="form-action-bar">
+            <button type="submit" className="button button--primary button--small" disabled={saving}>
+              {saving ? 'Saving…' : 'Save E-Way GSP Credentials'}
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // CompanyPage
 // ---------------------------------------------------------------------------
@@ -759,6 +1329,39 @@ export default function CompanyPage() {
   const gstInputRef = useRef<HTMLInputElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const addressInputRef = useRef<HTMLTextAreaElement>(null);
+  const [companyGstLookupNote, setCompanyGstLookupNote] = useState('');
+  const [companyGstLookupLoading, setCompanyGstLookupLoading] = useState(false);
+  const [lastCompanyGstLookup, setLastCompanyGstLookup] = useState('');
+
+  const runCompanyGstinLookup = async (rawGst: string) => {
+    const normalized = rawGst.trim().toUpperCase();
+    if (!normalized || normalized.length !== GSTIN_LENGTH || gstinError(normalized) || normalized === lastCompanyGstLookup) {
+      return;
+    }
+    try {
+      setCompanyGstLookupLoading(true);
+      setLastCompanyGstLookup(normalized);
+      const res = await api.get<{ trade_name?: string | null; legal_name?: string | null; address?: string | null; pan?: string | null; state_name?: string | null }>(`/ledgers/gstin-lookup/${encodeURIComponent(normalized)}`);
+      const d = res.data;
+      const fetchedName = (d.trade_name || d.legal_name || '').trim();
+      const fetchedAddr = (d.address || '').trim();
+      setForm((cur) => ({
+        ...cur,
+        name: cur.name.trim() ? cur.name : fetchedName,
+        address: cur.address.trim() ? cur.address : fetchedAddr,
+        pan: cur.pan?.trim() ? cur.pan : (d.pan || '').trim(),
+      }));
+      if (fetchedName) {
+        setCompanyGstLookupNote(`Fetched from GST Portal: ${fetchedName}${d.state_name ? ` (${d.state_name})` : ''}`);
+      } else if (d.state_name) {
+        setCompanyGstLookupNote(`Valid GSTIN · State: ${d.state_name} · PAN: ${d.pan || normalized.slice(2, 12)}`);
+      }
+    } catch {
+      setCompanyGstLookupNote('');
+    } finally {
+      setCompanyGstLookupLoading(false);
+    }
+  };
   const [missingFields, setMissingFields] = useState<MissingCompanyFields>({});
   // What the server holds, to tell unsaved edits apart. Null until a profile loads.
   const [savedForm, setSavedForm] = useState<CompanyProfileUpdate | null>(null);
@@ -774,6 +1377,7 @@ export default function CompanyPage() {
     gst: '',
     pan: '',
     tan: '',
+    cin: '',
     enable_purchase_tds: false,
     phone_number: '',
     currency_code: 'INR',
@@ -803,6 +1407,8 @@ export default function CompanyPage() {
   const [signatureUrl, setSignatureUrl] = useState<string | null>(null);
   const [pdfTemplate, setPdfTemplate] = useState<PdfTemplate>('classic_gst');
   const [pdfAccentColor, setPdfAccentColor] = useState<string>(DEFAULT_PDF_ACCENT);
+  const [pdfCustomConfig, setPdfCustomConfig] = useState<Record<string, unknown> | null>(null);
+  const [allowGlyteTechTemplates, setAllowGlyteTechTemplates] = useState(false);
   const [activeTab, setActiveTab] = useState<'general' | 'branding' | 'bank' | 'terms'>('general');
   const [additionalInfo, setAdditionalInfo] = useState('');
   const [loading, setLoading] = useState(true);
@@ -848,6 +1454,7 @@ export default function CompanyPage() {
         gst: data.gst || '',
         pan: data.pan || (data.gst ? data.gst.slice(2, 12) : ''),
         tan: data.tan || '',
+        cin: data.cin || '',
         enable_purchase_tds: data.enable_purchase_tds || false,
         phone_number: data.phone_number || '',
         currency_code: companyFormCurrency(data.currency_code),
@@ -878,8 +1485,16 @@ export default function CompanyPage() {
       } else {
         setSignatureUrl(null);
       }
-      setPdfTemplate(data.pdf_template || 'classic_gst');
+      const allowedGlyte = Boolean(data.allow_glytetech_templates);
+      const rawTpl = data.pdf_template || 'classic_gst';
+      const safeTpl =
+        !allowedGlyte && (rawTpl === 'glytetech_innovations' || rawTpl === 'glytetech_blue')
+          ? 'classic_gst'
+          : rawTpl;
+      setPdfTemplate(safeTpl);
       setPdfAccentColor(data.pdf_accent_color || DEFAULT_PDF_ACCENT);
+      setPdfCustomConfig((data as { pdf_custom_config?: Record<string, unknown> | null }).pdf_custom_config ?? null);
+      setAllowGlyteTechTemplates(allowedGlyte);
     } catch (err) {
       if (axios.isAxiosError(err) && err.response?.status === 409 && getApiErrorCode(err) === 'company_required') {
         setNoCompany(true);
@@ -994,6 +1609,7 @@ export default function CompanyPage() {
       gst: normalizeGstinInput(form.gst),
       pan: (form.pan || '').trim().toUpperCase(),
       tan: (form.tan || '').trim().toUpperCase(),
+      cin: (form.cin || '').trim().toUpperCase() || undefined,
       // Never send the setting on without a TAN: the server refuses that save.
       enable_purchase_tds: purchaseTdsSetting(form.enable_purchase_tds, form.tan),
       phone_number: form.phone_number.trim(),
@@ -1290,12 +1906,15 @@ export default function CompanyPage() {
             signatureUrl={signatureUrl}
             template={pdfTemplate}
             accentColor={pdfAccentColor}
+            customConfig={pdfCustomConfig}
+            allowGlyteTechTemplates={allowGlyteTechTemplates}
             onTemplateChange={setPdfTemplate}
             onAccentChange={setPdfAccentColor}
-            onSaveTemplate={async (tpl, color) => {
+            onSaveTemplate={async (tpl, color, customCfg) => {
               await updateCompanyTemplate({
                 pdf_template: tpl,
                 pdf_accent_color: color,
+                ...(customCfg ? { pdf_custom_config: customCfg as unknown as Record<string, unknown> } : {}),
               });
               await loadCompanyProfile();
               await queryClient.invalidateQueries({ queryKey: ['company'] });
@@ -1390,13 +2009,20 @@ export default function CompanyPage() {
                     onValueChange={(gst) => {
                       setIdentityErrors((current) => ({ ...current, gst: undefined }));
                       setForm((current) => ({ ...current, gst }));
+                      if (gst.trim().length === GSTIN_LENGTH && !gstinError(gst)) {
+                        void runCompanyGstinLookup(gst);
+                      } else {
+                        setCompanyGstLookupNote('');
+                      }
                     }}
                     onBlur={() => setGstTouched(true)}
                     autoCapitalize="characters"
                     aria-invalid={gstError ? true : undefined}
                     aria-describedby={gstError ? 'company-gst-error' : undefined}
                   />
-                  <small className="field-hint">Format: 27ABCDE1234F1Z0</small>
+                  <small className="field-hint">
+                    {companyGstLookupLoading ? 'Fetching GSTIN details…' : companyGstLookupNote || 'Format: 27ABCDE1234F1Z0'}
+                  </small>
                   {gstError ? <p className="field-error" id="company-gst-error" role="alert">{gstError}</p> : null}
                 </div>
 
@@ -1438,6 +2064,21 @@ export default function CompanyPage() {
                     aria-describedby={identityErrors.tan ? 'company-tan-error' : undefined}
                   />
                   {identityErrors.tan ? <p className="field-error" id="company-tan-error" role="alert">{identityErrors.tan}</p> : null}
+                </div>
+
+                <div className="field">
+                  <label htmlFor="company-cin">CIN / Pvt Ltd Registration No. (Optional)</label>
+                  <input
+                    id="company-cin"
+                    className="input"
+                    value={form.cin || ''}
+                    onChange={(event) => {
+                      const cin = event.target.value.toUpperCase();
+                      setForm((current) => ({ ...current, cin }));
+                    }}
+                    placeholder="U12345MH2020PTC123456"
+                    maxLength={32}
+                  />
                 </div>
 
                 <div className="field field--full">
@@ -1677,6 +2318,9 @@ export default function CompanyPage() {
             onChange={(patch) => setForm((current) => ({ ...current, ...patch }))}
           />
         )}
+
+        {/* Interactive GSTIN Lookup & E-Way Bill GSP Guide */}
+        {!loading && <GstEwayIntegrationsCard />}
       </section>
 
       {/* -------- Terms & Series Tab -------- */}

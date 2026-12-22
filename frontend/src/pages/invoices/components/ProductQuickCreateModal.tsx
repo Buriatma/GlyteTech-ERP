@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import ModalCloseButton from '../../../components/ModalCloseButton';
 import HsnLookupField from '../../../components/HsnLookupField';
+import { searchHsnCodes } from '../../../utils/hsnCodes';
 import { useQueryClient } from '@tanstack/react-query';
 import api, { getApiErrorMessage } from '../../../api/client';
 import { useEscapeClose } from '../../../hooks/useEscapeClose';
@@ -29,6 +30,9 @@ type ProductQuickCreateModalProps = {
    * whose first counted product with 0 in stock would refuse the first invoice.
    */
   countsStockByDefault: boolean;
+  open?: boolean;
+  onClose?: () => void;
+  onCreated?: (product: Product) => void;
 };
 
 const UNIT_OPTIONS = ['Pieces', 'Kg', 'g', 'm', 'l', 'Ounce'];
@@ -61,10 +65,12 @@ function createInitialProductForm(countsStock: boolean): ProductFormState {
   return { name: '', sku: '', hsn_sac: '', price: '', gst_rate: '', unit: 'Pieces', allow_decimal: false, maintain_inventory: countsStock, track_serials: false, initial_quantity: '' };
 }
 
-export default function ProductQuickCreateModal({ countsStockByDefault }: ProductQuickCreateModalProps) {
+export default function ProductQuickCreateModal({ countsStockByDefault, open, onClose, onCreated }: ProductQuickCreateModalProps) {
   const queryClient = useQueryClient();
-  const showProductCreateModal = useInvoiceComposerStore((state) => state.showProductCreateModal);
-  const closeProductCreateModal = useInvoiceComposerStore((state) => state.closeProductCreateModal);
+  const storeShow = useInvoiceComposerStore((state) => state.showProductCreateModal);
+  const storeClose = useInvoiceComposerStore((state) => state.closeProductCreateModal);
+  const showProductCreateModal = open !== undefined ? open : storeShow;
+  const closeProductCreateModal = onClose ?? storeClose;
   const setFeedbackError = useInvoiceComposerStore((state) => state.setFeedbackError);
   const setFeedbackSuccess = useInvoiceComposerStore((state) => state.setFeedbackSuccess);
   const productCreateName = useInvoiceComposerStore((state) => state.productCreateName);
@@ -185,8 +191,12 @@ export default function ProductQuickCreateModal({ countsStockByDefault }: Produc
       setProductForm(createInitialProductForm(countsStockByDefault));
       closeProductCreateModal();
       const notes = [created.data.hsn_warning, noOpeningStock ? NO_STOCK_SAVED_NOTE : null].filter(Boolean);
-      setCreatedProduct(created.data);
-      setFeedbackSuccess(`Product created and added to the invoice.${notes.length ? ` ${notes.join(' ')}` : ''}`);
+      if (onCreated) {
+        onCreated(created.data);
+      } else {
+        setCreatedProduct(created.data);
+      }
+      setFeedbackSuccess(`Product created and added.${notes.length ? ` ${notes.join(' ')}` : ''}`);
       await queryClient.invalidateQueries({ queryKey: invoiceQueryKeys.all });
       await queryClient.invalidateQueries({ queryKey: invoiceQueryKeys.products });
     } catch (err) {
@@ -268,15 +278,29 @@ export default function ProductQuickCreateModal({ countsStockByDefault }: Produc
               id="modal-product-hsn-sac"
               className="input"
               value={productForm.hsn_sac}
-              onChange={(event) => setProductForm((current) => ({ ...current, hsn_sac: event.target.value }))}
+              onChange={(event) => {
+                const val = event.target.value;
+                const exact = val.trim().length >= 4 ? searchHsnCodes(val.trim()).find((c) => c.code === val.trim()) : undefined;
+                setProductForm((current) => ({
+                  ...current,
+                  hsn_sac: val,
+                  gst_rate: exact && current.gst_rate === '' ? String(exact.gstRate) : current.gst_rate,
+                }));
+              }}
               placeholder="8471 or 9983"
             />
+            {productForm.hsn_sac.trim().length >= 4 ? (() => {
+              const exact = searchHsnCodes(productForm.hsn_sac.trim()).find((c) => c.code === productForm.hsn_sac.trim());
+              return exact ? (
+                <small className="field-hint">HSN {exact.code}: {exact.description} ({exact.gstRate}% GST)</small>
+              ) : null;
+            })() : null}
             <HsnLookupField
               onSelect={(entry) =>
                 setProductForm((current) => ({
                   ...current,
                   hsn_sac: entry.code,
-                  gst_rate: current.gst_rate === '' ? String(entry.gstRate) : current.gst_rate,
+                  gst_rate: String(entry.gstRate),
                 }))
               }
             />

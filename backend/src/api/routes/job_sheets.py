@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from src.api.deps import get_active_company, get_current_user, get_db
+from src.api.deps import get_tenant_db, get_active_company, get_current_user, get_db
 from src.models.company import CompanyProfile
 from src.models.inventory import Inventory
 from src.models.job_sheet import JobSheet
@@ -111,7 +111,7 @@ def _adjust_job_sheet_stock(
 def list_job_sheets(
     status: str | None = Query(default=None),
     search: str | None = Query(default=None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     company: CompanyProfile = Depends(get_active_company),
 ):
@@ -135,7 +135,7 @@ def list_job_sheets(
 @router.post("/", response_model=JobSheetOut, status_code=201)
 def create_job_sheet(
     payload: JobSheetIn,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     company: CompanyProfile = Depends(get_active_company),
 ):
@@ -172,7 +172,7 @@ def create_job_sheet(
 def update_job_sheet(
     job_id: int,
     payload: JobSheetIn,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     company: CompanyProfile = Depends(get_active_company),
 ):
@@ -207,7 +207,7 @@ def update_job_sheet(
 @router.delete("/{job_id}", status_code=204)
 def delete_job_sheet(
     job_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     company: CompanyProfile = Depends(get_active_company),
 ):
@@ -222,7 +222,7 @@ def delete_job_sheet(
 @router.get("/{job_id}/pdf")
 def download_job_sheet_pdf(
     job_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     company: CompanyProfile = Depends(get_active_company),
 ):

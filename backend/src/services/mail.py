@@ -138,7 +138,8 @@ def _build_platform_message(
     someone else's domain. The name says whose document it is, and "via" keeps a
     company called "State Bank" from reading as the bank. Replies go to the company.
     """
-    if not settings.PLATFORM_SMTP_HOST:
+    cfg = platform_mail.get_effective_smtp_config()
+    if not cfg.configured:
         raise RuntimeError("Email sending is not available right now.")
     company = db.query(CompanyProfile).filter(CompanyProfile.id == company_id).first()
     if company is None:
@@ -153,7 +154,7 @@ def _build_platform_message(
             raise RuntimeError(f"{address} is not a valid email address.") from exc
 
     company_name = " ".join((company.name or "").split())
-    platform_name = settings.PLATFORM_SMTP_FROM_NAME
+    platform_name = cfg.from_name
     reply_to = None
     if company.email:
         # Free text on the company page. A typo there should cost the reply-to
@@ -167,7 +168,7 @@ def _build_platform_message(
         to=to,
         subject=subject,
         html_body=html_body,
-        from_email=settings.PLATFORM_SMTP_FROM_EMAIL or settings.PLATFORM_SMTP_USERNAME or "",
+        from_email=cfg.from_email or "",
         from_name=f"{company_name} via {platform_name}" if company_name else platform_name,
         attachments=attachments,
         cc=cc,
@@ -182,7 +183,7 @@ def _deliver_platform(msg: MIMEMultipart) -> None:
     try:
         platform_mail._deliver(msg)
     except Exception as exc:
-        logger.exception("Failed to send tenant email via %s", settings.PLATFORM_SMTP_HOST)
+        logger.exception("Failed to send tenant email via %s", platform_mail.get_effective_smtp_config().host)
         raise RuntimeError("The email could not be sent. Please try again later.") from exc
 
 
@@ -229,7 +230,7 @@ async def send_email(
         try:
             config = _get_active_smtp_config(db)
         except HTTPException:
-            if not settings.PLATFORM_SMTP_HOST:
+            if not platform_mail.is_configured():
                 raise
         if config is not None:
             msg = _build_message(

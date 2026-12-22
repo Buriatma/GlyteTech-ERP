@@ -17,6 +17,8 @@ export default function LoginPage() {
   const endedEmail = (location.state as { email?: unknown } | null)?.email;
   const [email, setEmail] = useState(typeof endedEmail === 'string' ? endedEmail : '');
   const [password, setPassword] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const [needsTotp, setNeedsTotp] = useState(false);
   const [searchParams] = useSearchParams();
   // The OAuth callback redirects here with ?error=<code>.
   const [error, setError] = useState(() => loginErrorMessage(searchParams.get('error')));
@@ -43,14 +45,20 @@ export default function LoginPage() {
       setError('');
       setSuccess('');
       setShowVerificationHelp(false);
-      await login(email, password);
+      await login(email, password, needsTotp ? totpCode : undefined);
       navigate(next, { replace: true });
     } catch (err) {
-      // A new account has no password until its email link is opened. The API
-      // deliberately returns the same error as a wrong password, so offer
-      // generic guidance without inferring whether this address has an account.
-      setShowVerificationHelp(true);
-      setError(authErrorMessage(err, 'Unable to sign in'));
+      const msg = authErrorMessage(err, 'Unable to sign in');
+      if (msg.toLowerCase().includes('two-factor') || msg.toLowerCase().includes('authenticator')) {
+        setNeedsTotp(true);
+        setShowVerificationHelp(false);
+      } else {
+        // A new account has no password until its email link is opened. The API
+        // deliberately returns the same error as a wrong password, so offer
+        // generic guidance without inferring whether this address has an account.
+        setShowVerificationHelp(true);
+      }
+      setError(msg);
     } finally {
       setSubmitting(false);
     }
@@ -117,6 +125,23 @@ export default function LoginPage() {
             autoFocus={email !== ''}
           />
         </div>
+
+        {needsTotp ? (
+          <div className="field--full">
+            <label htmlFor="totp-code">Authenticator Code (2FA)</label>
+            <input
+              id="totp-code"
+              className="input"
+              type="text"
+              inputMode="numeric"
+              maxLength={6}
+              placeholder="6-digit code"
+              value={totpCode}
+              onChange={(event) => setTotpCode(event.target.value)}
+              autoFocus
+            />
+          </div>
+        ) : null}
 
         <StatusToasts error={error} success={success} onClearError={() => setError('')} onClearSuccess={() => setSuccess('')} />
 

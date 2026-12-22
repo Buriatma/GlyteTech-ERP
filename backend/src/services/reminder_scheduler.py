@@ -159,7 +159,12 @@ def _send_whatsapp_via_webhook(
 
     webhook = (settings_obj.whatsapp_webhook_url or "").strip()
     if not webhook:
-        return "whatsapp_ready", "WhatsApp message link generated (configure webhook URL for auto-push)", wa_url
+        from src.services.whatsapp_sender import send_company_whatsapp
+
+        ok, detail = send_company_whatsapp(settings_obj.company_id, phone, message)
+        if ok:
+            return "sent", detail, wa_url
+        return "whatsapp_ready", "WhatsApp message link generated (connect Baileys QR or webhook for auto-push)", wa_url
 
     headers = {"Content-Type": "application/json"}
     token = (settings_obj.whatsapp_api_token or "").strip()

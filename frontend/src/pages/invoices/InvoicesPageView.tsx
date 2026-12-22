@@ -51,6 +51,7 @@ import {
   type ComposerVoucherType,
 } from '../../utils/quotationDraft';
 import { invoiceQueryKeys } from '../../features/invoices/queryKeys';
+import { isConcurrencyConflictError } from '../../utils/invoiceDraftStorage';
 import { missingQuantity, readStockShortage } from '../../features/invoices/stockShortage';
 import { useFirstInvoiceTourStore } from '../../store/useFirstInvoiceTourStore';
 import ComposerNextStep from '../../components/ComposerNextStep';
@@ -210,6 +211,9 @@ export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?
   const [serialBlockIds, setSerialBlockIds] = useState<number[]>([]);
   const [scanTargetItemId, setScanTargetItemId] = useState<number | null>(null);
   const [editingInvoiceId, setEditingInvoiceId] = useState<number | null>(null);
+  const [editingInvoiceStatus, setEditingInvoiceStatus] = useState<string | null>(null);
+  const submitAsDraftRef = useRef(false);
+  const [editingInvoiceVersion, setEditingInvoiceVersion] = useState<number | null>(null);
   const [editingInvoiceNumber, setEditingInvoiceNumber] = useState<string | null>(null);
   /** Products the invoice being edited billed without serials (#1104). Read only while editing. */
   const [editUnserialedProductIds, setEditUnserialedProductIds] = useState<number[]>([]);
@@ -480,6 +484,15 @@ export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?
       });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
+
+  // Refresh ledgers list whenever a party is created inline (e.g. from LedgerCombobox GSTIN lookup)
+  useEffect(() => {
+    const onLedgerCreated = () => {
+      void queryClient.invalidateQueries({ queryKey: invoiceQueryKeys.all });
+    };
+    window.addEventListener('glyte:ledger-created', onLedgerCreated);
+    return () => window.removeEventListener('glyte:ledger-created', onLedgerCreated);
+  }, [queryClient]);
 
   // Handle ?from_challan=<id> — convert a delivery challan through this same composer
   useEffect(() => {
@@ -1064,6 +1077,8 @@ export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?
     setTcsHadSaved(false);
     setTcsNotice('');
     setStockShortage(null);
+    setEditingInvoiceStatus(null);
+    submitAsDraftRef.current = false;
     setPaymentMode('cash');
     setPaymentReference('');
     setSelectedPaymentAccountId(String(defaultPaymentAccountId(companyAccounts) ?? ''));
@@ -1234,6 +1249,10 @@ export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?
     try {
       startConverting(await fetchConversionDraft(quotationId));
     } catch (err) {
+      if (isConcurrencyConflictError(err)) {
+        setError('Conflict: this invoice was modified in another tab or by another user. Reload the invoice before saving again.');
+        return;
+      }
       setError(getApiErrorMessage(err, 'Unable to load this document for conversion.'));
     }
   }
@@ -1282,6 +1301,10 @@ export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?
     try {
       startConvertingChallan(await fetchChallanConversionDraft(challanId));
     } catch (err) {
+      if (isConcurrencyConflictError(err)) {
+        setError('Conflict: this invoice was modified in another tab or by another user. Reload the invoice before saving again.');
+        return;
+      }
       setError(getApiErrorMessage(err, 'Unable to load this delivery challan for conversion.'));
     }
   }
@@ -1327,6 +1350,10 @@ export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?
       clearQuotationParams();
       await queryClient.invalidateQueries({ queryKey: quotationQueryKeys.all });
     } catch (err) {
+      if (isConcurrencyConflictError(err)) {
+        setError('Conflict: this invoice was modified in another tab or by another user. Reload the invoice before saving again.');
+        return;
+      }
       setError(getApiErrorMessage(err, `Unable to save this ${composerDocumentName(voucherType)}`));
     } finally {
       setSubmitting(false);
@@ -1347,6 +1374,8 @@ export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?
     setError('');
     setSuccess('');
     setEditingInvoiceId(invoice.id);
+    setEditingInvoiceStatus(invoice.status);
+    setEditingInvoiceVersion((invoice as Invoice & { version?: number }).version ?? null);
     setEditingInvoiceNumber(invoice.invoice_number);
     setChallanConversion(null);
     setChallanConversionOutOfDate(false);
@@ -1520,6 +1549,10 @@ export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?
         setSuccess('Payment voucher created successfully.');
         resetInvoiceForm();
       } catch (err) {
+      if (isConcurrencyConflictError(err)) {
+        setError('Conflict: this invoice was modified in another tab or by another user. Reload the invoice before saving again.');
+        return;
+      }
         setError(getApiErrorMessage(err, 'Unable to create payment voucher'));
       } finally {
         setSubmitting(false);
@@ -1543,6 +1576,8 @@ export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?
       setSuccess('');
       setStockShortage(null);
 
+      const isDraftSubmit = submitAsDraftRef.current;
+      submitAsDraftRef.current = false;
       const payload: InvoiceCreate = {
         ledger_id: Number(selectedLedgerId),
         voucher_type: voucherType as InvoiceCreate['voucher_type'],
@@ -1552,6 +1587,7 @@ export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?
         reference_notes: isSaleLike ? (referenceNotes.trim() || null) : null,
         tax_inclusive: taxInclusive,
         apply_round_off: applyRoundOff,
+        is_draft: isDraftSubmit,
         discount_type: invoiceDiscountType || null,
         discount_value: invoiceDiscountValue ? Number(invoiceDiscountValue) : null,
         discount_mode: discountMode,
@@ -1576,7 +1612,10 @@ export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?
       };
 
       if (editingInvoiceId) {
-        const res = await api.put<Invoice>(`/invoices/${editingInvoiceId}`, payload);
+        const res = await api.put<Invoice>(`/invoices/${editingInvoiceId}`, {
+          ...payload,
+          ...(editingInvoiceVersion !== null ? { expected_version: editingInvoiceVersion } : {}),
+        });
         setSuccess(invoiceToastMessage({
           action: 'edit',
           voucherType: voucherType === 'purchase' ? 'purchase' : 'sales',
@@ -1630,6 +1669,10 @@ export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?
       resetInvoiceForm();
       await refreshInvoicesAfterMutation();
     } catch (err) {
+      if (isConcurrencyConflictError(err)) {
+        setError('Conflict: this invoice was modified in another tab or by another user. Reload the invoice before saving again.');
+        return;
+      }
       const challanAlreadyInvoicedError = challanConversion ? readChallanAlreadyInvoiced(err) : null;
       if (challanAlreadyInvoicedError) {
         /* In this order: resetting the form clears the banner. */
@@ -2108,18 +2151,17 @@ export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?
               ) : null}
 
               {isSaleLike ? (
-                <div className="field">
-                  <label htmlFor="invoice-reference-notes">Reference Notes</label>
-                  <input
+                <div className="field" style={{ gridColumn: '1 / -1' }}>
+                  <label htmlFor="invoice-reference-notes">Customer Note / Reference Notes</label>
+                  <RichTextEditor
                     id="invoice-reference-notes"
-                    className="input"
-                    type="text"
+                    label="Customer Note"
                     value={referenceNotes}
-                    onChange={(event) => setReferenceNotes(event.target.value)}
-                    placeholder="PO number or customer reference"
+                    onChange={setReferenceNotes}
+                    placeholder="Add a customer note, PO number, or delivery instructions…"
                   />
                   <p className="muted-text" style={{ marginBottom: 0 }}>
-                    Optional: include PO number or any customer-provided reference.
+                    Optional: formatted customer note or PO reference printed on the invoice, proforma, or quotation PDF.
                   </p>
                 </div>
               ) : null}
@@ -2777,9 +2819,34 @@ export default function InvoicesPage({ forcedVoucherType }: { forcedVoucherType?
                   {submitting ? 'Saving...' : `${editingQuotation ? 'Update' : 'Create'} ${documentName}`}
                 </button>
               ) : (
-                <button data-tour="create-invoice" className="button button--primary" disabled={submitting} title={editingInvoiceId ? 'Update invoice' : 'Create invoice'} aria-label={editingInvoiceId ? 'Update invoice' : 'Create invoice'}>
-                  {submitting ? (editingInvoiceId ? 'Updating invoice...' : 'Creating invoice...') : editingInvoiceId ? 'Update invoice' : 'Create invoice'}
-                </button>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  {(!editingInvoiceId || editingInvoiceStatus === 'draft') && !conversion && !challanConversion ? (
+                    <button
+                      type="submit"
+                      className="button button--secondary"
+                      disabled={submitting}
+                      onClick={() => { submitAsDraftRef.current = true; }}
+                      title="Save as draft without consuming invoice number or stock"
+                    >
+                      Save as Draft
+                    </button>
+                  ) : null}
+                  <button
+                    type="submit"
+                    data-tour="create-invoice"
+                    className="button button--primary"
+                    disabled={submitting}
+                    onClick={() => { submitAsDraftRef.current = false; }}
+                    title={editingInvoiceId ? (editingInvoiceStatus === 'draft' ? 'Finalize & Issue' : 'Update invoice') : 'Create invoice'}
+                    aria-label={editingInvoiceId ? (editingInvoiceStatus === 'draft' ? 'Finalize & Issue' : 'Update invoice') : 'Create invoice'}
+                  >
+                    {submitting
+                      ? (editingInvoiceId ? 'Saving...' : 'Creating invoice...')
+                      : editingInvoiceId
+                        ? (editingInvoiceStatus === 'draft' ? 'Finalize & Issue' : 'Update invoice')
+                        : 'Create invoice'}
+                  </button>
+                </div>
               )}
               </div>
             </div>

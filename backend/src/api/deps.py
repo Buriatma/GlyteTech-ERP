@@ -18,8 +18,10 @@ from src.services.company_access import (
     can_access_company,
     company_role,
     first_accessible_company,
+    has_platform_permission,
     is_platform_admin,
     legacy_default_company,
+    platform_role_for,
 )
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
@@ -195,7 +197,49 @@ def get_active_company(
     current_user: User = Depends(get_current_user),
     requested_company_id: int | None = Depends(get_requested_company_id),
 ) -> CompanyProfile:
+    if platform_role_for(current_user) is None:
+        from src.models.global_settings import GlobalSettings
+
+        gs = db.query(GlobalSettings).filter(GlobalSettings.id == 1).first()
+        if gs is not None and getattr(gs, "maintenance_mode", False):
+            raise HTTPException(
+                status_code=503,
+                detail=gs.maintenance_message or "GlyteTech-ERP is undergoing scheduled maintenance. Please try again shortly.",
+            )
     company = _resolve_active_company(request, db, current_user, requested_company_id)
+    if getattr(company, "is_suspended", False):
+        reason = f" Reason: {company.suspended_reason}" if company.suspended_reason else ""
+        raise HTTPException(
+            status_code=403,
+            detail=f"This business account has been suspended.{reason} Contact support.",
+        )
+    allowlist_raw = (getattr(company, "ip_allowlist", None) or "").strip()
+    if allowlist_raw and request is not None:
+        import ipaddress
+
+        xff = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        req_ip = xff or (request.client.host if request.client else "")
+        if req_ip and req_ip != "testclient":
+            entries = [e.strip() for e in allowlist_raw.split(",") if e.strip()]
+            allowed = False
+            try:
+                ip_obj = ipaddress.ip_address(req_ip)
+                for entry in entries:
+                    try:
+                        if ip_obj in ipaddress.ip_network(entry, strict=False):
+                            allowed = True
+                            break
+                    except ValueError:
+                        if req_ip == entry:
+                            allowed = True
+                            break
+            except ValueError:
+                allowed = req_ip in entries
+            if not allowed:
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"Access denied: IP {req_ip} is not in this company's IP allowlist.",
+                )
     return act_for_company(db, company, current_user)
 
 
@@ -325,24 +369,89 @@ def require_company_role(*roles: UserRole):
     return checker
 
 
-def require_platform_admin(*roles: UserRole):
-    """Guard a surface that spans every company: backups, SMTP, users, sync-all.
+def _check_platform_ip_allowlist(request: Request | None) -> None:
+    raw = (settings.PLATFORM_ADMIN_ALLOWED_IPS or "").strip()
+    if not raw or request is None:
+        return
+    allowed = {ip.strip() for ip in raw.split(",") if ip.strip()}
+    forwarded = request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    client_ip = forwarded or (request.client.host if request.client else "")
+    if client_ip not in allowed:
+        raise HTTPException(status_code=403, detail="Platform access restricted to allowlisted IPs")
 
-    Single tenant: the deployment is one customer's, so ``roles`` (the global
-    role check each route already had) still decides. Shared hosting: only the
-    operators listed in PLATFORM_ADMIN_EMAILS, whatever their role -- a tenant's
-    admin administers their company, not the platform.
-    """
-    def checker(current_user: User = Depends(get_current_user)):
-        if settings.is_shared_hosting:
-            if not is_platform_admin(current_user):
-                raise HTTPException(status_code=403, detail="Insufficient permissions")
+
+def require_platform_admin(*roles: UserRole):
+    """Guard a surface that spans every company: backups, SMTP, users, sync-all."""
+    def checker(request: Request, current_user: User = Depends(get_current_user)):
+        _check_platform_ip_allowlist(request)
+        if is_platform_admin(current_user):
             return current_user
+        if settings.is_shared_hosting:
+            raise HTTPException(status_code=403, detail="Insufficient permissions")
         if roles and current_user.role not in roles:
             raise HTTPException(status_code=403, detail="Insufficient permissions")
         return current_user
 
     return checker
+
+
+def require_platform_permission(permission: str):
+    """Guard a platform console endpoint by SaaS team role/permission + IP allowlist + rate limit."""
+    def checker(request: Request, current_user: User = Depends(get_current_user)):
+        from src.services.rate_limit import enforce_rate_limit
+
+        enforce_rate_limit(request, bucket="super_admin", limit=180, window_seconds=60)
+        _check_platform_ip_allowlist(request)
+        if platform_role_for(current_user) is None or not has_platform_permission(current_user, permission):
+            raise HTTPException(status_code=403, detail="Insufficient platform permissions")
+        return current_user
+
+    return checker
+
+
+def get_tenant_db(
+    db: Session = Depends(get_db),
+    company: CompanyProfile = Depends(get_active_company),
+):
+    """Route tenant-scoped queries to the tenant's shard or BYO database when db_mode in ('shard', 'byo')."""
+    if getattr(company, "db_mode", "shared") in ("byo", "shard") and getattr(company, "custom_database_url_enc", None):
+        from src.services.byo_db import get_byo_session_factory
+
+        factory = get_byo_session_factory(company.custom_database_url_enc)
+        byo_sess = factory()
+        try:
+            yield byo_sess
+        finally:
+            byo_sess.close()
+        return
+    yield db
+
+
+def get_read_tenant_db(
+    db: Session = Depends(get_db),
+    company: CompanyProfile = Depends(get_active_company),
+):
+    """Route heavy read-only queries to shard/BYO DB if enabled, else READ_DATABASE_URL replica if set."""
+    if getattr(company, "db_mode", "shared") in ("byo", "shard") and getattr(company, "custom_database_url_enc", None):
+        from src.services.byo_db import get_byo_session_factory
+
+        factory = get_byo_session_factory(company.custom_database_url_enc)
+        byo_sess = factory()
+        try:
+            yield byo_sess
+        finally:
+            byo_sess.close()
+        return
+    if settings.READ_DATABASE_URL:
+        from src.db.session import ReadSessionLocal
+
+        read_sess = ReadSessionLocal()
+        try:
+            yield read_sess
+        finally:
+            read_sess.close()
+        return
+    yield db
 
 
 def require_permission(module: str, action: str):

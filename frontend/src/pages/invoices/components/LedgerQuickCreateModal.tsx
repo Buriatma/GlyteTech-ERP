@@ -85,10 +85,22 @@ export function LedgerQuickCreateGstinField({ value, touched, duplicate, counter
   );
 }
 
-export default function LedgerQuickCreateModal({ voucherType = 'sales' }: { voucherType?: string }) {
+export default function LedgerQuickCreateModal({
+  voucherType = 'sales',
+  open,
+  onClose,
+  onCreated,
+}: {
+  voucherType?: string;
+  open?: boolean;
+  onClose?: () => void;
+  onCreated?: (ledger: { id: number; name: string; gst?: string; address?: string }) => void;
+}) {
   const queryClient = useQueryClient();
-  const showLedgerCreateModal = useInvoiceComposerStore((state) => state.showLedgerCreateModal);
-  const closeLedgerCreateModal = useInvoiceComposerStore((state) => state.closeLedgerCreateModal);
+  const storeShow = useInvoiceComposerStore((state) => state.showLedgerCreateModal);
+  const storeClose = useInvoiceComposerStore((state) => state.closeLedgerCreateModal);
+  const showLedgerCreateModal = open !== undefined ? open : storeShow;
+  const closeLedgerCreateModal = onClose ?? storeClose;
   const setSelectedLedgerId = useInvoiceComposerStore((state) => state.setSelectedLedgerId);
   const setFeedbackSuccess = useInvoiceComposerStore((state) => state.setFeedbackSuccess);
   const [ledgerForm, setLedgerForm] = useState<LedgerCreate>(() => createInitialLedgerForm(voucherType));
@@ -98,12 +110,55 @@ export default function LedgerQuickCreateModal({ voucherType = 'sales' }: { vouc
   const [nameError, setNameError] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [gstTouched, setGstTouched] = useState(false);
+  const [gstLookupLoading, setGstLookupLoading] = useState(false);
+  const [gstLookupNote, setGstLookupNote] = useState('');
+  const [lastLookedUpGstin, setLastLookedUpGstin] = useState('');
   const [duplicateGstin, setDuplicateGstin] = useState<{ gst: string; ledger: ExistingGstinLedger | null } | null>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const gstInput = useRef<HTMLInputElement>(null);
   const currentGst = useRef(ledgerForm.gst);
   const counterparty = counterpartyFor(voucherType);
   const detailsExpanded = detailsOpen || hasLedgerDetails(ledgerForm);
+
+  const runGstinLookup = async (rawGst: string) => {
+    const normalized = rawGst.trim().toUpperCase();
+    if (!normalized || normalized.length !== GSTIN_LENGTH || gstinError(normalized) || normalized === lastLookedUpGstin) {
+      return;
+    }
+    try {
+      setGstLookupLoading(true);
+      setLastLookedUpGstin(normalized);
+      const res = await api.get<{
+        trade_name?: string | null;
+        legal_name?: string | null;
+        address?: string | null;
+        pan?: string | null;
+        state_name?: string | null;
+        party_type?: string | null;
+        source?: string;
+      }>(`/ledgers/gstin-lookup/${encodeURIComponent(normalized)}`);
+      const d = res.data;
+      if (currentGst.current.trim().toUpperCase() !== normalized) return;
+      const fetchedName = (d.trade_name || d.legal_name || '').trim();
+      const fetchedAddr = (d.address || '').trim();
+      setLedgerForm((cur) => ({
+        ...cur,
+        name: cur.name.trim() ? cur.name : fetchedName,
+        address: cur.address.trim() ? cur.address : fetchedAddr,
+        pan: cur.pan.trim() ? cur.pan : (d.pan || '').trim(),
+      }));
+      if (fetchedAddr) setDetailsOpen(true);
+      if (fetchedName) {
+        setGstLookupNote(`Fetched from GST Portal: ${fetchedName}${d.state_name ? ` (${d.state_name})` : ''}`);
+      } else if (d.state_name) {
+        setGstLookupNote(`Valid GSTIN · State: ${d.state_name} · PAN: ${d.pan || normalized.slice(2, 12)}`);
+      }
+    } catch {
+      setGstLookupNote('');
+    } finally {
+      setGstLookupLoading(false);
+    }
+  };
 
   useEscapeClose(() => {
     if (showLedgerCreateModal && !ledgerSubmitting) {
@@ -118,12 +173,18 @@ export default function LedgerQuickCreateModal({ voucherType = 'sales' }: { vouc
     setDetailsOpen(false);
     setNameError(false);
     setGstTouched(false);
+    setGstLookupNote('');
+    setLastLookedUpGstin('');
     setDuplicateGstin(null);
     setSubmitError('');
   }
 
   function useExistingLedger(ledger: ExistingGstinLedger) {
-    setSelectedLedgerId(String(ledger.id));
+    if (onCreated) {
+      onCreated({ id: ledger.id, name: ledger.name || '', gst: ledger.gst ?? undefined });
+    } else {
+      setSelectedLedgerId(String(ledger.id));
+    }
     resetForm();
     closeLedgerCreateModal();
     setFeedbackSuccess(`${ledger.name || counterparty.label} selected for this bill.`);
@@ -169,8 +230,12 @@ export default function LedgerQuickCreateModal({ voucherType = 'sales' }: { vouc
         ifsc_code: ledgerForm.ifsc_code.trim().toUpperCase(),
       };
 
-      const response = await api.post<{ id: number }>('/ledgers/', payload);
-      setSelectedLedgerId(String(response.data.id));
+      const response = await api.post<{ id: number; name: string; gst?: string; address?: string }>('/ledgers/', payload);
+      if (onCreated) {
+        onCreated(response.data);
+      } else {
+        setSelectedLedgerId(String(response.data.id));
+      }
       resetForm();
       closeLedgerCreateModal();
       setFeedbackSuccess(`${counterparty.label} added and selected for this bill.`);
@@ -257,10 +322,20 @@ export default function LedgerQuickCreateModal({ voucherType = 'sales' }: { vouc
               currentGst.current = gst;
               setLedgerForm((current) => ({ ...current, gst }));
               setDuplicateGstin(null);
+              if (gst.trim().length === GSTIN_LENGTH && !gstinError(gst)) {
+                void runGstinLookup(gst);
+              } else {
+                setGstLookupNote('');
+              }
             }}
             onBlur={() => setGstTouched(true)}
             onUse={useExistingLedger}
           />
+          {(gstLookupLoading || gstLookupNote) && (
+            <small className="field-hint" role="status">
+              {gstLookupLoading ? 'Fetching GSTIN details…' : gstLookupNote}
+            </small>
+          )}
           <button
             type="button"
             className="button button--ghost ledger-quick-create__toggle"

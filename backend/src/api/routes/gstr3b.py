@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from src.api.deps import get_active_company, get_current_user
+from src.api.deps import get_tenant_db, get_active_company, get_current_user
 from src.core.analytics import distinct_id_for, track
 from src.core.csv_safety import csv_text as _csv_text
 from src.db.session import get_db
@@ -138,7 +138,7 @@ def _worksheet_csv(worksheet: Gstr3bWorksheetOut, company: CompanyProfile) -> by
 def gstr3b_worksheet(
     from_date: date = Query(...),
     to_date: date = Query(...),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -164,7 +164,7 @@ def gstr3b_worksheet(
 def gstr3b_export_csv(
     from_date: date = Query(...),
     to_date: date = Query(...),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -188,7 +188,7 @@ def gstr3b_export_pdf(
     from_date: date = Query(...),
     to_date: date = Query(...),
     paper: ReportPaper | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):

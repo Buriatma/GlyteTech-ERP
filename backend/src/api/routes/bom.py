@@ -6,7 +6,7 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from src.api.deps import get_db, get_current_user, require_company_role, get_active_company
+from src.api.deps import get_tenant_db, get_db, get_current_user, require_company_role, get_active_company
 from src.models.company import CompanyProfile
 from src.models.user import UserRole, User
 from src.models.product import Product
@@ -20,7 +20,7 @@ router = APIRouter()
 @router.get("/product/{product_id}", response_model=list[BOMComponentOut])
 def get_product_bom(
     product_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -51,7 +51,7 @@ def get_product_bom(
 @router.post("/", status_code=201, response_model=dict)
 def create_bom_entry(
     bom_create: BOMCreate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -129,7 +129,7 @@ def create_bom_entry(
 def update_bom_entry(
     bom_id: int,
     bom_update: BOMUpdate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -165,7 +165,7 @@ def update_bom_entry(
 @router.delete("/{bom_id}", response_model=dict)
 def delete_bom_entry(
     bom_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):

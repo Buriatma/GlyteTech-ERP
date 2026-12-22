@@ -33,6 +33,13 @@ EXCLUDED_PATH_PREFIXES: tuple[str, ...] = (
     "/api/delivery-challans",
     # Bulk updates require a person to review the changes and confirm stock replacement.
     "/api/products/bulk-update/",
+    # Platform super-admin, billing webhooks, and tenant security/DR endpoints must never be exposed to AI tools.
+    "/api/super-admin",
+    "/api/billing",
+    "/api/enterprise/security-settings",
+    "/api/enterprise/2fa",
+    "/api/enterprise/backups",
+    "/api/enterprise/gsp-settings",
 )
 
 EXCLUDED_OPERATIONS: frozenset[tuple[str, str]] = frozenset(

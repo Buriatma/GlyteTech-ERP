@@ -136,6 +136,56 @@ def _normalise_query(query: dict[str, Any]) -> list[tuple[str, str]]:
     return pairs
 
 
+_CONFIRMATION_REQUIRED_OPS: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("DELETE", "/api/invoices/{invoice_id}"),
+        ("POST", "/api/invoices/{invoice_id}/send-whatsapp"),
+        ("POST", "/api/email/send"),
+    }
+)
+
+
+def _check_mcp_rate_limit(principal: Principal) -> str | None:
+    """Sliding-window 60 req/min limit per MCP principal."""
+    from starlette.requests import Request
+    from fastapi import HTTPException
+    from src.services.rate_limit import enforce_rate_limit
+
+    fake_req = Request({"type": "http", "headers": [], "client": (f"mcp_u{principal.user_id}", 0)})
+    try:
+        enforce_rate_limit(fake_req, bucket=f"mcp_user_{principal.user_id}", limit=60, window_seconds=60)
+        return None
+    except HTTPException as exc:
+        return str(exc.detail)
+
+
+def _record_mcp_audit(spec: ToolSpec, principal: Principal, company_id: int | None, status_code: int) -> None:
+    if not (spec.is_write or spec.is_email):
+        return
+    try:
+        from src.db.session import SessionLocal
+        from src.models.audit_log import AuditLog
+
+        db = SessionLocal()
+        try:
+            db.add(
+                AuditLog(
+                    company_id=company_id if company_id is not None else principal.company_id,
+                    actor_user_id=principal.user_id,
+                    action="mcp_call",
+                    entity_type="mcp_tool",
+                    entity_id=None,
+                    summary=f"MCP {spec.method} {spec.path} -> HTTP {status_code}",
+                    changes={"tool": spec.name, "status": status_code},
+                )
+            )
+            db.commit()
+        finally:
+            db.close()
+    except Exception:
+        logger.debug("MCP audit log write skipped for %s", spec.name)
+
+
 async def dispatch(
     registry: ToolRegistry,
     spec: ToolSpec,
@@ -144,6 +194,18 @@ async def dispatch(
 ) -> ToolResult:
     """Run one tool and shape the response for a model to read."""
     arguments = dict(arguments or {})
+    confirmed = bool(arguments.pop("confirm", False))
+    rl_err = _check_mcp_rate_limit(principal)
+    if rl_err:
+        return text_result(rl_err, is_error=True)
+
+    if (spec.method, spec.path) in _CONFIRMATION_REQUIRED_OPS and not confirmed:
+        return text_result(
+            f"Confirmation required before executing {spec.name} ({spec.method} {spec.path}). "
+            "Ask the user to confirm, then re-call with `confirm: true`.",
+            is_error=True,
+        )
+
     arguments, page_clamped = clamp_page_size(arguments)
 
     path_values, query, body, company_id, unknown = split_arguments(spec, arguments)
@@ -174,7 +236,47 @@ async def dispatch(
         logger.exception("MCP dispatch transport failure for %s", spec.name)
         return text_result(f"Transport error calling {spec.name}: {exc}", is_error=True)
 
-    return build_result(spec, response, page_clamped=page_clamped)
+    _record_mcp_audit(spec, principal, company_id, response.status_code)
+
+    download_url: str | None = None
+    share_url: str | None = None
+    ct = (response.headers.get("content-type") or "").split(";")[0].strip().lower()
+    if response.status_code < 400 and ct.startswith("application/pdf"):
+        resource_map = {
+            "/api/invoices/{invoice_id}/pdf": ("invoice", "invoice_id"),
+            "/api/quotations/{quotation_id}/pdf": ("quotation", "quotation_id"),
+            "/api/payments/{payment_id}/pdf": ("payment", "payment_id"),
+            "/api/credit-notes/{credit_note_id}/pdf": ("credit_note", "credit_note_id"),
+        }
+        if spec.path in resource_map:
+            res_type, param_name = resource_map[spec.path]
+            res_id = path_values.get(param_name)
+            if res_id is not None:
+                try:
+                    share_resp = await raw_request(
+                        registry,
+                        spec.name,
+                        principal,
+                        "POST",
+                        "/api/share/",
+                        json_body={"resource_type": res_type, "resource_id": int(res_id)},
+                        company_id=company_id,
+                    )
+                    if share_resp.status_code < 400:
+                        share_data = share_resp.json()
+                        share_url = share_data.get("url")
+                        if share_url:
+                            download_url = f"{share_url.rstrip('/')}/pdf"
+                except Exception:
+                    logger.debug("Could not mint share URL for MCP PDF %s", spec.name)
+
+    return build_result(
+        spec,
+        response,
+        page_clamped=page_clamped,
+        download_url=download_url,
+        share_url=share_url,
+    )
 
 
 def internal_headers(tool_name: str, principal: Principal, company_id: int | None = None) -> dict[str, str]:
@@ -234,23 +336,49 @@ async def raw_request(
     return response
 
 
-def build_result(spec: ToolSpec, response: httpx.Response, *, page_clamped: bool = False) -> ToolResult:
+def build_result(
+    spec: ToolSpec,
+    response: httpx.Response,
+    *,
+    page_clamped: bool = False,
+    download_url: str | None = None,
+    share_url: str | None = None,
+) -> ToolResult:
     content_type = (response.headers.get("content-type") or "").split(";")[0].strip().lower()
 
     if response.status_code >= 400:
         return _error_result(spec, response, content_type)
 
     if any(content_type.startswith(binary) for binary in BINARY_CONTENT_TYPES):
-        # Never base64 a multi-megabyte PDF into the model's context.
-        payload = {
+        import base64
+
+        payload: dict[str, Any] = {
             "content_type": content_type,
             "bytes": len(response.content),
+            "download_url": download_url,
+            "share_url": share_url,
             "note": (
                 f"{spec.name} produced a {content_type} document ({len(response.content)} bytes). "
-                "Binary documents are not returned over MCP — open or download it from the app."
+                + (
+                    f"Download PDF here: {download_url}"
+                    if download_url
+                    else "Binary documents are not returned inline over text — open or download it from the app."
+                )
             ),
         }
-        return ToolResult(content=[{"type": "text", "text": _dumps(payload)}], structured=payload)
+        content: list[dict[str, Any]] = [{"type": "text", "text": _dumps(payload)}]
+        if len(response.content) <= 256 * 1024:
+            content.append(
+                {
+                    "type": "resource",
+                    "resource": {
+                        "uri": download_url or f"glytetech://document/{spec.name}.pdf",
+                        "mimeType": content_type,
+                        "blob": base64.b64encode(response.content).decode("ascii"),
+                    },
+                }
+            )
+        return ToolResult(content=content, structured=payload)
 
     if content_type.startswith("text/csv") or content_type in ("text/plain", "text/tab-separated-values"):
         text, note = truncate_text(response.text)

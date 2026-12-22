@@ -89,18 +89,84 @@ def company_scope(column, company_id: int | None):
     return or_(column == company_id, column.is_(None))
 
 
+PLATFORM_ROLE_PERMISSIONS: dict[str, set[str]] = {
+    "super_admin": {
+        "overview",
+        "tenants:read",
+        "tenants:create",
+        "tenants:plan",
+        "tenants:suspend",
+        "tenants:templates",
+        "tenants:byodb",
+        "users:read",
+        "users:toggle",
+        "mail",
+        "platform_settings",
+        "audit_logs",
+        "team",
+    },
+    "sales": {
+        "overview",
+        "tenants:read",
+        "tenants:create",
+        "tenants:plan",
+    },
+    "support": {
+        "overview",
+        "tenants:read",
+        "tenants:suspend",
+        "users:read",
+        "users:toggle",
+        "audit_logs",
+    },
+}
+
+
 def is_platform_admin(user: User) -> bool:
     """Whether ``user`` operates the deployment itself, not just a company in it.
 
-    Only meaningful in shared hosting, where the allowlist in
-    PLATFORM_ADMIN_EMAILS is the sole way in: an empty list means nobody.
+    In shared hosting, requires a verified email and either membership in
+    PLATFORM_ADMIN_EMAILS or an explicit ``platform_role == 'super_admin'``.
     """
+    if settings.is_shared_hosting and getattr(user, "email_verified_at", None) is None:
+        return False
     allowlist = {
         email.strip().lower()
         for email in (settings.PLATFORM_ADMIN_EMAILS or "").split(",")
         if email.strip()
     }
-    return bool(user.email) and user.email.strip().lower() in allowlist
+    if bool(user.email) and user.email.strip().lower() in allowlist:
+        return True
+    return getattr(user, "platform_role", None) == "super_admin"
+
+
+def platform_role_for(user: User) -> str | None:
+    """Return 'super_admin', 'sales', 'support', or None for ``user``."""
+    if is_platform_admin(user):
+        return "super_admin"
+    if settings.is_shared_hosting and getattr(user, "email_verified_at", None) is None:
+        return None
+    role = getattr(user, "platform_role", None)
+    if role in ("sales", "support"):
+        return role
+    if not settings.is_shared_hosting and user.role == UserRole.admin:
+        return "super_admin"
+    return None
+
+
+def platform_permissions_for(user: User) -> list[str]:
+    role = platform_role_for(user)
+    if role is None:
+        return []
+    perms = set(PLATFORM_ROLE_PERMISSIONS.get(role, set()))
+    custom = getattr(user, "platform_permissions", None)
+    if isinstance(custom, list):
+        perms.update(str(p) for p in custom if isinstance(p, str))
+    return sorted(perms)
+
+
+def has_platform_permission(user: User, perm: str) -> bool:
+    return perm in platform_permissions_for(user)
 
 
 def add_membership(

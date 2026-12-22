@@ -40,7 +40,7 @@ from src.schemas.product import (
     ProductWithInventoryOut,
     ProductWithInventoryUpdate,
 )
-from src.api.deps import get_active_company, get_current_user, require_company_role
+from src.api.deps import get_tenant_db, get_active_company, get_current_user, require_company_role
 from src.api.pagination import MAX_PAGE
 from src.api.search import contains_pattern
 from src.core.analytics import distinct_id_for, track
@@ -54,6 +54,17 @@ from src.services.marketplace.listings import (
 from src.services.serial_service import SerialManager
 
 router = APIRouter()
+
+
+@router.get("/hsn-search")
+def search_hsn_sac_endpoint(
+    q: str = Query(default="", max_length=120),
+    limit: int = Query(default=12, ge=1, le=30),
+    _: User = Depends(get_current_user),
+):
+    from src.services.hsn_lookup import search_hsn_codes
+
+    return {"items": search_hsn_codes(q, limit=limit)}
 
 
 def _is_whole_number(value: float) -> bool:
@@ -102,7 +113,7 @@ def _sku_from_name(
 @router.post("/", response_model=ProductOut)
 def create_product(
     payload: ProductCreate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -218,7 +229,7 @@ def list_products(
     page_size: int = Query(20, ge=1, le=500),
     search: str = Query(""),
     is_producable: bool | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -255,7 +266,7 @@ def update_product(
     product_id: int,
     payload: ProductCreate,
     background_tasks: BackgroundTasks,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -449,7 +460,7 @@ def _backfill_serials(
 @router.delete("/{product_id}")
 def delete_product(
     product_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -625,7 +636,7 @@ def list_products_with_inventory(
     serial_filter: str = Query("", alias="serials"),
     sort_by: str = Query("name"),
     sort_order: str = Query("asc"),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -740,7 +751,7 @@ def update_product_with_inventory(
     product_id: int,
     payload: ProductWithInventoryUpdate,
     background_tasks: BackgroundTasks,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -881,7 +892,7 @@ def export_products_csv(
     low_stock: bool = Query(False),
     negative_stock: bool = Query(False),
     serial_filter: str = Query("", alias="serials"),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -951,7 +962,7 @@ def export_products_csv(
 async def import_products_csv(
     background_tasks: BackgroundTasks,
     file: UploadFile = FastAPIFile(...),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -1317,7 +1328,7 @@ def _import_csv_from_content(
 @router.get("/{product_id}", response_model=ProductOut)
 def get_product(
     product_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):

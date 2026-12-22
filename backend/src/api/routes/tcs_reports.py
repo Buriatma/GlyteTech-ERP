@@ -15,7 +15,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
-from src.api.deps import get_active_company, get_current_user
+from src.api.deps import get_tenant_db, get_active_company, get_current_user
 from src.core.csv_safety import csv_text
 from src.core.validation import pan_from_gstin
 from src.db.session import get_db
@@ -214,7 +214,7 @@ def _validated(tax_year: int | None, quarter: int | None) -> None:
 def tcs_collected(
     tax_year: int | None = Query(None),
     quarter: int | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -226,7 +226,7 @@ def tcs_collected(
 def tcs_collected_csv(
     tax_year: int | None = Query(None),
     quarter: int | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):

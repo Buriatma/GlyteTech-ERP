@@ -73,6 +73,8 @@ class UserOut(BaseModel):
     # the deployment itself. Filled in by GET /auth/me, which has the session.
     company_role: UserRole | None = None
     can_manage_platform: bool = False
+    platform_role: str | None = None
+    platform_permissions: list[str] = Field(default_factory=list)
     permissions: PermissionMap = Field(default_factory=dict)
     first_invoice_tour_status: str | None = None
 
@@ -83,6 +85,11 @@ class UserOut(BaseModel):
         # permissions are resolved from the active company membership in
         # GET /auth/me, so allow the intermediate ORM value to be empty.
         return value if value is not None else {}
+
+    @field_validator("platform_permissions", mode="before")
+    @classmethod
+    def normalize_platform_permissions(cls, value):
+        return value if value is not None else []
 
     class Config:
         from_attributes = True

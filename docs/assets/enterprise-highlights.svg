@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 130" width="100%" role="img" aria-label="GlyteTech-ERP Enterprise Highlights">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#06b6d4"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="130" rx="16" fill="url(#bg)"/>
+  <rect x="1" y="1" width="1198" height="128" rx="15" fill="none" stroke="#1e293b" stroke-width="1.5"/>
+
+  <!-- Card 1 -->
+  <g transform="translate(24, 20)">
+    <rect width="272" height="90" rx="12" fill="#1e293b" fill-opacity="0.7" stroke="#10b981" stroke-opacity="0.35"/>
+    <circle cx="28" cy="34" r="12" fill="#10b981" fill-opacity="0.18"/>
+    <path d="M23 34l3 3 7-7" stroke="#10b981" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="50" y="38" fill="#f8fafc" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" font-weight="700">GST &amp; E-Invoice Ready</text>
+    <text x="20" y="66" fill="#94a3b8" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">GSTR-1/2B/3B, IRP IRN &amp; Tally XML</text>
+  </g>
+
+  <!-- Card 2 -->
+  <g transform="translate(316, 20)">
+    <rect width="272" height="90" rx="12" fill="#1e293b" fill-opacity="0.7" stroke="#25d366" stroke-opacity="0.35"/>
+    <circle cx="28" cy="34" r="12" fill="#25d366" fill-opacity="0.18"/>
+    <path d="M22 31h12M22 36h8" stroke="#25d366" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+    <text x="50" y="38" fill="#f8fafc" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" font-weight="700">WhatsApp Business QR</text>
+    <text x="20" y="66" fill="#94a3b8" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Baileys PDFs, receipts &amp; reminders</text>
+  </g>
+
+  <!-- Card 3 -->
+  <g transform="translate(608, 20)">
+    <rect width="272" height="90" rx="12" fill="#1e293b" fill-opacity="0.7" stroke="#06b6d4" stroke-opacity="0.35"/>
+    <circle cx="28" cy="34" r="12" fill="#06b6d4" fill-opacity="0.18"/>
+    <rect x="22" y="28" width="12" height="12" rx="2" stroke="#06b6d4" stroke-width="2" fill="none"/>
+    <text x="50" y="38" fill="#f8fafc" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" font-weight="700">Enterprise Controls</text>
+    <text x="20" y="66" fill="#94a3b8" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">Maker-Checker, 2FA, SSO &amp; BYO DB/R2</text>
+  </g>
+
+  <!-- Card 4 -->
+  <g transform="translate(900, 20)">
+    <rect width="276" height="90" rx="12" fill="#1e293b" fill-opacity="0.7" stroke="#8b5cf6" stroke-opacity="0.4"/>
+    <circle cx="28" cy="34" r="12" fill="#8b5cf6" fill-opacity="0.2"/>
+    <circle cx="28" cy="34" r="4" fill="#a78bfa"/>
+    <text x="50" y="38" fill="#f8fafc" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14" font-weight="700">Built-in AI MCP Server</text>
+    <text x="20" y="66" fill="#94a3b8" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12">ChatGPT, Claude &amp; Cursor via /mcp</text>
+  </g>
+
+  <rect x="24" y="124" width="1152" height="2" rx="1" fill="url(#accent)" opacity="0.6"/>
+</svg>

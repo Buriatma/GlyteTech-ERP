@@ -20,6 +20,8 @@ import PlaceOfSupplyField from './PlaceOfSupplyField';
 import { invoiceDraftSnapshot } from '../utils/invoiceDraft';
 import ProductCombobox from './ProductCombobox';
 import LedgerCombobox from './LedgerCombobox';
+import LedgerQuickCreateModal from '../pages/invoices/components/LedgerQuickCreateModal';
+import ProductQuickCreateModal from '../pages/invoices/components/ProductQuickCreateModal';
 import { readStockShortage, type StockShortage } from '../features/invoices/stockShortage';
 import SerialChips from '../pages/invoices/components/SerialChips';
 import TcsFields from '../pages/invoices/components/TcsFields';
@@ -83,6 +85,8 @@ export default function CreateInvoiceModal({
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   /* TCS (#769), as on the full invoice form. Only for sales, only when the company has it on. */
   const [enableTcs, setEnableTcs] = useState(false);
+  const [quickLedgerOpen, setQuickLedgerOpen] = useState(false);
+  const [quickProductOpen, setQuickProductOpen] = useState(false);
   const [tcsForm, setTcsForm] = useState<TcsFormState>(EMPTY_TCS_FORM);
   const [tcsSections, setTcsSections] = useState<TaxWithholdingSection[] | undefined>(undefined);
   const [tcsNotice, setTcsNotice] = useState('');
@@ -321,7 +325,14 @@ export default function CreateInvoiceModal({
                 </div>
 
                 <div className="field">
-                  <label htmlFor="modal-inv-ledger">Ledger</label>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <label htmlFor="modal-inv-ledger">Ledger</label>
+                    {!preselectedLedgerId && (
+                      <button type="button" className="button button--ghost button--small" onClick={() => setQuickLedgerOpen(true)}>
+                        + Add {voucherType === 'purchase' ? 'supplier' : 'customer'}
+                      </button>
+                    )}
+                  </div>
                   <LedgerCombobox
                     id="modal-inv-ledger"
                     ledgers={ledgers}
@@ -446,6 +457,12 @@ export default function CreateInvoiceModal({
               />
 
               <div className="stack">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span className="eyebrow">Line items</span>
+                  <button type="button" className="button button--ghost button--small" onClick={() => setQuickProductOpen(true)}>
+                    + Add product
+                  </button>
+                </div>
                 {items.map((item, index) => {
                   const selectedProduct = products.find((p) => p.id === Number(item.productId));
                   const selectedUnit = selectedProduct?.unit || 'Pieces';
@@ -603,6 +620,32 @@ export default function CreateInvoiceModal({
           onCancel={() => setConfirmingDiscard(false)}
         />
       ) : null}
+      <LedgerQuickCreateModal
+        voucherType={voucherType}
+        open={quickLedgerOpen}
+        onClose={() => setQuickLedgerOpen(false)}
+        onCreated={(created) => {
+          setLedgers((prev) => [...prev, created as unknown as Ledger]);
+          setSelectedLedgerId(String(created.id));
+        }}
+      />
+      <ProductQuickCreateModal
+        countsStockByDefault={false}
+        open={quickProductOpen}
+        onClose={() => setQuickProductOpen(false)}
+        onCreated={(created) => {
+          setProducts((prev) => [...prev, created]);
+          setItems((prev) => {
+            const emptyIdx = prev.findIndex((it) => !it.productId);
+            if (emptyIdx >= 0) {
+              return prev.map((it, idx) => (idx === emptyIdx ? { ...it, productId: String(created.id), unit_price: String(created.price) } : it));
+            }
+            const id = nextItemId;
+            setNextItemId(id + 1);
+            return [...prev, { id, productId: String(created.id), quantity: '1', unit_price: String(created.price), description: '', discount_type: '', discount_value: '', serials: [] }];
+          });
+        }}
+      />
     </>
   );
 }

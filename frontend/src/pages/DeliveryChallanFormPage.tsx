@@ -7,6 +7,9 @@ import LedgerCombobox from '../components/LedgerCombobox';
 import LoadingState from '../components/LoadingState';
 import PlaceOfSupplyField from '../components/PlaceOfSupplyField';
 import ProductCombobox from '../components/ProductCombobox';
+import LedgerQuickCreateModal from './invoices/components/LedgerQuickCreateModal';
+import ProductQuickCreateModal from './invoices/components/ProductQuickCreateModal';
+import RichTextEditor from '../components/RichTextEditor';
 import StatusToasts from '../components/StatusToasts';
 import {
   createDeliveryChallan,
@@ -54,6 +57,8 @@ export default function DeliveryChallanFormPage() {
   const [form, setForm] = useState<ChallanFormState>(() => initialChallanForm(toIsoDate(new Date())));
   const [placeChoice, setPlaceChoice] = useState<PlaceOfSupplyChoice | null>(null);
   const [error, setError] = useState('');
+  const [quickLedgerOpen, setQuickLedgerOpen] = useState(false);
+  const [quickProductOpen, setQuickProductOpen] = useState(false);
   const nextLineId = useRef(2);
   const loadedFor = useRef<number | 'new' | null>(null);
 
@@ -216,7 +221,12 @@ export default function DeliveryChallanFormPage() {
             <form className="stack" onSubmit={handleSubmit}>
               <div className="field-grid">
                 <div className="field">
-                  <label htmlFor="challan-ledger">Customer *</label>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <label htmlFor="challan-ledger">Customer *</label>
+                    <button type="button" className="button button--ghost button--small" onClick={() => setQuickLedgerOpen(true)}>
+                      + Add customer
+                    </button>
+                  </div>
                   <LedgerCombobox
                     id="challan-ledger"
                     ledgers={ledgers}
@@ -353,8 +363,11 @@ export default function DeliveryChallanFormPage() {
               </div>
 
               <div className="stack">
-                <div className="line-items__header">
+                <div className="line-items__header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <p className="eyebrow" style={{ margin: 0 }}>Line items</p>
+                  <button type="button" className="button button--ghost button--small" onClick={() => setQuickProductOpen(true)}>
+                    + Add product
+                  </button>
                 </div>
                 <p className="field-hint">Serial-numbered products can&apos;t go on a delivery challan yet.</p>
                 {form.items.map((line, index) => {
@@ -454,13 +467,13 @@ export default function DeliveryChallanFormPage() {
 
               <div className="field-grid">
                 <div className="field">
-                  <label htmlFor="challan-notes">Notes</label>
-                  <textarea
+                  <label htmlFor="challan-notes">Customer Note</label>
+                  <RichTextEditor
                     id="challan-notes"
-                    className="input"
-                    rows={3}
+                    label="Customer Note"
                     value={form.referenceNotes}
-                    onChange={(event) => patch({ referenceNotes: event.target.value })}
+                    onChange={(val) => patch({ referenceNotes: val })}
+                    placeholder="Add a customer note or dispatch instructions…"
                   />
                 </div>
                 <div className="field">
@@ -485,6 +498,37 @@ export default function DeliveryChallanFormPage() {
           ) : null}
         </article>
       </section>
+      <LedgerQuickCreateModal
+        voucherType="sales"
+        open={quickLedgerOpen}
+        onClose={() => setQuickLedgerOpen(false)}
+        onCreated={(created) => {
+          void queryClient.invalidateQueries({ queryKey: ['challan-form', 'ledgers'] });
+          patch({ ledgerId: String(created.id), shippingSelection: '', newShippingLabel: '', newShippingAddress: '' });
+        }}
+      />
+      <ProductQuickCreateModal
+        countsStockByDefault={false}
+        open={quickProductOpen}
+        onClose={() => setQuickProductOpen(false)}
+        onCreated={(created) => {
+          void queryClient.invalidateQueries({ queryKey: ['challan-form', 'products'] });
+          setForm((prev) => {
+            const emptyIdx = prev.items.findIndex((it) => !it.productId);
+            if (emptyIdx >= 0) {
+              return {
+                ...prev,
+                items: prev.items.map((it, idx) => (idx === emptyIdx ? { ...it, productId: String(created.id), unitPrice: String(created.price) } : it)),
+              };
+            }
+            const nextId = nextLineId.current++;
+            return {
+              ...prev,
+              items: [...prev.items, { id: nextId, productId: String(created.id), quantity: '1', unitPrice: String(created.price), description: '' }],
+            };
+          });
+        }}
+      />
     </div>
   );
 }

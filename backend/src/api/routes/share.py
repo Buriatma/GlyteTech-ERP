@@ -15,7 +15,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
-from src.api.deps import get_active_company, get_current_user
+from src.api.deps import get_tenant_db, get_active_company, get_current_user
 from src.core.analytics import distinct_id_for, track
 from src.core.config import settings
 from src.db.session import get_db
@@ -116,7 +116,7 @@ def _validate_resource(db: Session, company_id: int, payload: ShareLinkCreate) -
 def create_share_link(
     payload: ShareLinkCreate,
     request: Request,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -167,7 +167,7 @@ def list_share_links(
     # has loaded sends an empty string, and a 422 there is a worse answer than an
     # unfiltered list.
     resource_id: str | None = Query(default=None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -190,7 +190,7 @@ def list_share_links(
 @router.delete("/{link_id}", status_code=204, include_in_schema=False)
 def revoke_share_link(
     link_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):

@@ -23,7 +23,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, joinedload
 
-from src.api.deps import get_active_company, get_current_user, require_company_role
+from src.api.deps import get_tenant_db, get_active_company, get_current_user, require_company_role
 from src.core.validation import pan_from_gstin
 from src.db.session import get_db
 from src.models.buyer import Buyer
@@ -133,7 +133,7 @@ def get_tds_suggestion(
     invoice_id: int = Query(...),
     section_id: int = Query(...),
     payment_date: date | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -380,7 +380,7 @@ def get_tds_report(
     kind: Literal["receivable", "payable"],
     tax_year: int | None = Query(None, ge=2000, le=2100, description="Start year, e.g. 2026 for 2026-27"),
     quarter: int | None = Query(None, ge=1, le=4),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -395,7 +395,7 @@ def download_tds_report_csv(
     kind: Literal["receivable", "payable"],
     tax_year: int | None = Query(None, ge=2000, le=2100),
     quarter: int | None = Query(None, ge=1, le=4),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -408,7 +408,7 @@ def download_tds_report_csv(
 def update_tds_allocation(
     allocation_id: int,
     payload: TdsAllocationPatch,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):

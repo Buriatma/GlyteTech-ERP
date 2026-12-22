@@ -3,7 +3,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from src.api.deps import get_current_user, require_company_role
+from src.api.deps import get_tenant_db, get_current_user, require_company_role
 from src.db.session import get_db
 from src.models.company import CompanyProfile
 from src.models.company_account import CompanyAccount
@@ -18,7 +18,7 @@ router = APIRouter()
 @router.post("/", response_model=CompanyAccountOut)
 def create_company_account(
     payload: CompanyAccountCreate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -50,7 +50,7 @@ def create_company_account(
 @router.get("/", response_model=list[CompanyAccountOut])
 def list_company_accounts(
     include_inactive: bool = Query(False),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -65,7 +65,7 @@ def get_company_account_statement(
     account_id: int,
     from_date: str | None = Query(None),
     to_date: str | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -119,21 +119,36 @@ def get_company_account_statement(
     )
     acc_name_lower = (account.display_name or "").strip().lower()
     for je in journals:
-        if d_from and je.entry_date < d_from:
+        raw_date = str(je.entry_date or "").strip()[:10]
+        try:
+            je_date = dt_date.fromisoformat(raw_date) if raw_date else None
+        except ValueError:
+            je_date = None
+        if d_from and je_date and je_date < d_from:
             continue
-        if d_to and je.entry_date > d_to:
+        if d_to and je_date and je_date > d_to:
             continue
-        for line in (je.lines_json or []):
-            acct = str(line.get("account") or "").strip().lower()
-            if acct == acc_name_lower or line.get("account_id") == account_id:
-                rows.append({
-                    "date": je.entry_date.isoformat(),
-                    "voucher_type": je.entry_type or "journal",
-                    "reference": je.entry_number,
-                    "description": line.get("description") or je.narration or "Journal / Contra",
-                    "credit": float(line.get("debit") or 0),   # bank asset debit = inflow
-                    "debit": float(line.get("credit") or 0),   # bank asset credit = outflow
-                })
+        dr_lower = str(je.debit_account or "").strip().lower()
+        cr_lower = str(je.credit_account or "").strip().lower()
+        amt = float(je.amount or 0)
+        if dr_lower == acc_name_lower:
+            rows.append({
+                "date": raw_date,
+                "voucher_type": je.entry_type or "contra",
+                "reference": je.voucher_number or f"JRN-{je.id}",
+                "description": je.narration or f"Transfer from {je.credit_account}",
+                "credit": amt,
+                "debit": 0.0,
+            })
+        if cr_lower == acc_name_lower:
+            rows.append({
+                "date": raw_date,
+                "voucher_type": je.entry_type or "contra",
+                "reference": je.voucher_number or f"JRN-{je.id}",
+                "description": je.narration or f"Transfer to {je.debit_account}",
+                "credit": 0.0,
+                "debit": amt,
+            })
 
     rows.sort(key=lambda r: (r["date"], r["reference"]))
     opening = float(account.opening_balance or 0)
@@ -161,7 +176,7 @@ def get_company_account_statement(
 @router.get("/{account_id}", response_model=CompanyAccountOut)
 def get_company_account(
     account_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -178,7 +193,7 @@ def get_company_account(
 def update_company_account(
     account_id: int,
     payload: CompanyAccountUpdate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -224,7 +239,7 @@ def update_company_account(
 @router.delete("/{account_id}")
 def deactivate_company_account(
     account_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     active_company: CompanyProfile = Depends(get_active_company),
 ):

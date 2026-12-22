@@ -14,6 +14,9 @@ type InvoiceFilters = {
   productId?: number;
   includeDescription?: boolean;
   voucherType?: VoucherTypeFilter;
+  ledgerId?: number;
+  status?: 'active' | 'draft' | 'cancelled' | 'all';
+  paymentStatus?: 'paid' | 'unpaid' | 'partial';
   dateFrom?: string;
   dateTo?: string;
 };
@@ -52,6 +55,18 @@ function buildInvoiceParams(filters: InvoiceFilters) {
 
   if (filters.voucherType && filters.voucherType !== 'all') {
     params.voucher_type = filters.voucherType;
+  }
+
+  if (typeof filters.ledgerId === 'number') {
+    params.ledger_id = filters.ledgerId;
+  }
+
+  if (filters.status) {
+    params.status = filters.status;
+  }
+
+  if (filters.paymentStatus) {
+    params.payment_status = filters.paymentStatus;
   }
 
   if (filters.dateFrom) {

@@ -428,7 +428,7 @@ def _build_pdf_hsn_tax_summary(invoice: Invoice, currency: str, products: dict[i
         row["cgst"] += Decimal(str(item.cgst_amount or 0))
         row["sgst"] += Decimal(str(item.sgst_amount or 0))
         row["igst"] += Decimal(str(item.igst_amount or 0))
-    if not grouped:
+    if not grouped or not any(hsn != "N/A" for hsn, _ in grouped.keys()):
         return ""
     rows = []
     for (hsn, rate), values in sorted(grouped.items(), key=lambda pair: (pair[0][0], pair[0][1])):

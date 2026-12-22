@@ -27,7 +27,7 @@ from src.schemas.serial import (
     SerialOut,
     SerialScanOut,
 )
-from src.api.deps import get_active_company, get_current_user
+from src.api.deps import get_tenant_db, get_active_company, get_current_user
 from src.api.pagination import MAX_PAGE
 from src.services.serial_service import SerialManager
 from src.services.company_access import company_scope
@@ -132,7 +132,7 @@ def _build_serial_outs(
 def update_serial_warranty(
     serial_id: int,
     payload: WarrantyUpdate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -157,7 +157,7 @@ def update_serial_warranty(
 def scan_code(
     request: Request,
     code: str = Query(...),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -223,7 +223,7 @@ def list_serials(
     search: str = Query(""),
     page: int = Query(1, ge=1, le=MAX_PAGE),
     page_size: int = Query(50, ge=1, le=500),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):

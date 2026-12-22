@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, Download, LayoutGrid, SlidersHorizontal, Table as TableIcon, X } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import api, { getApiErrorMessage } from '../api/client';
-import type { Invoice } from '../types/api';
+import type { Invoice, Ledger, Product } from '../types/api';
 import { useFY } from '../context/FYContext';
 import InvoicesTable from '../components/InvoicesTable';
 import InvoicesCompactCard from '../components/InvoicesCompactCard';
@@ -12,11 +12,12 @@ import InvoicesTotalBreakdown from '../components/InvoicesTotalBreakdown';
 import InvoicePreview from '../components/InvoicePreview';
 import ReceiptModal from '../components/ReceiptModal';
 import StatusToasts from '../components/StatusToasts';
-import type { Product } from '../types/api';
+import DatePickerInput from '../components/DatePickerInput';
+import LedgerCombobox from '../components/LedgerCombobox';
 import { useInvoiceFeedViewStore } from '../store/useInvoiceFeedViewStore';
 import { useInvoiceModalStore } from '../store/useInvoiceModalStore';
 import { useInvoiceCancelStore } from '../store/useInvoiceCancelStore';
-import { exportInvoicesCsv, fetchCompanyProfile, fetchInvoicePage, fetchProducts } from '../features/invoices/api';
+import { exportInvoicesCsv, fetchCompanyProfile, fetchInvoicePage, fetchLedgers, fetchProducts } from '../features/invoices/api';
 import { invoiceQueryKeys } from '../features/invoices/queryKeys';
 import { quotationQueryKeys } from '../features/quotations/queryKeys';
 import EmptyState from '../components/EmptyState';
@@ -178,6 +179,31 @@ export default function InvoicesAdvancedView({ forcedVoucherType }: { forcedVouc
     });
   }
 
+  async function handleFinalize(invoice: Invoice) {
+    setActionError('');
+    setActionSuccess('');
+    try {
+      const res = await api.post<Invoice>(`/invoices/${invoice.id}/finalize`);
+      await queryClient.invalidateQueries({ queryKey: invoiceQueryKeys.all });
+      setActionSuccess(`Draft finalized and issued as ${res.data.invoice_number}.`);
+      openPreview(res.data);
+    } catch (err) {
+      setActionError(getApiErrorMessage(err, 'Unable to finalize draft invoice'));
+    }
+  }
+
+  async function handleMoveToDraft(invoice: Invoice) {
+    setActionError('');
+    setActionSuccess('');
+    try {
+      const res = await api.post<Invoice>(`/invoices/${invoice.id}/revert-to-draft`);
+      await queryClient.invalidateQueries({ queryKey: invoiceQueryKeys.all });
+      setActionSuccess(`Moved invoice to Draft (${res.data.invoice_number}).`);
+    } catch (err) {
+      setActionError(getApiErrorMessage(err, 'Unable to move invoice to draft'));
+    }
+  }
+
   async function handleExportCsv() {
     setExporting(true);
     setActionError('');
@@ -213,6 +239,8 @@ export default function InvoicesAdvancedView({ forcedVoucherType }: { forcedVouc
 
   function handleResetFilters() {
     resetFilters();
+    setSelectedLedgerId(null);
+    setQuickStatusFilter('all');
     // Both halves, or Reset only half-works: the store holds the search text
     // and the URL holds the copy that survives a refresh, and a deep link left
     // in the address bar would re-apply itself on the next reload. `replace`
@@ -221,6 +249,8 @@ export default function InvoicesAdvancedView({ forcedVoucherType }: { forcedVouc
   }
 
   const [searchParams, setSearchParams] = useSearchParams();
+  const [selectedLedgerId, setSelectedLedgerId] = useState<number | null>(null);
+  const [quickStatusFilter, setQuickStatusFilter] = useState<'all' | 'draft' | 'paid' | 'unpaid'>('all');
 
   const {
     viewType,
@@ -365,8 +395,11 @@ export default function InvoicesAdvancedView({ forcedVoucherType }: { forcedVouc
   const isFYReady = shouldUseAllFY || Boolean(activeFY);
   const financialYearId = shouldUseAllFY ? undefined : activeFY?.id;
 
+  const statusParam = quickStatusFilter === 'draft' ? 'draft' : undefined;
+  const paymentStatusParam = (quickStatusFilter === 'paid' || quickStatusFilter === 'unpaid') ? quickStatusFilter : undefined;
+
   const invoicesQuery = useQuery({
-    queryKey: invoiceQueryKeys.list(page, pageSize, invoiceSearch, showCancelled, financialYearId, productId ?? undefined, searchDescription, activeVoucherType, dateFrom, dateTo),
+    queryKey: invoiceQueryKeys.list(page, pageSize, invoiceSearch, showCancelled, financialYearId, productId ?? undefined, searchDescription, activeVoucherType, dateFrom, dateTo, selectedLedgerId ?? undefined, statusParam, paymentStatusParam),
     queryFn: () => fetchInvoicePage({
       page,
       pageSize,
@@ -376,6 +409,9 @@ export default function InvoicesAdvancedView({ forcedVoucherType }: { forcedVouc
       productId: productId ?? undefined,
       includeDescription: searchDescription,
       voucherType: activeVoucherType,
+      ledgerId: selectedLedgerId ?? undefined,
+      status: statusParam,
+      paymentStatus: paymentStatusParam,
       dateFrom,
       dateTo,
     }),
@@ -392,10 +428,15 @@ export default function InvoicesAdvancedView({ forcedVoucherType }: { forcedVouc
     queryFn: fetchProducts,
   });
 
+  const ledgersQuery = useQuery<Ledger[]>({
+    queryKey: ['ledgers', 'lookup'],
+    queryFn: fetchLedgers,
+  });
+
   useEffect(() => {
     resetPage();
     setSelectedInvoiceIds([]);
-  }, [invoiceSearch, searchDescription, showCancelled, allowAllFY, activeFY?.id, productId, voucherType, dateFrom, dateTo]);
+  }, [invoiceSearch, searchDescription, showCancelled, allowAllFY, activeFY?.id, productId, voucherType, dateFrom, dateTo, selectedLedgerId, quickStatusFilter]);
 
   const invoices = invoicesQuery.data?.items ?? [];
   const totalPages = invoicesQuery.data?.total_pages ?? 1;
@@ -480,6 +521,8 @@ export default function InvoicesAdvancedView({ forcedVoucherType }: { forcedVouc
     allowAllFY,
     searchDescription,
     showCancelled,
+    selectedLedgerId !== null,
+    quickStatusFilter !== 'all',
   ].filter(Boolean).length;
   const isFiltered = isInvoiceFeedFiltered(invoiceSearch, activeFilterCount, productId);
   const isPurchasePage = activeVoucherType === 'purchase';
@@ -578,6 +621,69 @@ export default function InvoicesAdvancedView({ forcedVoucherType }: { forcedVouc
           Matches invoice number, ledger, product and serial/IMEI. Use Filters to
           also search item descriptions.
         </p>
+
+        {/* Top quick-filter strip: Customer, Draft/Paid/Unpaid, and Calendar/Manual Date selector */}
+        <div className="invoice-feed-top-filters">
+          <div className="invoice-feed-view__field invoice-feed-top-filters__customer">
+            <label className="invoice-feed-view__field-label" htmlFor="top-filter-customer">
+              {isPurchasePage ? 'Supplier / Party' : 'Customer / Party'}
+            </label>
+            <LedgerCombobox
+              id="top-filter-customer"
+              ledgers={ledgersQuery.data ?? []}
+              value={selectedLedgerId ? String(selectedLedgerId) : ''}
+              onChange={(val) => setSelectedLedgerId(val ? Number(val) : null)}
+              onClear={() => setSelectedLedgerId(null)}
+              placeholder={isPurchasePage ? 'All suppliers — type to search...' : 'All customers — type to search...'}
+              emptyPlaceholder={isPurchasePage ? 'All suppliers' : 'All customers'}
+              keepEnabledWhenEmpty
+            />
+          </div>
+
+          <div className="invoice-feed-view__field">
+            <span className="invoice-feed-view__field-label">Status</span>
+            <div className="invoice-feed-top-filters__pills" role="group" aria-label="Filter by status">
+              {([
+                { id: 'all', label: 'All' },
+                { id: 'draft', label: 'Draft' },
+                { id: 'paid', label: 'Paid' },
+                { id: 'unpaid', label: 'Unpaid' },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`button button--small ${quickStatusFilter === opt.id ? 'button--primary' : 'button--ghost'}`}
+                  onClick={() => setQuickStatusFilter(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="invoice-feed-top-filters__dates">
+            <div className="invoice-feed-view__field">
+              <label className="invoice-feed-view__field-label" htmlFor="top-filter-from-date">From date</label>
+              <DatePickerInput
+                id="top-filter-from-date"
+                ariaLabel="From date"
+                value={dateFrom}
+                max={dateTo || undefined}
+                onChange={setDateFrom}
+              />
+            </div>
+            <div className="invoice-feed-view__field">
+              <label className="invoice-feed-view__field-label" htmlFor="top-filter-to-date">To date</label>
+              <DatePickerInput
+                id="top-filter-to-date"
+                ariaLabel="To date"
+                value={dateTo}
+                min={dateFrom || undefined}
+                onChange={setDateTo}
+              />
+            </div>
+          </div>
+        </div>
 
         {filtersOpen && (
         <div className="invoice-feed-view__advanced">
@@ -753,6 +859,7 @@ export default function InvoicesAdvancedView({ forcedVoucherType }: { forcedVouc
                   onCreditNote={handleCreditNote}
                   onDuplicate={handleDuplicate}
                   onRecordPayment={setPaymentInvoice}
+                  onFinalize={(inv) => void handleFinalize(inv)}
                 />
               ))}
           </div>
@@ -812,6 +919,8 @@ export default function InvoicesAdvancedView({ forcedVoucherType }: { forcedVouc
               } : undefined}
               onCancel={handleCancelRequest}
               onRestore={handleRestore}
+              onFinalize={(inv) => void handleFinalize(inv)}
+              onMoveToDraft={(inv) => void handleMoveToDraft(inv)}
             />
           </>
         )}

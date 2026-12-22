@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from src.api.deps import get_active_company, get_current_user
+from src.api.deps import get_read_tenant_db, get_active_company, get_current_user
 from src.core.currency import resolve_currency_code
 from src.db.session import get_db
 from src.models.company import CompanyProfile
@@ -344,7 +344,7 @@ def get_sales_by_month(
     from_date: date | None = Query(None),
     to_date: date | None = Query(None),
     ledger_id: int | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -371,7 +371,7 @@ def download_sales_by_month_csv(
     from_date: date | None = Query(None),
     to_date: date | None = Query(None),
     ledger_id: int | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -432,7 +432,7 @@ def get_sales_by_product(
     sort_by: SortBy = Query("revenue"),
     sort_dir: SortDir = Query("desc"),
     limit: int | None = Query(None, ge=1, le=1000),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -467,7 +467,7 @@ def download_sales_by_product_csv(
     sort_by: SortBy = Query("revenue"),
     sort_dir: SortDir = Query("desc"),
     limit: int | None = Query(None, ge=1, le=1000),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -532,7 +532,7 @@ def get_profit_loss(
     to_date: date | None = Query(None),
     ledger_id: int | None = Query(None),
     product_id: int | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -568,7 +568,7 @@ def get_product_performance(
     sort_by: PerformanceSortBy = Query("revenue"),
     sort_dir: SortDir = Query("desc"),
     limit: int | None = Query(None, ge=1, le=1000),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -610,7 +610,7 @@ def get_product_performance_detail(
     from_date: date | None = Query(None),
     to_date: date | None = Query(None),
     ledger_id: int | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -652,7 +652,7 @@ def download_profit_loss_csv(
     to_date: date | None = Query(None),
     ledger_id: int | None = Query(None),
     product_id: int | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):

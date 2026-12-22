@@ -1,0 +1,48 @@
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+
+  whatsapp-gateway:
+    build:
+      context: ./whatsapp-gateway
+    restart: unless-stopped
+    environment:
+      PORT: "3001"
+      WHATSAPP_GATEWAY_SECRET: "${WHATSAPP_GATEWAY_SECRET:-change-me}"
+    volumes:
+      - wa_auth_info:/app/auth_info
+    ports:
+      - "3001:3001"
+
+  api:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    depends_on:
+      - redis
+      - whatsapp-gateway
+    env_file:
+      - ./backend/.env.production
+    environment:
+      REDIS_URL: "redis://redis:6379/0"
+      WHATSAPP_GATEWAY_URL: "http://whatsapp-gateway:3001"
+    ports:
+      - "8000:8000"
+
+  web:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "80:80"
+
+volumes:
+  redis_data:
+  wa_auth_info:

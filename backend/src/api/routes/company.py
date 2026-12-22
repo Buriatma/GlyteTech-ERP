@@ -88,6 +88,7 @@ def _create_company_profile(db: Session, payload: CompanyProfileUpdate) -> Compa
         gst=payload.gst.strip().upper(),
         pan=payload.pan,
         tan=payload.tan,
+        cin=payload.cin.strip().upper() if payload.cin else None,
         enable_purchase_tds=_checked_purchase_tds(bool(payload.enable_purchase_tds), payload.tan),
         phone_number=payload.phone_number.strip(),
         currency_code=payload.currency_code.strip().upper() if payload.currency_code else "INR",
@@ -198,6 +199,7 @@ def _company_to_out(company: CompanyProfile) -> CompanyProfileOut:
         gst=company.gst or "",
         pan=company.pan,
         tan=company.tan,
+        cin=getattr(company, "cin", None),
         enable_purchase_tds=bool(company.enable_purchase_tds),
         phone_number=company.phone_number or "",
         currency_code=company.currency_code,
@@ -215,6 +217,7 @@ def _company_to_out(company: CompanyProfile) -> CompanyProfileOut:
         pdf_template=getattr(company, "pdf_template", None) or "classic_gst",
         pdf_accent_color=getattr(company, "pdf_accent_color", None) or "#0f766e",
         pdf_custom_config=getattr(company, "pdf_custom_config", None),
+        allow_glytetech_templates=bool(getattr(company, "allow_glytetech_templates", False)),
         additional_company_info=company.additional_company_info,
         show_sku_on_pdf=company.show_sku_on_pdf,
         allow_negative_stock=bool(getattr(company, "allow_negative_stock", False)),
@@ -334,6 +337,12 @@ def create_company_profile(
         add_membership(db, current_user, profile, UserRole.admin)
     _seed_current_financial_year(db, profile)
     seed_default_cash_account(db, profile, created_by=getattr(current_user, "id", None))
+    try:
+        from src.services import byo_db
+
+        byo_db.assign_least_loaded_shard(db, profile, user=current_user)
+    except Exception:
+        pass
     db.commit()
     db.refresh(profile)
 
@@ -444,6 +453,8 @@ def upsert_company_profile(
         profile.pan = payload.pan
     if "tan" in payload.model_fields_set:
         profile.tan = payload.tan
+    if "cin" in payload.model_fields_set:
+        profile.cin = payload.cin.strip().upper() if payload.cin else None
     if payload.enable_purchase_tds is not None or profile.enable_purchase_tds:
         profile.enable_purchase_tds = _checked_purchase_tds(
             payload.enable_purchase_tds if payload.enable_purchase_tds is not None else bool(profile.enable_purchase_tds),
@@ -749,6 +760,24 @@ def delete_term(
 from pydantic import BaseModel as _BaseModel
 
 
+_GLYTETECH_TEMPLATES = {"glytetech_innovations", "glytetech_blue"}
+
+
+def _ensure_template_allowed(profile: CompanyProfile, user: User, template_id: str) -> None:
+    if template_id not in _GLYTETECH_TEMPLATES:
+        return
+    if getattr(profile, "allow_glytetech_templates", False):
+        return
+    from src.services.company_access import is_platform_admin
+
+    if is_platform_admin(user):
+        return
+    raise HTTPException(
+        status_code=403,
+        detail="GlyteTech templates are reserved for GlyteTech accounts. Please select another template.",
+    )
+
+
 class PdfTemplateUpdate(_BaseModel):
     pdf_template: str
     pdf_accent_color: str = "#0f766e"
@@ -762,6 +791,7 @@ def update_pdf_template(
     current_user: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
     profile: CompanyProfile = Depends(get_active_company),
 ):
+    _ensure_template_allowed(profile, current_user, payload.pdf_template)
     profile.pdf_template = payload.pdf_template
     profile.pdf_accent_color = payload.pdf_accent_color
     if payload.pdf_custom_config is not None:
@@ -769,3 +799,562 @@ def update_pdf_template(
     db.commit()
     db.refresh(profile)
     return _company_to_out(profile)
+
+
+class CompanyIntegrationsUpdate(_BaseModel):
+    gstincheck_api_key: str | None = None
+    eway_gsp_provider: str | None = None
+    eway_portal_username: str | None = None
+    eway_gsp_client_id: str | None = None
+    eway_gsp_client_secret: str | None = None
+
+
+def _mask_secret(val: str | None) -> str | None:
+    s = (val or "").strip()
+    if not s:
+        return None
+    if len(s) <= 6:
+        return "*" * len(s)
+    return f"{s[:3]}••••{s[-3:]}"
+
+
+@router.get("/integrations", include_in_schema=False)
+def get_company_integrations(
+    _: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
+    profile: CompanyProfile = Depends(get_active_company),
+):
+    from src.core.config import settings
+
+    comp_gst_key = (getattr(profile, "gstincheck_api_key", None) or "").strip()
+    platform_gst_key = (getattr(settings, "GSTINCHECK_API_KEY", None) or "").strip()
+    gsp_client_id = (getattr(profile, "eway_gsp_client_id", None) or "").strip()
+    gsp_secret = (getattr(profile, "eway_gsp_client_secret", None) or "").strip()
+    return {
+        "gstincheck_api_key_configured": bool(comp_gst_key),
+        "gstincheck_api_key_masked": _mask_secret(comp_gst_key),
+        "platform_gstincheck_configured": bool(platform_gst_key),
+        "eway_enabled": bool(profile.eway_enabled),
+        "eway_gsp_provider": getattr(profile, "eway_gsp_provider", None) or "",
+        "eway_portal_username": getattr(profile, "eway_portal_username", None) or "",
+        "eway_gsp_client_id_masked": _mask_secret(gsp_client_id),
+        "eway_gsp_client_secret_configured": bool(gsp_secret),
+        "eway_gsp_configured": bool(gsp_client_id and gsp_secret),
+    }
+
+
+@router.put("/integrations", include_in_schema=False)
+def update_company_integrations(
+    payload: CompanyIntegrationsUpdate,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_company_role(UserRole.admin, UserRole.manager)),
+    profile: CompanyProfile = Depends(get_active_company),
+):
+    if payload.gstincheck_api_key is not None:
+        val = payload.gstincheck_api_key.strip()
+        profile.gstincheck_api_key = val or None
+    if payload.eway_gsp_provider is not None:
+        profile.eway_gsp_provider = payload.eway_gsp_provider.strip() or None
+    if payload.eway_portal_username is not None:
+        profile.eway_portal_username = payload.eway_portal_username.strip() or None
+    if payload.eway_gsp_client_id is not None:
+        val = payload.eway_gsp_client_id.strip()
+        profile.eway_gsp_client_id = val or None
+    if payload.eway_gsp_client_secret is not None:
+        val = payload.eway_gsp_client_secret.strip()
+        profile.eway_gsp_client_secret = val or None
+    db.commit()
+    db.refresh(profile)
+    return get_company_integrations(_=_, profile=profile)
+
+
+class CompanyByoDbUpdate(BaseModel):
+    db_mode: str = "shared"
+    database_url: str | None = None
+
+
+class CompanyByoDbTest(BaseModel):
+    database_url: str | None = None
+
+
+@router.get("/database")
+def get_company_database_settings(
+    _: User = Depends(require_company_role(UserRole.admin)),
+    profile: CompanyProfile = Depends(get_active_company),
+):
+    return {
+        "plan_tier": getattr(profile, "plan_tier", "free") or "free",
+        "can_use_byo_db": (getattr(profile, "plan_tier", "free") or "free") == "enterprise",
+        "db_mode": getattr(profile, "db_mode", "shared") or "shared",
+        "has_custom_db": bool(
+            (getattr(profile, "db_mode", "shared") or "shared") == "byo"
+            and getattr(profile, "custom_database_url_enc", None)
+        ),
+        "db_last_checked_at": getattr(profile, "db_last_checked_at", None),
+    }
+
+
+@router.put("/database")
+def update_company_database_settings(
+    payload: CompanyByoDbUpdate,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_company_role(UserRole.admin)),
+    profile: CompanyProfile = Depends(get_active_company),
+):
+    if (getattr(profile, "plan_tier", "free") or "free") != "enterprise":
+        raise HTTPException(
+            status_code=403,
+            detail="Bring-Your-Own Database is available on Enterprise plans. Contact support to upgrade.",
+        )
+    if payload.db_mode not in ("shared", "byo"):
+        raise HTTPException(status_code=422, detail="db_mode must be 'shared' or 'byo'")
+
+    from datetime import datetime, timezone
+    from src.core.security import encrypt_value
+    from src.services import byo_db
+
+    if payload.db_mode == "shared":
+        profile.db_mode = "shared"
+    else:
+        if payload.database_url and payload.database_url.strip():
+            try:
+                clean_url = byo_db.validate_database_url(payload.database_url)
+                byo_db.test_database_connection(clean_url)
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"Database connection failed: {exc}") from exc
+            profile.custom_database_url_enc = encrypt_value(clean_url)
+            profile.db_last_checked_at = datetime.now(timezone.utc)
+        elif not profile.custom_database_url_enc:
+            raise HTTPException(status_code=400, detail="Provide a PostgreSQL connection URL first.")
+        profile.db_mode = "byo"
+
+    db.commit()
+    db.refresh(profile)
+    return {
+        "plan_tier": profile.plan_tier,
+        "can_use_byo_db": True,
+        "db_mode": profile.db_mode,
+        "has_custom_db": bool(profile.custom_database_url_enc),
+        "db_last_checked_at": profile.db_last_checked_at,
+    }
+
+
+@router.post("/database/test")
+def test_company_database_settings(
+    payload: CompanyByoDbTest,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_company_role(UserRole.admin)),
+    profile: CompanyProfile = Depends(get_active_company),
+):
+    if (getattr(profile, "plan_tier", "free") or "free") != "enterprise":
+        raise HTTPException(status_code=403, detail="Bring-Your-Own Database is available on Enterprise plans.")
+
+    from datetime import datetime, timezone
+    from src.core.security import decrypt_value
+    from src.services import byo_db
+
+    raw_url = payload.database_url.strip() if payload.database_url else None
+    if not raw_url:
+        if not profile.custom_database_url_enc:
+            raise HTTPException(status_code=400, detail="Save or enter a database URL first.")
+        raw_url = decrypt_value(profile.custom_database_url_enc)
+    try:
+        result = byo_db.test_database_connection(raw_url)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Connection failed: {exc}") from exc
+    profile.db_last_checked_at = datetime.now(timezone.utc)
+    db.commit()
+    return result
+
+
+
+@router.post("/database/init-schema")
+def init_company_database_schema(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_company_role(UserRole.admin)),
+    profile: CompanyProfile = Depends(get_active_company),
+):
+    if (getattr(profile, "plan_tier", "free") or "free") != "enterprise":
+        raise HTTPException(status_code=403, detail="Bring-Your-Own Database is available on Enterprise plans.")
+    if not profile.custom_database_url_enc:
+        raise HTTPException(status_code=400, detail="Save a custom database URL first.")
+
+    from datetime import datetime, timezone
+    from src.core.security import decrypt_value
+    from src.services import byo_db
+
+    raw_url = decrypt_value(profile.custom_database_url_enc)
+    try:
+        result = byo_db.initialize_byo_schema(raw_url, company=profile, user=current_user)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Schema initialization failed: {exc}") from exc
+    profile.db_last_checked_at = datetime.now(timezone.utc)
+    db.commit()
+    return result
+
+
+class SupportAccessRequest(BaseModel):
+    hours: int = 2
+    scope: str = "read_only"
+
+
+@router.get("/support-access")
+def get_support_access_status(
+    _: User = Depends(require_company_role(UserRole.admin)),
+    profile: CompanyProfile = Depends(get_active_company),
+):
+    from datetime import datetime, timezone
+
+    until = getattr(profile, "support_access_until", None)
+    if until and until.tzinfo is None:
+        until = until.replace(tzinfo=timezone.utc)
+    active = bool(until and until > datetime.now(timezone.utc))
+    return {
+        "active": active,
+        "support_access_until": until if active else None,
+        "support_access_scope": getattr(profile, "support_access_scope", None) if active else None,
+    }
+
+
+@router.post("/support-access")
+def grant_support_access(
+    payload: SupportAccessRequest,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_company_role(UserRole.admin)),
+    profile: CompanyProfile = Depends(get_active_company),
+):
+    from datetime import datetime, timedelta, timezone
+
+    if payload.scope not in ("read_only", "read_write"):
+        raise HTTPException(status_code=422, detail="scope must be 'read_only' or 'read_write'")
+    hours = max(1, min(int(payload.hours), 24))
+    until = datetime.now(timezone.utc) + timedelta(hours=hours)
+    profile.support_access_until = until
+    profile.support_access_scope = payload.scope
+    db.commit()
+    db.refresh(profile)
+    return {
+        "active": True,
+        "support_access_until": profile.support_access_until,
+        "support_access_scope": profile.support_access_scope,
+    }
+
+
+@router.delete("/support-access")
+def revoke_support_access(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_company_role(UserRole.admin)),
+    profile: CompanyProfile = Depends(get_active_company),
+):
+    profile.support_access_until = None
+    profile.support_access_scope = None
+    db.commit()
+    return {"active": False, "support_access_until": None, "support_access_scope": None}
+
+
+def _company_whatsapp_headers() -> dict[str, str]:
+    secret = (settings.WHATSAPP_GATEWAY_SECRET or "").strip()
+    return {"x-gateway-secret": secret} if secret else {}
+
+
+def _ensure_whatsapp_paid(profile: CompanyProfile) -> None:
+    from src.services.tenant_quotas import effective_features_for
+
+    features = effective_features_for(profile)
+    if not features.get("whatsapp_bot", False):
+        raise HTTPException(
+            status_code=403,
+            detail="WhatsApp Baileys QR connection is available on Pro & Enterprise plans. Upgrade your plan to connect.",
+        )
+
+
+@router.get("/whatsapp/status")
+def get_company_whatsapp_status(
+    _: User = Depends(require_company_role(UserRole.admin)),
+    profile: CompanyProfile = Depends(get_active_company),
+):
+    from src.services.tenant_quotas import effective_features_for
+
+    allowed = bool(effective_features_for(profile).get("whatsapp_bot", False))
+    prefs = {
+        "auto_send_invoice": bool(getattr(profile, "whatsapp_auto_send_invoice", False)),
+        "auto_send_receipt": bool(getattr(profile, "whatsapp_auto_send_receipt", False)),
+    }
+    if not allowed:
+        return {"allowed": False, "configured": False, "connected": False, "state": "upgrade_required", **prefs}
+
+    base = (settings.WHATSAPP_GATEWAY_URL or "").strip().rstrip("/")
+    if not base:
+        return {"allowed": True, "configured": False, "connected": False, "state": "not_configured", **prefs}
+
+    import httpx
+    try:
+        resp = httpx.get(
+            f"{base}/sessions/company_{profile.id}/status",
+            headers=_company_whatsapp_headers(),
+            timeout=5.0,
+        )
+        if resp.status_code >= 400:
+            return {"allowed": True, "configured": True, "connected": False, "state": "error", "error": resp.text, **prefs}
+        return {"allowed": True, "configured": True, **resp.json(), **prefs}
+    except Exception as exc:
+        return {"allowed": True, "configured": True, "connected": False, "state": "unreachable", "error": str(exc), **prefs}
+
+
+
+class CompanyWhatsAppPrefsRequest(BaseModel):
+    auto_send_invoice: bool | None = None
+    auto_send_receipt: bool | None = None
+
+
+@router.put("/whatsapp/preferences")
+def update_company_whatsapp_preferences(
+    payload: CompanyWhatsAppPrefsRequest,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_company_role(UserRole.admin)),
+    profile: CompanyProfile = Depends(get_active_company),
+):
+    _ensure_whatsapp_paid(profile)
+    if payload.auto_send_invoice is not None:
+        profile.whatsapp_auto_send_invoice = payload.auto_send_invoice
+    if payload.auto_send_receipt is not None:
+        profile.whatsapp_auto_send_receipt = payload.auto_send_receipt
+    db.commit()
+    db.refresh(profile)
+    return {
+        "auto_send_invoice": bool(profile.whatsapp_auto_send_invoice),
+        "auto_send_receipt": bool(profile.whatsapp_auto_send_receipt),
+    }
+
+
+@router.post("/whatsapp/connect")
+def connect_company_whatsapp(
+    _: User = Depends(require_company_role(UserRole.admin)),
+    profile: CompanyProfile = Depends(get_active_company),
+):
+    _ensure_whatsapp_paid(profile)
+    base = (settings.WHATSAPP_GATEWAY_URL or "").strip().rstrip("/")
+    if not base:
+        raise HTTPException(status_code=400, detail="WhatsApp gateway is not configured on this server.")
+    import httpx
+    try:
+        resp = httpx.post(
+            f"{base}/sessions/company_{profile.id}/connect",
+            headers=_company_whatsapp_headers(),
+            timeout=10.0,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"WhatsApp gateway unreachable: {exc}") from exc
+    if resp.status_code >= 400:
+        raise HTTPException(status_code=502, detail=resp.text)
+    return {"allowed": True, "configured": True, **resp.json()}
+
+
+@router.post("/whatsapp/disconnect")
+def disconnect_company_whatsapp(
+    _: User = Depends(require_company_role(UserRole.admin)),
+    profile: CompanyProfile = Depends(get_active_company),
+):
+    _ensure_whatsapp_paid(profile)
+    base = (settings.WHATSAPP_GATEWAY_URL or "").strip().rstrip("/")
+    if not base:
+        raise HTTPException(status_code=400, detail="WhatsApp gateway is not configured on this server.")
+    import httpx
+    resp = httpx.post(
+        f"{base}/sessions/company_{profile.id}/disconnect",
+        headers=_company_whatsapp_headers(),
+        timeout=5.0,
+    )
+    if resp.status_code >= 400:
+        raise HTTPException(status_code=502, detail=resp.text)
+    return resp.json()
+
+
+@router.post("/database/migrate-and-clean")
+def migrate_and_clean_company_database(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_company_role(UserRole.admin)),
+    profile: CompanyProfile = Depends(get_active_company),
+):
+    if (getattr(profile, "plan_tier", "free") or "free") != "enterprise":
+        raise HTTPException(status_code=403, detail="Bring-Your-Own Database is available on Enterprise plans.")
+    if not profile.custom_database_url_enc:
+        raise HTTPException(status_code=400, detail="Save a custom database URL first.")
+
+    from datetime import datetime, timezone
+    from src.core.security import decrypt_value
+    from src.services import byo_db
+
+    raw_url = decrypt_value(profile.custom_database_url_enc)
+    try:
+        res = byo_db.migrate_and_clean_company_db(db, profile, raw_url, owner_user=current_user)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Migration failed: {exc}") from exc
+
+    profile.db_mode = "byo"
+    profile.db_last_checked_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"ok": True, **res}
+
+
+class CompanyStorageUpdate(BaseModel):
+    storage_mode: str = "shared"
+    endpoint_url: str | None = None
+    bucket_name: str | None = None
+    access_key_id: str | None = None
+    secret_access_key: str | None = None
+    region: str = "auto"
+
+
+@router.get("/storage")
+def get_company_storage_settings(
+    _: User = Depends(require_company_role(UserRole.admin)),
+    profile: CompanyProfile = Depends(get_active_company),
+):
+    return {
+        "plan_tier": getattr(profile, "plan_tier", "free") or "free",
+        "can_use_byo_storage": (getattr(profile, "plan_tier", "free") or "free") == "enterprise",
+        "storage_mode": getattr(profile, "storage_mode", "shared") or "shared",
+        "has_custom_storage": bool(getattr(profile, "custom_storage_config_enc", None)),
+        "storage_last_checked_at": getattr(profile, "storage_last_checked_at", None),
+    }
+
+
+@router.put("/storage")
+def update_company_storage_settings(
+    payload: CompanyStorageUpdate,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_company_role(UserRole.admin)),
+    profile: CompanyProfile = Depends(get_active_company),
+):
+    if (getattr(profile, "plan_tier", "free") or "free") != "enterprise":
+        raise HTTPException(status_code=403, detail="Bring-Your-Own R2/S3 Storage is available on Enterprise plans.")
+    if payload.storage_mode not in ("shared", "byo"):
+        raise HTTPException(status_code=422, detail="storage_mode must be 'shared' or 'byo'")
+
+    from datetime import datetime, timezone
+    from src.services.object_storage import StorageConfig, encrypt_storage_config
+
+    if payload.storage_mode == "shared":
+        profile.storage_mode = "shared"
+    else:
+        if payload.endpoint_url and payload.bucket_name and payload.access_key_id and payload.secret_access_key:
+            cfg = StorageConfig(
+                endpoint_url=payload.endpoint_url.strip().rstrip("/"),
+                bucket_name=payload.bucket_name.strip(),
+                access_key_id=payload.access_key_id.strip(),
+                secret_access_key=payload.secret_access_key.strip(),
+                region=payload.region.strip() or "auto",
+            )
+            profile.custom_storage_config_enc = encrypt_storage_config(cfg)
+            profile.storage_last_checked_at = datetime.now(timezone.utc)
+        elif not profile.custom_storage_config_enc:
+            raise HTTPException(status_code=400, detail="Provide endpoint_url, bucket_name, access_key_id, and secret_access_key.")
+        profile.storage_mode = "byo"
+
+    db.commit()
+    db.refresh(profile)
+    return {
+        "plan_tier": profile.plan_tier,
+        "can_use_byo_storage": True,
+        "storage_mode": profile.storage_mode,
+        "has_custom_storage": bool(profile.custom_storage_config_enc),
+        "storage_last_checked_at": profile.storage_last_checked_at,
+    }
+
+
+@router.post("/storage/test")
+def test_company_storage_settings(
+    payload: CompanyStorageUpdate,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_company_role(UserRole.admin)),
+    profile: CompanyProfile = Depends(get_active_company),
+):
+    if (getattr(profile, "plan_tier", "free") or "free") != "enterprise":
+        raise HTTPException(status_code=403, detail="Bring-Your-Own R2/S3 Storage is available on Enterprise plans.")
+
+    from datetime import datetime, timezone
+    from src.core.security import decrypt_value
+    from src.services.object_storage import StorageConfig, parse_storage_config, test_storage_connection
+
+    if payload.endpoint_url and payload.bucket_name and payload.access_key_id and payload.secret_access_key:
+        cfg = StorageConfig(
+            endpoint_url=payload.endpoint_url.strip().rstrip("/"),
+            bucket_name=payload.bucket_name.strip(),
+            access_key_id=payload.access_key_id.strip(),
+            secret_access_key=payload.secret_access_key.strip(),
+            region=payload.region.strip() or "auto",
+        )
+    elif profile.custom_storage_config_enc:
+        cfg = parse_storage_config(decrypt_value(profile.custom_storage_config_enc))
+    else:
+        raise HTTPException(status_code=400, detail="Enter or save storage credentials first.")
+
+    try:
+        res = test_storage_connection(cfg)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Storage connection failed: {exc}") from exc
+    profile.storage_last_checked_at = datetime.now(timezone.utc)
+    db.commit()
+    return res
+
+
+@router.post("/storage/migrate-and-clean")
+def migrate_and_clean_company_storage_route(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_company_role(UserRole.admin)),
+    profile: CompanyProfile = Depends(get_active_company),
+):
+    if (getattr(profile, "plan_tier", "free") or "free") != "enterprise":
+        raise HTTPException(status_code=403, detail="Bring-Your-Own R2/S3 Storage is available on Enterprise plans.")
+    if not profile.custom_storage_config_enc:
+        raise HTTPException(status_code=400, detail="Save your BYO R2/S3 credentials first.")
+
+    from datetime import datetime, timezone
+    from src.core.security import decrypt_value
+    from src.services.object_storage import (
+        get_default_platform_storage_config,
+        migrate_and_clean_company_storage,
+        parse_storage_config,
+    )
+
+    target_cfg = parse_storage_config(decrypt_value(profile.custom_storage_config_enc))
+    source_cfg = get_default_platform_storage_config()
+    try:
+        res = migrate_and_clean_company_storage(profile, target_cfg, source_cfg=source_cfg)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Storage migration failed: {exc}") from exc
+
+    profile.storage_mode = "byo"
+    profile.storage_last_checked_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"ok": True, **res}
+
+
+
+class CompanyWhatsAppTestRequest(BaseModel):
+    to: str
+    message: str
+
+
+@router.post("/whatsapp/test")
+def test_company_whatsapp(
+    payload: CompanyWhatsAppTestRequest,
+    _: User = Depends(require_company_role(UserRole.admin)),
+    profile: CompanyProfile = Depends(get_active_company),
+):
+    _ensure_whatsapp_paid(profile)
+    base = (settings.WHATSAPP_GATEWAY_URL or "").strip().rstrip("/")
+    if not base:
+        raise HTTPException(status_code=400, detail="WhatsApp gateway is not configured on this server.")
+    import httpx
+    resp = httpx.post(
+        f"{base}/sessions/company_{profile.id}/send",
+        headers=_company_whatsapp_headers(),
+        json={"to": payload.to, "message": payload.message},
+        timeout=10.0,
+    )
+    if resp.status_code >= 400:
+        raise HTTPException(status_code=502, detail=resp.text)
+    return resp.json()
+
+

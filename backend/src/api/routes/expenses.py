@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from src.api.deps import get_active_company, get_current_user, get_db
+from src.api.deps import get_tenant_db, get_active_company, get_current_user, get_db
 from src.models.company import CompanyProfile
 from src.models.expense import Expense
 from src.models.user import User
@@ -35,7 +35,7 @@ class ExpenseOut(BaseModel):
 
 @router.get("/", response_model=list[ExpenseOut])
 def list_expenses(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     company: CompanyProfile = Depends(get_active_company),
 ):
@@ -50,7 +50,7 @@ def list_expenses(
 @router.post("/", response_model=ExpenseOut, status_code=201)
 def create_expense(
     payload: ExpenseIn,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     company: CompanyProfile = Depends(get_active_company),
 ):
@@ -72,7 +72,7 @@ def create_expense(
 @router.delete("/{expense_id}", status_code=204)
 def delete_expense(
     expense_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     company: CompanyProfile = Depends(get_active_company),
 ):

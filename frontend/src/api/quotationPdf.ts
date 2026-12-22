@@ -6,9 +6,12 @@ import type { PdfPaper } from '../types/api';
  * `responseType: 'blob'`), so it is decoded here and thrown as an Error carrying the
  * server's own message instead of "Request failed with status code 404".
  */
-export async function fetchQuotationPdf(quotationId: number, fallback: string, paper?: PdfPaper): Promise<Blob> {
+export async function fetchQuotationPdf(quotationId: number, fallback: string, paper?: PdfPaper, template?: string): Promise<Blob> {
   try {
-    const response = await api.get(`/quotations/${quotationId}/pdf`, { params: { paper }, responseType: 'blob' });
+    const response = await api.get(`/quotations/${quotationId}/pdf`, {
+      params: { paper, ...(template ? { template } : {}) },
+      responseType: 'blob',
+    });
     return response.data as Blob;
   } catch (err) {
     throw new Error(await getBlobErrorMessage(err, fallback));

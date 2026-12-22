@@ -31,6 +31,9 @@ type CreditNotesListProps = {
   onPageChange: (page: number) => void;
   onView: (note: CreditNote) => void;
   onNew: () => void;
+  onEdit?: (note: CreditNote) => void;
+  onCancel?: (note: CreditNote) => void;
+  onDelete?: (note: CreditNote) => void;
 };
 
 function StatusChip({ status }: { status: string }) {
@@ -55,6 +58,9 @@ export default function CreditNotesList({
   onPageChange,
   onView,
   onNew,
+  onEdit,
+  onCancel,
+  onDelete,
 }: CreditNotesListProps) {
   const customerName = (note: CreditNote) => ledgers.find((entry) => entry.id === note.ledger_id)?.name || `Customer #${note.ledger_id}`;
   const voucher = (note: CreditNote) => (note.direction === 'inward' ? 'Purchase' : 'Sales');
@@ -87,6 +93,7 @@ export default function CreditNotesList({
                   <th scope="col">Invoice</th>
                   <th scope="col" style={{ textAlign: 'right' }}>Amount</th>
                   <th scope="col">Status</th>
+                  <th scope="col" style={{ textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -107,6 +114,25 @@ export default function CreditNotesList({
                     <td>{creditNoteInvoiceLabels(note.invoice_ids, invoices)}</td>
                     <td style={{ textAlign: 'right' }}>{formatCurrency(note.total_amount, currencyCode)}</td>
                     <td><StatusChip status={note.status} /></td>
+                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <div className="button-row" style={{ justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
+                        {note.status === 'active' && onEdit ? (
+                          <button type="button" className="button button--ghost button--small" onClick={() => onEdit(note)}>
+                            Edit
+                          </button>
+                        ) : null}
+                        {note.status === 'active' && onCancel ? (
+                          <button type="button" className="button button--ghost button--small" onClick={() => onCancel(note)}>
+                            Cancel
+                          </button>
+                        ) : null}
+                        {onDelete ? (
+                          <button type="button" className="button button--ghost button--small button--danger-text" onClick={() => onDelete(note)}>
+                            Delete
+                          </button>
+                        ) : null}
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -141,10 +167,27 @@ export default function CreditNotesList({
                 ) : null}
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
                   <strong>{formatCurrency(note.total_amount, currencyCode)}</strong>
-                  <button type="button" className="button button--secondary" onClick={() => onView(note)}>
-                    <FileText size={16} aria-hidden="true" />
-                    View
-                  </button>
+                  <div className="button-row">
+                    <button type="button" className="button button--secondary button--small" onClick={() => onView(note)}>
+                      <FileText size={16} aria-hidden="true" />
+                      View
+                    </button>
+                    {note.status === 'active' && onEdit ? (
+                      <button type="button" className="button button--ghost button--small" onClick={() => onEdit(note)}>
+                        Edit
+                      </button>
+                    ) : null}
+                    {note.status === 'active' && onCancel ? (
+                      <button type="button" className="button button--ghost button--small" onClick={() => onCancel(note)}>
+                        Cancel
+                      </button>
+                    ) : null}
+                    {onDelete ? (
+                      <button type="button" className="button button--ghost button--small button--danger-text" onClick={() => onDelete(note)}>
+                        Delete
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
               </div>
             ))}

@@ -202,13 +202,13 @@ def build_specs(app, *, strict: bool = True) -> tuple[dict[str, ToolSpec], dict[
             method = method_lower.upper()
             measurements["operations"] += 1
 
-            for parameter in operation.get("parameters", []):
-                if parameter.get("in") == "header":
-                    measurements["header_params"].add(parameter["name"])
-
             if _is_excluded(method, path):
                 measurements["excluded"] += 1
                 continue
+
+            for parameter in operation.get("parameters", []):
+                if parameter.get("in") == "header":
+                    measurements["header_params"].add(parameter["name"])
 
             request_body = operation.get("requestBody") or {}
             content_types = set(request_body.get("content", {}))
@@ -244,7 +244,7 @@ def build_specs(app, *, strict: bool = True) -> tuple[dict[str, ToolSpec], dict[
             is_write = method in WRITE_METHODS
             is_email = path.startswith(EMAIL_PATH_PREFIX)
             route_roles = roles.get((method, path)) or roles.get((method, path.rstrip("/"))) or set()
-            admin_only = route_roles == {"admin"}
+            admin_only = route_roles == {"admin"} or path.startswith("/api/users")
 
             required: set[str] = set()
             if is_email:

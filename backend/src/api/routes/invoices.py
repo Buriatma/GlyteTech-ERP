@@ -31,7 +31,7 @@ from src.schemas.invoice import (
     InvoiceOut,
     PaginatedInvoiceOut,
 )
-from src.api.deps import get_active_company, get_current_user
+from src.api.deps import get_active_company, get_current_user, get_tenant_db
 from src.api.pagination import MAX_PAGE
 from src.api.search import contains_pattern
 from src.core.analytics import distinct_id_for, track
@@ -126,6 +126,9 @@ def _to_invoice_out(
     return result
 
 
+
+
+
 def build_invoice_out(
     db: Session,
     invoice: Invoice,
@@ -139,6 +142,9 @@ def build_invoice_out(
     result = _to_invoice_out(invoice, payment_summary=summary)
     result.warnings = warnings
     return result
+
+
+
 
 
 def track_invoice_created(
@@ -171,10 +177,20 @@ def track_invoice_created(
 @router.post("/", response_model=InvoiceOut)
 def create_invoice(
     payload: InvoiceCreate,
-    db: Session = Depends(get_db),
+    request: Request,
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
+    from src.services.idempotency import acquire_idempotency, complete_idempotency, release_idempotency
+    from src.services.invoice_state import record_invoice_audit
+    from src.services.tenant_quotas import check_invoice_quota
+
+    idemp_key, cached = acquire_idempotency(request, scope=f"inv_create:{active_company.id}")
+    if cached is not None:
+        return cached
+
+    check_invoice_quota(db, active_company)
     try:
         active_fy = get_active_fy(db, company_id=active_company.id)
         invoice, warnings = create_invoice_record(
@@ -184,13 +200,43 @@ def create_invoice(
             company=active_company,
             active_fy=active_fy,
         )
+        if getattr(payload, "branch_id", None):
+            from decimal import Decimal
+            from src.api.routes.enterprise import _adjust_branch_stock
+
+            invoice.branch_id = payload.branch_id
+            if invoice.status != "draft":
+                sign = Decimal("1") if payload.voucher_type == "purchase" else Decimal("-1")
+                for item in payload.items:
+                    if getattr(item, "product_id", None) and getattr(item, "quantity", None):
+                        _adjust_branch_stock(
+                            db,
+                            active_company.id,
+                            payload.branch_id,
+                            item.product_id,
+                            sign * Decimal(str(item.quantity)),
+                        )
+        db.flush()
+        record_invoice_audit(
+            db,
+            company_id=active_company.id,
+            invoice_id=invoice.id,
+            user_id=current_user.id,
+            previous_status=None,
+            new_status=invoice.status,
+            request=request,
+            notes="Invoice created",
+        )
         db.commit()
         db.refresh(invoice)
         result = build_invoice_out(db, invoice, active_company, warnings)
+        complete_idempotency(idemp_key, result.model_dump(mode="json"))
     except HTTPException:
+        release_idempotency(idemp_key)
         db.rollback()
         raise
     except Exception:
+        release_idempotency(idemp_key)
         logger.exception("Error creating invoice")
         db.rollback()
         raise HTTPException(status_code=500, detail="Failed to create invoice")
@@ -200,7 +246,30 @@ def create_invoice(
     # is committed and returned must not be reported as a failure because the
     # analytics host was unreachable.
     track_invoice_created(current_user, invoice, payload, warnings)
+
+    if getattr(active_company, "whatsapp_auto_send_invoice", False) and invoice.voucher_type == "sales":
+        try:
+            from src.models.buyer import Buyer
+            from src.services.tenant_quotas import effective_features_for
+            from src.services.whatsapp_sender import send_company_whatsapp
+
+            if effective_features_for(active_company).get("whatsapp_bot", False) and invoice.ledger_id:
+                buyer = db.query(Buyer).filter(Buyer.id == invoice.ledger_id).first()
+                phone = getattr(buyer, "phone", None) if buyer else None
+                if phone:
+                    inv_num = invoice.invoice_number or f"#{invoice.id}"
+                    msg = (
+                        f"Hello {buyer.name}, thank you for your business with {active_company.name}! "
+                        f"Invoice {inv_num} for ₹{float(invoice.total_amount or 0):,.2f} has been generated."
+                    )
+                    send_company_whatsapp(active_company.id, phone, msg)
+        except Exception:
+            logger.debug("WhatsApp auto-send skipped for invoice %s", invoice.id)
+
     return result
+
+
+
 
 
 def _apply_invoice_filters(
@@ -210,16 +279,22 @@ def _apply_invoice_filters(
     *,
     search: str = "",
     show_cancelled: bool = False,
+    status_filter: str | None = None,
     financial_year_id: int | None = None,
     product_id: int | None = None,
     include_description: bool = False,
     voucher_type: str | None = None,
+    ledger_id: int | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
 ):
     """Apply the Invoice Feed filters to a base query. Shared by the list and CSV export endpoints."""
-    if not show_cancelled:
-        query = query.filter(Invoice.status == "active")
+    if status_filter in ("active", "draft", "cancelled"):
+        query = query.filter(Invoice.status == status_filter)
+    elif not show_cancelled and status_filter != "all":
+        query = query.filter(Invoice.status.in_(["active", "draft"]))
+    if ledger_id is not None:
+        query = query.filter(Invoice.ledger_id == ledger_id)
     if financial_year_id is not None:
         query = query.filter(Invoice.financial_year_id == financial_year_id)
     if voucher_type is not None:
@@ -304,13 +379,16 @@ def list_invoices(
     page_size: int = Query(20, ge=1, le=500),
     search: str = Query(""),
     show_cancelled: bool = Query(False),
+    status_filter: str | None = Query(None, alias="status"),
     financial_year_id: int | None = Query(None),
     product_id: int | None = Query(None),
     include_description: bool = Query(False),
     voucher_type: str | None = Query(None),
+    ledger_id: int | None = Query(None),
+    payment_status: str | None = Query(None),
     date_from: date | None = Query(None),
     date_to: date | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -321,39 +399,63 @@ def list_invoices(
         active_company,
         search=search,
         show_cancelled=show_cancelled,
+        status_filter="active" if payment_status in ("paid", "unpaid", "partial") else status_filter,
         financial_year_id=financial_year_id,
         product_id=product_id,
         include_description=include_description,
         voucher_type=voucher_type,
+        ledger_id=ledger_id,
         date_from=date_from,
         date_to=date_to,
       )
 
-      summary_row = base.with_entities(
-        func.coalesce(func.sum(Invoice.total_amount), 0),
-        func.coalesce(func.sum(case((Invoice.voucher_type == "purchase", Invoice.total_amount), else_=0)), 0),
-        func.coalesce(func.sum(case((Invoice.voucher_type == "sales", Invoice.total_amount), else_=0)), 0),
-        func.coalesce(func.sum(case((Invoice.status == "cancelled", Invoice.total_amount), else_=0)), 0),
-        func.coalesce(func.sum(case((Invoice.status == "active", Invoice.total_amount), else_=0)), 0),
-      ).one()
+      if payment_status in ("paid", "unpaid", "partial"):
+        all_rows = (
+          base.options(joinedload(Invoice.ledger), joinedload(Invoice.items))
+          .order_by(Invoice.id.desc())
+          .all()
+        )
+        all_summaries = build_invoice_payment_summaries(db, all_rows)
+        allowed = {"unpaid", "partial"} if payment_status == "unpaid" else {payment_status}
+        filtered_rows = [
+          inv for inv in all_rows
+          if (all_summaries.get(inv.id).payment_status if all_summaries.get(inv.id) else "unpaid") in allowed
+        ]
+        total_listed = sum((Decimal(str(inv.total_amount or 0)) for inv in filtered_rows), Decimal("0"))
+        credit_total = sum((Decimal(str(inv.total_amount or 0)) for inv in filtered_rows if inv.voucher_type == "purchase"), Decimal("0"))
+        debit_total = sum((Decimal(str(inv.total_amount or 0)) for inv in filtered_rows if inv.voucher_type == "sales"), Decimal("0"))
+        cancelled_total = Decimal("0")
+        active_total = total_listed
+        others_total = total_listed - (credit_total + debit_total)
+        total = len(filtered_rows)
+        invoices = filtered_rows[(page - 1) * page_size : page * page_size]
+        payment_summaries = all_summaries
+      else:
+        summary_row = base.with_entities(
+          func.coalesce(func.sum(case((Invoice.status != "draft", Invoice.total_amount), else_=0)), 0),
+          func.coalesce(func.sum(case(((Invoice.voucher_type == "purchase") & (Invoice.status != "draft"), Invoice.total_amount), else_=0)), 0),
+          func.coalesce(func.sum(case(((Invoice.voucher_type == "sales") & (Invoice.status != "draft"), Invoice.total_amount), else_=0)), 0),
+          func.coalesce(func.sum(case((Invoice.status == "cancelled", Invoice.total_amount), else_=0)), 0),
+          func.coalesce(func.sum(case((Invoice.status == "active", Invoice.total_amount), else_=0)), 0),
+        ).one()
 
-      total_listed = Decimal(summary_row[0] or 0)
-      credit_total = Decimal(summary_row[1] or 0)
-      debit_total = Decimal(summary_row[2] or 0)
-      cancelled_total = Decimal(summary_row[3] or 0)
-      active_total = Decimal(summary_row[4] or 0)
-      others_total = total_listed - (credit_total + debit_total + cancelled_total)
+        total_listed = Decimal(summary_row[0] or 0)
+        credit_total = Decimal(summary_row[1] or 0)
+        debit_total = Decimal(summary_row[2] or 0)
+        cancelled_total = Decimal(summary_row[3] or 0)
+        active_total = Decimal(summary_row[4] or 0)
+        others_total = total_listed - (credit_total + debit_total + cancelled_total)
 
-      total = base.count()
-      invoices = (
-        base.options(joinedload(Invoice.ledger), joinedload(Invoice.items))
-        .order_by(Invoice.id.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
-        .all()
-      )
+        total = base.count()
+        invoices = (
+          base.options(joinedload(Invoice.ledger), joinedload(Invoice.items))
+          .order_by(Invoice.id.desc())
+          .offset((page - 1) * page_size)
+          .limit(page_size)
+          .all()
+        )
+        payment_summaries = build_invoice_payment_summaries(db, invoices)
 
-      payment_summaries = build_invoice_payment_summaries(db, invoices)
       _enrich_items_with_product_names(invoices, db, active_company.id)
       _enrich_items_with_serials(invoices, db)
       items = [_to_invoice_out(invoice, payment_summary=payment_summaries.get(invoice.id)) for invoice in invoices]
@@ -412,7 +514,7 @@ def export_invoices_csv(
     voucher_type: str | None = Query(None),
     date_from: date | None = Query(None),
     date_to: date | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -503,7 +605,7 @@ def dues_ageing_summary(
     ledger_id: int | None = Query(None),
     due_date_from: date | None = Query(None),
     due_date_to: date | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -581,7 +683,7 @@ def list_due_invoices(
     due_date_from: date | None = Query(None),
     due_date_to: date | None = Query(None),
     sort: _InvoiceDueSort = Query("default"),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -646,7 +748,7 @@ def list_due_invoices(
 @router.get("/{invoice_id}", response_model=InvoiceOut)
 def get_invoice(
     invoice_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -664,11 +766,85 @@ def get_invoice(
     return _to_invoice_out(invoice, payment_summary=summary)
 
 
+@router.get("/{invoice_id}/payments")
+def get_invoice_payments(
+    invoice_id: int,
+    db: Session = Depends(get_tenant_db),
+    _: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """Return all receipt/payment vouchers allocated to a sales invoice or purchase bill."""
+    from src.models.company_account import CompanyAccount
+    from src.models.payment import Payment, PaymentInvoiceAllocation
+
+    invoice = (
+        db.query(Invoice)
+        .filter(Invoice.id == invoice_id, Invoice.company_id == active_company.id)
+        .first()
+    )
+    if not invoice:
+        raise HTTPException(status_code=404, detail=f"Invoice {invoice_id} not found")
+
+    rows = (
+        db.query(PaymentInvoiceAllocation, Payment, CompanyAccount)
+        .join(Payment, Payment.id == PaymentInvoiceAllocation.payment_id)
+        .outerjoin(CompanyAccount, CompanyAccount.id == Payment.account_id)
+        .filter(
+            PaymentInvoiceAllocation.invoice_id == invoice_id,
+            Payment.company_id == active_company.id,
+        )
+        .order_by(Payment.date.desc(), Payment.id.desc())
+        .all()
+    )
+
+    items = []
+    paid_total = 0.0
+    tds_total = 0.0
+    for alloc, pay, acct in rows:
+        amt = float(alloc.allocated_amount or 0)
+        tds = float(getattr(alloc, "tds_amount", 0) or 0)
+        if pay.status == "active":
+            paid_total += amt
+            tds_total += tds
+        items.append(
+            {
+                "allocation_id": alloc.id,
+                "payment_id": pay.id,
+                "voucher_number": pay.payment_number or f"PAY-{pay.id}",
+                "voucher_type": pay.voucher_type,
+                "payment_date": pay.date.date().isoformat() if pay.date else None,
+                "payment_amount": float(pay.amount or 0),
+                "allocated_amount": round(amt, 2),
+                "tds_amount": round(tds, 2),
+                "payment_mode": pay.mode or "cash",
+                "account_id": pay.account_id,
+                "account_name": acct.display_name if acct else None,
+                "reference_number": pay.reference,
+                "notes": pay.notes,
+                "status": pay.status,
+            }
+        )
+
+    summary = build_invoice_payment_summaries(db, [invoice]).get(invoice.id)
+    return {
+        "invoice_id": invoice.id,
+        "invoice_number": invoice.invoice_number,
+        "voucher_type": invoice.voucher_type,
+        "ledger_id": invoice.ledger_id,
+        "total_amount": float(invoice.total_amount or 0),
+        "paid_amount": round(paid_total, 2),
+        "tds_amount": round(tds_total, 2),
+        "balance_due": float(summary.remaining_amount) if summary else max(0.0, float(invoice.total_amount or 0) - paid_total - tds_total),
+        "items": items,
+    }
+
+
 @router.put("/{invoice_id}", response_model=InvoiceOut)
 def update_invoice(
     invoice_id: int,
     payload: InvoiceCreate,
-    db: Session = Depends(get_db),
+    request: Request,
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -717,6 +893,11 @@ def update_invoice(
             raise HTTPException(
                 status_code=400,
                 detail="Cancelled invoices cannot be edited. Restore the invoice first.",
+            )
+        if payload.expected_version is not None and payload.expected_version != (invoice.version or 1):
+            raise HTTPException(
+                status_code=409,
+                detail="Conflict: this invoice was modified by another user. Reload and merge your changes.",
             )
 
         # The items are deleted and recreated below. An active note credits
@@ -793,38 +974,81 @@ def update_invoice(
         # serial-tracked line would report the stock shortfall that follows
         # from a missing IMEI rather than the missing IMEI itself. Reads only,
         # so running it twice costs nothing.
-        processor.validate_items(
-            payload.items,
-            active_company.id,
-            payload.voucher_type,
-            apply_inventory_changes=False,
-            invoice_id=invoice.id,
-            unserialed=unserialed,
-        )
-        processor.apply_serial_delta_for_update(
-            invoice,
-            payload,
-            company_id=active_company.id,
-        )
-        stock_policy = processor.apply_inventory_delta_for_update(
-            invoice,
-            payload,
-            company_id=active_company.id,
-        )
+        was_draft = invoice.status == "draft"
+        finalizing_draft = was_draft and not bool(getattr(payload, "is_draft", False))
+        if was_draft:
+            processor.validate_items(
+                payload.items,
+                active_company.id,
+                payload.voucher_type,
+                apply_inventory_changes=finalizing_draft,
+                invoice_id=invoice.id,
+                unserialed=unserialed,
+            )
+            stock_policy = None
+        else:
+            processor.validate_items(
+                payload.items,
+                active_company.id,
+                payload.voucher_type,
+                apply_inventory_changes=False,
+                invoice_id=invoice.id,
+                unserialed=unserialed,
+            )
+            processor.apply_serial_delta_for_update(
+                invoice,
+                payload,
+                company_id=active_company.id,
+            )
+            stock_policy = processor.apply_inventory_delta_for_update(
+                invoice,
+                payload,
+                company_id=active_company.id,
+            )
 
         detach_cancelled_credit_notes(db, invoice.id)
         for item in list(invoice.items):
             db.delete(item)
         db.flush()
 
+        prev_status = invoice.status
+        if finalizing_draft:
+            invoice.status = "active"
         processor.apply_payload(
             invoice,
             payload,
             active_company,
-            regenerate_number=False,
-            apply_inventory_changes=False,
+            regenerate_number=finalizing_draft,
+            apply_inventory_changes=finalizing_draft,
             stock_policy=stock_policy,
             unserialed=unserialed,
+        )
+        if finalizing_draft and invoice.branch_id:
+            from decimal import Decimal
+            from src.api.routes.enterprise import _adjust_branch_stock
+
+            sign = Decimal("1") if invoice.voucher_type == "purchase" else Decimal("-1")
+            for item in payload.items:
+                if getattr(item, "product_id", None) and getattr(item, "quantity", None):
+                    _adjust_branch_stock(
+                        db,
+                        active_company.id,
+                        invoice.branch_id,
+                        item.product_id,
+                        sign * Decimal(str(item.quantity)),
+                    )
+        from src.services.invoice_state import record_invoice_audit
+
+        invoice.version = (invoice.version or 1) + 1
+        record_invoice_audit(
+            db,
+            company_id=active_company.id,
+            invoice_id=invoice.id,
+            user_id=current_user.id,
+            previous_status=prev_status,
+            new_status=invoice.status,
+            request=request,
+            notes=f"Draft finalized (v{invoice.version})" if finalizing_draft else f"Invoice updated (v{invoice.version})",
         )
         db.commit()
         db.refresh(invoice)
@@ -862,9 +1086,154 @@ def update_invoice(
     return result
 
 
+@router.post("/{invoice_id}/finalize", response_model=InvoiceOut, include_in_schema=False)
+def finalize_draft_invoice(
+    invoice_id: int,
+    request: Request,
+    db: Session = Depends(get_tenant_db),
+    current_user: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """Convert a draft invoice into an active, numbered, stock-posting invoice."""
+    from decimal import Decimal
+    from src.services.invoice_numbering import generate_next_number
+    from src.services.invoice_state import record_invoice_audit
+
+    invoice = lock_invoice(db, invoice_id, active_company.id)
+    if not invoice:
+        raise HTTPException(status_code=404, detail=f"Invoice {invoice_id} not found")
+    if invoice.status != "draft":
+        raise HTTPException(status_code=400, detail="Only draft invoices can be finalized")
+
+    try:
+        active_fy = get_active_fy(db, company_id=active_company.id)
+        inv_date = invoice.invoice_date.date() if invoice.invoice_date else None
+        fy_for_invoice = get_fy_for_date(db, inv_date, company_id=active_company.id) if inv_date else active_fy
+        fy_id = (fy_for_invoice.id if fy_for_invoice else None) or invoice.financial_year_id
+
+        processor = InvoiceProcessor(db)
+        item_schemas = [
+            InvoiceCreate.model_fields["items"].annotation.__args__[0](
+                product_id=it.product_id,
+                quantity=float(it.quantity or 0),
+                unit_price=float(it.price or 0),
+                description=it.description,
+                discount_type=it.discount_type,
+                discount_value=float(it.discount_value) if it.discount_value is not None else None,
+            )
+            for it in (invoice.items or [])
+        ]
+        validated = processor.validate_items(
+            item_schemas,
+            active_company.id,
+            invoice.voucher_type,
+            apply_inventory_changes=True,
+            invoice_id=invoice.id,
+        )
+        processor.inventory.apply_new_items(
+            validated,
+            invoice.voucher_type,
+            company_id=active_company.id,
+            invoice_id=invoice.id,
+        )
+        processor.serials.apply_new_items(
+            validated,
+            invoice.voucher_type,
+            company_id=active_company.id,
+            invoice_id=invoice.id,
+        )
+        if invoice.branch_id:
+            from src.api.routes.enterprise import _adjust_branch_stock
+
+            sign = Decimal("1") if invoice.voucher_type == "purchase" else Decimal("-1")
+            for it in (invoice.items or []):
+                if it.product_id and it.quantity:
+                    _adjust_branch_stock(db, active_company.id, invoice.branch_id, it.product_id, sign * Decimal(str(it.quantity)))
+
+        invoice.invoice_number = generate_next_number(
+            db,
+            invoice.voucher_type,
+            fy_id,
+            inv_date,
+            active_fy.id if active_fy else None,
+            company_id=active_company.id,
+        )
+        invoice.status = "active"
+        invoice.version = (invoice.version or 1) + 1
+        record_invoice_audit(
+            db,
+            company_id=active_company.id,
+            invoice_id=invoice.id,
+            user_id=current_user.id,
+            previous_status="draft",
+            new_status="active",
+            request=request,
+            notes=f"Draft finalized to {invoice.invoice_number}",
+        )
+        db.commit()
+        db.refresh(invoice)
+        return build_invoice_out(db, invoice, active_company, [])
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        logger.exception("Error finalizing draft invoice")
+        db.rollback()
+        raise HTTPException(status_code=500, detail="Failed to finalize draft invoice")
 
 
+@router.post("/{invoice_id}/revert-to-draft", response_model=InvoiceOut, include_in_schema=False)
+def revert_invoice_to_draft(
+    invoice_id: int,
+    request: Request,
+    db: Session = Depends(get_tenant_db),
+    current_user: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """Revert an active invoice back to draft status, reversing stock and freeing allocations."""
+    from decimal import Decimal
+    from src.services.invoice_state import record_invoice_audit
 
+    invoice = lock_invoice(db, invoice_id, active_company.id)
+    if not invoice:
+        raise HTTPException(status_code=404, detail=f"Invoice {invoice_id} not found")
+    if invoice.status != "active":
+        raise HTTPException(status_code=400, detail="Only active invoices can be moved to draft")
+
+    try:
+        prev_number = invoice.invoice_number
+        invoice = cancel_invoice_record(db, invoice)
+        if invoice.branch_id:
+            from src.api.routes.enterprise import _adjust_branch_stock
+
+            sign = Decimal("-1") if invoice.voucher_type == "purchase" else Decimal("1")
+            for it in (invoice.items or []):
+                if it.product_id and it.quantity:
+                    _adjust_branch_stock(db, active_company.id, invoice.branch_id, it.product_id, sign * Decimal(str(it.quantity)))
+
+        invoice.status = "draft"
+        invoice.invoice_number = f"DRAFT-{invoice.id}"
+        invoice.version = (invoice.version or 1) + 1
+        record_invoice_audit(
+            db,
+            company_id=active_company.id,
+            invoice_id=invoice.id,
+            user_id=current_user.id,
+            previous_status="active",
+            new_status="draft",
+            request=request,
+            notes=f"Reverted {prev_number} from active to draft",
+        )
+        db.commit()
+        db.refresh(invoice)
+        return build_invoice_out(db, invoice, active_company, [])
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        logger.exception("Error reverting invoice to draft")
+        db.rollback()
+        raise HTTPException(status_code=500, detail="Failed to move invoice to draft")
 
 
 def _build_invoice_pdf(invoice: Invoice, products: list[Product], invoice_bank_accounts: list[CompanyAccount], active_company: CompanyProfile | None = None, serials: dict[int, list[str]] | None = None, pay_qr_html: str = "", settlement: dict[str, float] | None = None, paper: Paper = "a4", qr_uri: str = "") -> BytesIO:
@@ -882,6 +1251,21 @@ def _build_invoice_pdf(invoice: Invoice, products: list[Product], invoice_bank_a
         return BytesIO(render_pdf(build_thermal_copies([doc], paper), paper))
     show_sku = active_company.show_sku_on_pdf if active_company else True
     tpl = getattr(active_company, "pdf_template", None) if active_company else None
+    if tpl == "tally_classic":
+        from src.services.pdf_templates.tally_template import build_tally_invoice_html
+
+        html = build_tally_invoice_html(
+            invoice,
+            products,
+            invoice_bank_accounts,
+            active_company=active_company,
+            template_id=tpl,
+            copy_label=_copy_label(1),
+            settlement=settlement,
+            paper=paper,
+            serials=serials,
+        )
+        return BytesIO(render_pdf(html, paper))
     if tpl in ("glytetech_innovations", "glytetech_blue", "custom"):
         html = build_glytetech_invoice_html(
             invoice,
@@ -901,6 +1285,23 @@ def _build_invoice_pdf(invoice: Invoice, products: list[Product], invoice_bank_a
 def _build_multi_copy_invoice_pdf(invoice: Invoice, products: list[Product], invoice_bank_accounts: list[CompanyAccount], copies: int, active_company: CompanyProfile | None = None, serials: dict[int, list[str]] | None = None, pay_qr_html: str = "", settlement: dict[str, float] | None = None) -> BytesIO:
     show_sku = active_company.show_sku_on_pdf if active_company else True
     tpl = getattr(active_company, "pdf_template", None) if active_company else None
+    if tpl == "tally_classic":
+        from src.services.pdf_templates.tally_template import build_tally_invoice_html
+
+        parts = [
+            build_tally_invoice_html(
+                invoice,
+                products,
+                invoice_bank_accounts,
+                active_company=active_company,
+                template_id=tpl,
+                copy_label=_copy_label(i),
+                settlement=settlement,
+                serials=serials,
+            )
+            for i in range(1, copies + 1)
+        ]
+        return BytesIO(render_pdf(parts, "a4"))
     if tpl in ("glytetech_innovations", "glytetech_blue", "custom"):
         parts = [
             build_glytetech_invoice_html(
@@ -925,10 +1326,14 @@ def download_invoice_pdf(
     request: Request,
     copies: int = Query(default=1, ge=1, le=10),
     paper: Paper | None = Query(None),
-    db: Session = Depends(get_db),
+    template: str | None = Query(None),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
+    from src.services.rate_limit import enforce_rate_limit
+
+    enforce_rate_limit(request, bucket="pdf_export", limit=60, window_seconds=60)
     # The rendering itself lives in src/services/share_documents so that the
     # owner's copy and the copy a customer downloads from a public share link are
     # byte-for-byte the same document. Do not inline it back here.
@@ -952,6 +1357,7 @@ def download_invoice_pdf(
         copies=copies,
         share_url=share_url,
         paper=resolve_paper(paper, active_company),
+        template=template,
     )
     filename = f"invoice_{invoice.invoice_number or invoice.id}.pdf"
 
@@ -981,7 +1387,8 @@ def preview_invoice_html(
     invoice_id: int,
     copies: int = Query(default=1, ge=1, le=10),
     paper: Paper | None = Query(None),
-    db: Session = Depends(get_db),
+    template: str | None = Query(None),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -996,6 +1403,7 @@ def preview_invoice_html(
         invoice_id,
         copies=copies,
         paper=resolved_paper,
+        template=template,
     )
     html = "\n<div style='page-break-after:always'></div>\n".join(html_or_list) if isinstance(html_or_list, list) else html_or_list
     return HTMLResponse(content=html)
@@ -1004,10 +1412,13 @@ def preview_invoice_html(
 @router.delete("/{invoice_id}", response_model=InvoiceOut)
 def cancel_invoice(
     invoice_id: int,
-    db: Session = Depends(get_db),
+    request: Request,
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
+    from src.services.invoice_state import record_invoice_audit, validate_invoice_transition
+
     invoice = (
         db.query(Invoice)
         .options(joinedload(Invoice.items))
@@ -1017,8 +1428,22 @@ def cancel_invoice(
     if not invoice:
         raise HTTPException(status_code=404, detail=f"Invoice {invoice_id} not found")
 
+    prev_status = invoice.status
+    validate_invoice_transition(prev_status, "cancelled")
+
     try:
         invoice = cancel_invoice_record(db, invoice)
+        invoice.version = (invoice.version or 1) + 1
+        record_invoice_audit(
+            db,
+            company_id=active_company.id,
+            invoice_id=invoice.id,
+            user_id=current_user.id,
+            previous_status=prev_status,
+            new_status="cancelled",
+            request=request,
+            notes="Invoice cancelled",
+        )
         db.commit()
         db.refresh(invoice)
     except HTTPException:
@@ -1126,7 +1551,7 @@ def _move_single_invoice_to_quotation(
 @router.post("/bulk-move-to-quotation")
 def bulk_move_invoices_to_quotation(
     payload: BulkMoveToQuotationRequest,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -1160,7 +1585,7 @@ def bulk_move_invoices_to_quotation(
 def move_invoice_to_quotation(
     invoice_id: int,
     payload: MoveToQuotationRequest = MoveToQuotationRequest(),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -1175,19 +1600,21 @@ def move_invoice_to_quotation(
         )
         db.commit()
         return result
+
+
+
     except HTTPException:
         db.rollback()
         raise
-    except Exception:
-        logger.exception("Error moving invoice to quotation")
+    except Exception as exc:
         db.rollback()
-        raise HTTPException(status_code=500, detail="Failed to move invoice to quotation")
+        raise HTTPException(status_code=500, detail="Failed to move invoice to quotation") from exc
 
 
 @router.post("/{invoice_id}/restore", response_model=InvoiceOut)
 def restore_invoice(
     invoice_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -1237,7 +1664,7 @@ def restore_invoice(
 @router.post("/{invoice_id}/duplicate")
 def duplicate_invoice(
     invoice_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -1340,3 +1767,273 @@ def duplicate_invoice(
 
     track_invoice_created(current_user, new_invoice, payload, warnings, source="duplicate")
     return result
+
+
+
+
+
+class InvoiceWhatsAppSendRequest(BaseModel):
+    phone: str | None = None
+    message: str | None = None
+
+
+@router.post("/{invoice_id}/send-whatsapp")
+def send_invoice_via_whatsapp(
+    invoice_id: int,
+    request: Request,
+    payload: InvoiceWhatsAppSendRequest | None = None,
+    db: Session = Depends(get_tenant_db),
+    current_user: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """Render the invoice PDF and send it directly via the company's connected Baileys WhatsApp session."""
+    from src.models.buyer import Buyer
+    from src.services.tenant_quotas import effective_features_for
+    from src.services.whatsapp_sender import send_company_whatsapp
+
+    if not effective_features_for(active_company).get("whatsapp_bot", False):
+        raise HTTPException(
+            status_code=403,
+            detail="WhatsApp direct send requires a Pro/Enterprise plan or WhatsApp Bot feature enabled.",
+        )
+
+    invoice = get_shared_invoice(db, active_company.id, invoice_id)
+    if not invoice:
+        raise HTTPException(status_code=404, detail=f"Invoice {invoice_id} not found")
+
+    phone = payload.phone.strip() if payload and payload.phone else None
+    buyer = db.query(Buyer).filter(Buyer.id == invoice.ledger_id).first() if invoice.ledger_id else None
+    if not phone and buyer:
+        phone = getattr(buyer, "phone_number", None) or getattr(buyer, "phone", None)
+    if not phone:
+        raise HTTPException(
+            status_code=400,
+            detail="No WhatsApp phone number found on this party. Provide a phone number.",
+        )
+
+    share_url = None
+    if invoice.status == "active":
+        share_url = document_share_url(
+            db, request, active_company, RESOURCE_INVOICE, invoice_id, user_id=current_user.id
+        )
+
+    pdf_buffer = render_invoice_pdf(
+        db,
+        active_company.id,
+        invoice_id,
+        copies=1,
+        share_url=share_url,
+        paper=resolve_paper(None, active_company),
+    )
+    inv_no = invoice.invoice_number or f"#{invoice.id}"
+    caption = (
+        payload.message.strip()
+        if payload and payload.message and payload.message.strip()
+        else (
+            f"Hello {(buyer.name if buyer else 'Customer')}, please find attached Invoice {inv_no} "
+            f"for ₹{float(invoice.total_amount or 0):.2f} from {active_company.name}."
+            + (f"\nView online: {share_url}" if share_url else "")
+        )
+    )
+    ok, detail = send_company_whatsapp(
+        active_company.id,
+        phone,
+        caption,
+        pdf_bytes=pdf_buffer.getvalue(),
+        filename=f"invoice_{invoice.invoice_number or invoice.id}.pdf",
+    )
+    if not ok:
+        raise HTTPException(status_code=503, detail=detail)
+    return {"ok": True, "message": detail}
+
+
+@router.get("/{invoice_id}/einvoice-json")
+def export_einvoice_irn_json(
+    invoice_id: int,
+    db: Session = Depends(get_tenant_db),
+    _: User = Depends(get_current_user),
+    company: CompanyProfile = Depends(get_active_company),
+):
+    """Generate NIC GST e-Invoice v1.1 JSON payload for IRN portal upload."""
+    from src.models.buyer import Buyer
+
+    inv = db.query(Invoice).filter(Invoice.id == invoice_id, Invoice.company_id == company.id).first()
+    if inv is None:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    buyer = db.query(Buyer).filter(Buyer.id == inv.ledger_id).first() if inv.ledger_id else None
+
+    seller_gstin = (company.gst or "").strip().upper()
+    buyer_gstin = (getattr(buyer, "gstin", None) or "URP").strip().upper() if buyer else "URP"
+    seller_pos = seller_gstin[:2] if len(seller_gstin) >= 2 else "27"
+    buyer_pos = buyer_gstin[:2] if len(buyer_gstin) >= 2 and buyer_gstin != "URP" else seller_pos
+
+    items_list = []
+    ass_val = 0.0
+    cgst_val = 0.0
+    sgst_val = 0.0
+    igst_val = 0.0
+    for idx, it in enumerate(inv.items, start=1):
+        qty = float(it.quantity or 0)
+        rate = float(it.price or 0)
+        taxable = round(qty * rate, 2)
+        gst_rt = float(it.gst_rate or 0)
+        tax = round(taxable * gst_rt / 100.0, 2)
+        is_inter = seller_pos != buyer_pos
+        cgst = 0.0 if is_inter else round(tax / 2.0, 2)
+        sgst = 0.0 if is_inter else round(tax - cgst, 2)
+        igst = tax if is_inter else 0.0
+        ass_val += taxable
+        cgst_val += cgst
+        sgst_val += sgst
+        igst_val += igst
+        items_list.append(
+            {
+                "SlNo": str(idx),
+                "PrdDesc": it.description,
+                "IsServc": "Y" if (it.hsn_sac or "").startswith("99") else "N",
+                "HsnCd": it.hsn_sac or "8471",
+                "Qty": qty,
+                "Unit": "NOS",
+                "UnitPrice": rate,
+                "TotAmt": taxable,
+                "AssAmt": taxable,
+                "GstRt": gst_rt,
+                "IgstAmt": igst,
+                "CgstAmt": cgst,
+                "SgstAmt": sgst,
+                "TotItemVal": round(taxable + tax, 2),
+            }
+        )
+
+    return {
+        "Version": "1.1",
+        "TranDtls": {"TaxSch": "GST", "SupTyp": "B2B" if buyer_gstin != "URP" else "B2C"},
+        "DocDtls": {
+            "Typ": "INV",
+            "No": inv.invoice_number or f"INV-{inv.id}",
+            "Dt": inv.invoice_date.strftime("%d/%m/%Y") if inv.invoice_date else "",
+        },
+        "SellerDtls": {
+            "Gstin": seller_gstin,
+            "LglNm": company.name,
+            "Addr1": company.address or "",
+            "Loc": "India",
+            "Pin": 400001,
+            "Stcd": seller_pos,
+        },
+        "BuyerDtls": {
+            "Gstin": buyer_gstin,
+            "LglNm": buyer.name if buyer else "Cash Customer",
+            "Pos": buyer_pos,
+            "Addr1": getattr(buyer, "address", None) or "India",
+            "Loc": "India",
+            "Pin": 400001,
+            "Stcd": buyer_pos,
+        },
+        "ItemList": items_list,
+        "ValDtls": {
+            "AssVal": round(ass_val, 2),
+            "CgstVal": round(cgst_val, 2),
+            "SgstVal": round(sgst_val, 2),
+            "IgstVal": round(igst_val, 2),
+            "TotInvVal": round(float(inv.total_amount or (ass_val + cgst_val + sgst_val + igst_val)), 2),
+        },
+    }
+
+
+@router.post("/{invoice_id}/irn/generate")
+def generate_invoice_irn(
+    invoice_id: int,
+    db: Session = Depends(get_tenant_db),
+    current_user: User = Depends(get_current_user),
+    company: CompanyProfile = Depends(get_active_company),
+):
+    """Mint live IRN + signed QR via configured GSP/IRP API (or NIC-format sandbox)."""
+    from src.services.einvoice_irp import generate_irn_for_invoice
+
+    inv = db.query(Invoice).filter(Invoice.id == invoice_id, Invoice.company_id == company.id).first()
+    if inv is None:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if inv.status != "active":
+        raise HTTPException(status_code=400, detail="Only active invoices can generate an IRN")
+    if inv.irn:
+        return {
+            "ok": True,
+            "irn": inv.irn,
+            "acknowledgement_number": inv.acknowledgement_number,
+            "acknowledgement_date": inv.acknowledgement_date,
+            "signed_qr_payload": inv.signed_qr_payload,
+            "already_generated": True,
+        }
+
+    nic_payload = export_einvoice_irn_json(invoice_id=invoice_id, db=db, _=current_user, company=company)
+    try:
+        res = generate_irn_for_invoice(company, inv, nic_payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    inv.irn = res["irn"]
+    inv.acknowledgement_number = res["acknowledgement_number"]
+    inv.acknowledgement_date = datetime.utcnow()
+    inv.signed_qr_payload = res["signed_qr_payload"]
+    db.commit()
+    return {
+        "ok": True,
+        "irn": inv.irn,
+        "acknowledgement_number": inv.acknowledgement_number,
+        "acknowledgement_date": inv.acknowledgement_date,
+        "signed_qr_payload": inv.signed_qr_payload,
+        "mode": res["mode"],
+    }
+
+
+@router.post("/{invoice_id}/irn/cancel")
+def cancel_invoice_irn(
+    invoice_id: int,
+    db: Session = Depends(get_tenant_db),
+    _: User = Depends(get_current_user),
+    company: CompanyProfile = Depends(get_active_company),
+):
+    inv = db.query(Invoice).filter(Invoice.id == invoice_id, Invoice.company_id == company.id).first()
+    if inv is None:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    inv.irn = None
+    inv.acknowledgement_number = None
+    inv.acknowledgement_date = None
+    inv.signed_qr_payload = None
+    db.commit()
+    return {"ok": True}
+
+
+class EwayBillGenerateRequest(BaseModel):
+    vehicle_number: str | None = None
+    distance_km: int = 50
+
+
+@router.post("/{invoice_id}/eway-bill/generate")
+def generate_invoice_eway_bill(
+    invoice_id: int,
+    payload: EwayBillGenerateRequest | None = None,
+    db: Session = Depends(get_tenant_db),
+    _: User = Depends(get_current_user),
+    company: CompanyProfile = Depends(get_active_company),
+):
+    from src.services.einvoice_irp import generate_eway_bill_for_invoice
+
+    inv = db.query(Invoice).filter(Invoice.id == invoice_id, Invoice.company_id == company.id).first()
+    if inv is None:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    res = generate_eway_bill_for_invoice(
+        company,
+        inv,
+        vehicle_no=payload.vehicle_number if payload else None,
+        distance_km=payload.distance_km if payload else 50,
+    )
+    inv.eway_bill_number = res["eway_bill_number"]
+    inv.eway_bill_date = datetime.utcnow()
+    db.commit()
+    return {
+        "ok": True,
+        "eway_bill_number": inv.eway_bill_number,
+        "eway_bill_date": inv.eway_bill_date,
+    }

@@ -15,7 +15,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from src.api.deps import get_active_company, get_current_user
+from src.api.deps import get_tenant_db, get_active_company, get_current_user
 from src.api.pagination import MAX_PAGE
 from src.api.search import contains_pattern
 from src.api.routes.invoices import build_invoice_out, track_invoice_created
@@ -130,6 +130,8 @@ def _write(db: Session, work, *, failure: str, number: str | None = None):
         result = work()
         db.commit()
         return result
+
+
     except HTTPException:
         db.rollback()
         raise
@@ -149,7 +151,7 @@ def _write(db: Session, work, *, failure: str, number: str | None = None):
 @router.post("/", response_model=DeliveryChallanOut)
 def create(
     payload: DeliveryChallanCreate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -185,7 +187,7 @@ def list_challans(
     ledger_id: int | None = Query(None),
     date_from: date | None = Query(None),
     date_to: date | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -234,7 +236,7 @@ def list_challans(
 @router.get("/{challan_id}", response_model=DeliveryChallanOut)
 def get_one(
     challan_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -245,7 +247,7 @@ def get_one(
 def update(
     challan_id: int,
     payload: DeliveryChallanUpdate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -271,7 +273,7 @@ def update(
 @router.post("/{challan_id}/cancel", response_model=DeliveryChallanOut)
 def cancel(
     challan_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -292,12 +294,32 @@ def cancel(
     return _to_out(db, challan, active_company.id)
 
 
+@router.delete("/{challan_id}", include_in_schema=False)
+def delete_challan(
+    challan_id: int,
+    db: Session = Depends(get_tenant_db),
+    _: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    def work():
+        challan = require_challan(db, active_company.id, challan_id, lock=True)
+        if challan.status == "invoiced":
+            raise HTTPException(status_code=400, detail="An invoiced delivery challan cannot be deleted.")
+        if challan.status == "open":
+            cancel_challan(db, challan)
+        db.delete(challan)
+        return True
+
+    _write(db, work, failure="Failed to delete delivery challan")
+    return {"deleted": True, "id": challan_id}
+
+
 @router.get("/{challan_id}/pdf")
 def download_pdf(
     challan_id: int,
     copies: int = Query(1, ge=1, le=MAX_PDF_COPIES),
     paper: Paper | None = Query(None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -309,23 +331,44 @@ def download_pdf(
         from src.services.pdf_paper import render_pdf
         from src.services.pdf_templates.glytetech_template import build_glytetech_generic_doc_html
 
-        dc_items = [
+        raw_items = getattr(challan, "items", None) or []
+        prod_ids = {it.product_id for it in raw_items if getattr(it, "product_id", None)}
+        products_by_id = (
             {
-                "name": getattr(it, "product_name", None) or "Item",
-                "hsn": getattr(it, "hsn_sac", None) or "—",
-                "qty": float(getattr(it, "quantity", 1) or 1),
-                "rate": float(getattr(it, "unit_price", 0) or 0),
-                "total": float(getattr(it, "line_total", 0) or 0),
+                p.id: p
+                for p in db.query(Product).filter(
+                    Product.id.in_(prod_ids),
+                    company_scope(Product.company_id, company_id),
+                )
             }
-            for it in (getattr(challan, "items", None) or [])
-        ]
+            if prod_ids
+            else {}
+        )
+        dc_items = []
+        for it in raw_items:
+            prod = products_by_id.get(getattr(it, "product_id", None))
+            item_name = getattr(it, "product_name", None) or (prod.name if prod else None) or "Item"
+            raw_desc = getattr(it, "description", None) or (getattr(prod, "description", None) if prod else None) or ""
+            dc_items.append(
+                {
+                    "name": item_name,
+                    "description": raw_desc,
+                    "hsn": getattr(it, "hsn_sac", None) or (prod.hsn_sac if prod else None) or "—",
+                    "qty": float(getattr(it, "quantity", 1) or 1),
+                    "uom": (prod.unit if prod else None) or "",
+                    "rate": float(getattr(it, "unit_price", 0) or 0),
+                    "amount": float(getattr(it, "line_total", 0) or 0),
+                }
+            )
         html = build_glytetech_generic_doc_html(
             doc_title="DELIVERY CHALLAN",
             doc_number=challan.challan_number,
             doc_date=str(getattr(challan, "challan_date", "") or ""),
             party_label="CONSIGNEE",
-            party_name=getattr(challan, "ledger_name", None) or "Customer",
-            party_gst=getattr(challan, "ledger_gst", None) or "",
+            party_name=getattr(challan, "ledger_name", None) or (challan.ledger.name if getattr(challan, "ledger", None) else None) or "Customer",
+            party_address=getattr(challan, "ledger_address", None) or (challan.ledger.address if getattr(challan, "ledger", None) else None) or "",
+            party_phone=getattr(challan, "ledger_phone", None) or (challan.ledger.phone_number if getattr(challan, "ledger", None) else None) or "",
+            party_gst=getattr(challan, "ledger_gst", None) or (challan.ledger.gst if getattr(challan, "ledger", None) else None) or "",
             items=dc_items,
             subtotal=float(getattr(challan, "total_amount", 0) or 0) - float(getattr(challan, "total_tax_amount", 0) or 0),
             tax_amount=float(getattr(challan, "total_tax_amount", 0) or 0),
@@ -357,7 +400,7 @@ def download_pdf(
 @router.get("/{challan_id}/conversion-draft", response_model=DeliveryChallanConversionDraft)
 def conversion_draft(
     challan_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -384,7 +427,7 @@ def _quantities_by_product(lines) -> dict[int, Decimal]:
 def convert(
     challan_id: int,
     payload: DeliveryChallanConvert,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     current_user: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -442,3 +485,38 @@ def convert(
         },
     )
     return result
+
+
+@router.post("/{challan_id}/send-whatsapp", include_in_schema=False)
+async def send_challan_whatsapp(
+    challan_id: int,
+    payload: dict | None = None,
+    paper: Paper | None = Query(None),
+    db: Session = Depends(get_tenant_db),
+    current_user: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    from src.services.whatsapp_sender import read_pdf_response_bytes, send_document_whatsapp
+
+    challan = require_challan(db, active_company.id, challan_id)
+    resp = download_pdf(
+        challan_id=challan_id,
+        copies=1,
+        paper=paper,
+        db=db,
+        current_user=current_user,
+        active_company=active_company,
+    )
+    pdf_bytes = await read_pdf_response_bytes(resp)
+    party = getattr(challan, "ledger_name", None) or "Customer"
+    number = challan.challan_number or f"#{challan.id}"
+    return send_document_whatsapp(
+        db,
+        active_company,
+        ledger_id=challan.ledger_id,
+        explicit_phone=(payload or {}).get("phone"),
+        custom_message=(payload or {}).get("message"),
+        default_caption=f"Hello {party}, please find attached Delivery Challan {number} from {active_company.name}.",
+        pdf_bytes=pdf_bytes,
+        filename=f"challan_{number.replace('/', '_')}.pdf",
+    )

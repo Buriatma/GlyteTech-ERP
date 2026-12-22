@@ -43,11 +43,13 @@ def create_invoice_record(
 
     # Every new invoice, a duplicate or a conversion included, takes the bill
     # discount before GST (#1154); asking for after GST is refused here.
+    is_draft = bool(getattr(payload, "is_draft", False))
     discount_mode = resolve_discount_mode(None, payload.discount_mode, creating=True)
     invoice = Invoice(
         total_amount=0,
         created_by=created_by,
         company_id=company.id,
+        status="draft" if is_draft else "active",
         discount_mode=discount_mode,
         irn=payload.irn,
         acknowledgement_number=payload.acknowledgement_number,
@@ -65,7 +67,11 @@ def create_invoice_record(
         created_by=created_by,
         financial_year_id=fy_id,
         active_financial_year_id=active_fy.id if active_fy else None,
+        regenerate_number=not is_draft,
+        apply_inventory_changes=not is_draft,
     )
+    if is_draft:
+        invoice.invoice_number = f"DRAFT-{invoice.id}"
 
     warnings: list[str] = []
     if active_fy and payload.invoice_date:

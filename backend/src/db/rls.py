@@ -120,7 +120,12 @@ EXCLUDED_TABLES: tuple[str, ...] = (
     "oauth_clients",
     "oauth_login_codes",
     "oauth_tokens",
+    "platform_db_shards",
+    "platform_storage_buckets",
     "smtp_configs",
+    "subscription_orders",
+    "support_ticket_messages",
+    "support_tickets",
     "tax_withholding_sections",  # Shared tax reference data, not company data.
     "user_identities",
     "user_shortcuts",

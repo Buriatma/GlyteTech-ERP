@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, ExternalLink, Printer, Share2 } from 'lucide-react';
+import { Download, ExternalLink, MessageCircle, Printer, Share2 } from 'lucide-react';
+import { sendDocumentViaWhatsApp } from '../utils/sendWhatsApp';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import api, { getApiErrorMessage } from '../api/client';
 import ShareModal from './ShareModal';
@@ -29,6 +30,8 @@ export default function PaymentReceiptPreview({
 }: PaymentReceiptPreviewProps) {
   const [showShareModal, setShowShareModal] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sendingWhatsApp, setSendingWhatsApp] = useState(false);
+  const [whatsappNotice, setWhatsappNotice] = useState<string | null>(null);
   const [paper, setPaper, requestPaper] = usePaperChoice();
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [loadingPdf, setLoadingPdf] = useState(true);
@@ -134,6 +137,25 @@ export default function PaymentReceiptPreview({
           }}
           secondary={[
             {
+              label: sendingWhatsApp ? 'Sending…' : 'WhatsApp',
+              icon: <MessageCircle size={16} aria-hidden="true" />,
+              onClick: async () => {
+                setSendingWhatsApp(true);
+                setWhatsappNotice(null);
+                try {
+                  await sendDocumentViaWhatsApp(`/payments/${paymentId}/send-whatsapp`, {
+                    params: { paper: requestPaper },
+                    onSuccess: setWhatsappNotice,
+                    onError,
+                  });
+                } finally {
+                  setSendingWhatsApp(false);
+                }
+              },
+              disabled: sendingWhatsApp,
+              title: 'Send receipt PDF via WhatsApp',
+            },
+            {
               label: 'Print',
               icon: <Printer size={16} aria-hidden="true" />,
               onClick: handlePrintPdf,
@@ -160,6 +182,8 @@ export default function PaymentReceiptPreview({
           onClose={onClose}
           closeLabel="Close receipt preview"
         />
+
+        {whatsappNotice ? <div className="banner banner--success">{whatsappNotice}</div> : null}
 
         <div className="invoice-pdf-viewer" aria-live="polite">
           {loadingPdf ? <p className="muted-text">Loading PDF preview...</p> : null}

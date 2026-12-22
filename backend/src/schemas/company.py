@@ -47,6 +47,7 @@ class CompanyProfileBase(BaseModel):
     gst: str = ""
     pan: str | None = None
     tan: str | None = None
+    cin: str | None = Field(default=None, max_length=32)
     # Off by default (#770). Turning it on needs a TAN. None in a request means
     # "leave it as it is"; responses always carry a bool. Optional rather than
     # defaulted, which keeps it short in the MCP tool schema.
@@ -112,6 +113,7 @@ class CompanyProfileOut(CompanyProfileBase):
     pdf_custom_config: dict | None = None
     enable_purchase_tds: bool = False
     enable_tcs: bool = False
+    allow_glytetech_templates: bool = False
     logo_data: str | None = None
     logo_mime_type: str | None = None
     signature_data: str | None = None

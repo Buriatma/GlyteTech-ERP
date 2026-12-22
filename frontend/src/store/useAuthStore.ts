@@ -29,6 +29,8 @@ type AuthState = {
   /** Role in the active company; null until /auth/me answers or without one. */
   companyRole: UserProfile['role'] | null;
   canManagePlatform: boolean;
+  platformRole: UserProfile['platform_role'];
+  platformPermissions: string[];
   permissions: PermissionMap;
   /** False from page load until /auth/me has answered (or failed). Role guards must wait for it. */
   profileLoaded: boolean;
@@ -42,7 +44,7 @@ type AuthState = {
   hydrateUserRole: () => Promise<void>;
   /** Stores a token pair however it was obtained (password login, OAuth exchange). */
   setSession: (tokens: AuthToken) => Promise<void>;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string, totpCode?: string) => Promise<void>;
   /**
    * `remote: false` skips the server's /auth/logout and `notifyNative: false`
    * skips the app's logout message: both are for a session the server already
@@ -65,6 +67,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   userRole: null,
   companyRole: null,
   canManagePlatform: false,
+  platformRole: null,
+  platformPermissions: [],
   permissions: {},
   profileLoaded: false,
   fullName: null,
@@ -83,7 +87,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   hydrateUserRole: async () => {
     const token = get().token;
     if (!token) {
-      set({ userRole: null, companyRole: null, canManagePlatform: false, permissions: {}, profileLoaded: false, fullName: null, firstInvoiceTourStatus: undefined });
+      set({ userRole: null, companyRole: null, canManagePlatform: false, platformRole: null, platformPermissions: [], permissions: {}, profileLoaded: false, fullName: null, firstInvoiceTourStatus: undefined });
       return;
     }
 
@@ -98,13 +102,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         userRole: res.data.role,
         companyRole: res.data.company_role ?? null,
         canManagePlatform: res.data.can_manage_platform ?? false,
+        platformRole: res.data.platform_role ?? null,
+        platformPermissions: res.data.platform_permissions ?? [],
         permissions: res.data.permissions ?? {},
         profileLoaded: true,
         fullName: res.data.full_name ?? null,
         firstInvoiceTourStatus: res.data.first_invoice_tour_status ?? null,
       });
     } catch {
-      set({ userRole: null, companyRole: null, canManagePlatform: false, permissions: {}, profileLoaded: true, fullName: null, firstInvoiceTourStatus: undefined });
+      set({ userRole: null, companyRole: null, canManagePlatform: false, platformRole: null, platformPermissions: [], permissions: {}, profileLoaded: true, fullName: null, firstInvoiceTourStatus: undefined });
     }
   },
 
@@ -133,8 +139,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     await get().hydrateUserRole();
   },
 
-  login: async (email: string, password: string) => {
-    const res = await api.post<AuthToken>('/auth/login', { email, password });
+  login: async (email: string, password: string, totpCode?: string) => {
+    const res = await api.post<AuthToken>('/auth/login', {
+      email,
+      password,
+      ...(totpCode ? { totp_code: totpCode.trim() } : {}),
+    });
     await get().setSession(res.data);
   },
 

@@ -69,7 +69,7 @@ function balanceSide(balance: number): 'debit' | 'credit' {
   return balance < 0 ? 'credit' : 'debit';
 }
 
-export default function LedgersPage() {
+export default function LedgersPage({ embedded = false }: { embedded?: boolean } = {}) {
   const navigate = useNavigate();
   const location = useLocation();
   const [ledgers, setLedgers] = useState<Ledger[]>([]);
@@ -259,13 +259,20 @@ export default function LedgersPage() {
   const rangeEnd = Math.min(page * pageSize, total);
 
   return (
-    <div className="page-grid">
-      <section className="page-hero">
-        <div>
-          <p className="eyebrow">Ledgers</p>
-          <h1 className="page-title">Ledger master</h1>
-          <p className="section-copy">Create and manage customer accounts and vendor or supplier accounts. Each contact has one ledger with its invoices, bills, and payments.</p>
-        </div>
+    <div className={embedded ? 'stack' : 'page-grid'}>
+      <section className={embedded ? 'panel__header' : 'page-hero'}>
+        {embedded ? (
+          <div>
+            <p className="eyebrow">Ledgers</p>
+            <h2 className="nav-panel__title">Party Ledgers</h2>
+          </div>
+        ) : (
+          <div>
+            <p className="eyebrow">Ledgers</p>
+            <h1 className="page-title">Ledger master</h1>
+            <p className="section-copy">Create and manage customer accounts and vendor or supplier accounts. Each contact has one ledger with its invoices, bills, and payments.</p>
+          </div>
+        )}
         <div className="page-hero__actions">
           <div className="status-chip">{plural(total, 'ledger')} listed</div>
           <button

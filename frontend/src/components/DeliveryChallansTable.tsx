@@ -13,9 +13,12 @@ type DeliveryChallansTableProps = {
   challans: DeliveryChallan[];
   onOpen: (challan: DeliveryChallan) => void;
   onConvert: (challan: DeliveryChallan) => void;
+  onEdit?: (challan: DeliveryChallan) => void;
+  onCancel?: (challan: DeliveryChallan) => void;
+  onDelete?: (challan: DeliveryChallan) => void;
 };
 
-export default function DeliveryChallansTable({ challans, onOpen, onConvert }: DeliveryChallansTableProps) {
+export default function DeliveryChallansTable({ challans, onOpen, onConvert, onEdit, onCancel, onDelete }: DeliveryChallansTableProps) {
   return (
     <div className="invoice-feed-table-wrap">
       <table className="invoice-feed-table delivery-challans-table" data-testid="delivery-challans-table">
@@ -34,7 +37,11 @@ export default function DeliveryChallansTable({ challans, onOpen, onConvert }: D
         </thead>
         <tbody>
           {challans.map((challan) => {
-            const canConvert = allowedChallanActions(challan).includes('convert');
+            const allowed = allowedChallanActions(challan);
+            const canConvert = allowed.includes('convert');
+            const canEdit = allowed.includes('edit');
+            const canCancel = allowed.includes('cancel');
+            const canDelete = challan.status !== 'invoiced';
             return (
               <tr key={challan.id} data-testid={`challan-row-${challan.id}`}>
                 <td style={{ whiteSpace: 'nowrap' }}>
@@ -73,6 +80,39 @@ export default function DeliveryChallansTable({ challans, onOpen, onConvert }: D
                       onClick={() => onConvert(challan)}
                     >
                       Convert
+                    </button>
+                  ) : null}
+                  {canEdit && onEdit ? (
+                    <button
+                      type="button"
+                      className="button button--ghost button--small"
+                      aria-label="Edit challan"
+                      title="Edit challan"
+                      onClick={() => onEdit(challan)}
+                    >
+                      Edit
+                    </button>
+                  ) : null}
+                  {canCancel && onCancel ? (
+                    <button
+                      type="button"
+                      className="button button--ghost button--small"
+                      aria-label="Cancel challan"
+                      title="Cancel challan"
+                      onClick={() => onCancel(challan)}
+                    >
+                      Cancel
+                    </button>
+                  ) : null}
+                  {canDelete && onDelete ? (
+                    <button
+                      type="button"
+                      className="button button--ghost button--small button--danger-text"
+                      aria-label="Delete challan"
+                      title="Delete challan"
+                      onClick={() => onDelete(challan)}
+                    >
+                      Delete
                     </button>
                   ) : null}
                 </td>

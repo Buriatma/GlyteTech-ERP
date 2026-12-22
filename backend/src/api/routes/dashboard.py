@@ -6,9 +6,10 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import and_, case, func
 from sqlalchemy.orm import Session
 
-from src.api.deps import get_active_company, get_current_user
+from src.api.deps import get_read_tenant_db, get_active_company, get_current_user
 from src.db.session import get_db
 from src.models.company import CompanyProfile
+from src.models.expense import Expense
 from src.models.inventory import Inventory
 from src.models.invoice import Invoice, InvoiceItem
 from src.models.payment import Payment
@@ -18,6 +19,7 @@ from src.schemas.dashboard import (
     CatalogMetrics,
     DashboardCharts,
     DashboardMetrics,
+    ExpensesMetrics,
     InventoryMetrics,
     MonthlyPoint,
     PaymentsMetrics,
@@ -38,7 +40,7 @@ _METRICS_TTL_SECONDS = 15.0
 
 @router.get("/metrics", response_model=DashboardMetrics)
 def get_dashboard_metrics(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_read_tenant_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
@@ -336,6 +338,25 @@ def get_dashboard_metrics(
         for row in sorted(customer_rows, key=lambda row: (-Decimal(str(row[3] or 0)), row[0] or 0))[:5]
     ]
 
+    month_prefix = month_start.isoformat()[:7]
+    expense_row = (
+        db.query(
+            func.count(Expense.id),
+            func.coalesce(func.sum(Expense.amount), 0),
+            func.coalesce(
+                func.sum(case((Expense.expense_date.like(f"{month_prefix}%"), Expense.amount), else_=0)),
+                0,
+            ),
+        )
+        .filter(Expense.company_id == company_id)
+        .one()
+    )
+    expenses_metrics = ExpensesMetrics(
+        expense_count=int(expense_row[0] or 0),
+        total_expenses=float(expense_row[1] or 0),
+        this_month_expenses=float(expense_row[2] or 0),
+    )
+
     result = DashboardMetrics(
         currency_code=active_company.currency_code or "INR",
         catalog=catalog,
@@ -343,6 +364,7 @@ def get_dashboard_metrics(
         sales=sales,
         receivables=receivables,
         payments=payments,
+        expenses=expenses_metrics,
         charts=DashboardCharts(monthly=monthly, top_products=top_products, top_customers=top_customers),
     )
     _METRICS_CACHE[company_id] = (time.monotonic(), result)

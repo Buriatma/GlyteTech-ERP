@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FilePlus2, Plus } from 'lucide-react';
+import { FilePlus2, LayoutGrid, Pencil, Plus, Table as TableIcon, Trash2 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { cancelCreditNote, createCreditNote, listCreditNotes } from '../api/creditNotes';
 import api, { getApiErrorMessage } from '../api/client';
@@ -7,6 +7,7 @@ import CreditNotePreview from '../components/CreditNotePreview';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { noteDocumentLabel } from '../utils/noteDocument';
 import LedgerCombobox from '../components/LedgerCombobox';
+import DatePickerInput from '../components/DatePickerInput';
 import StatusToasts from '../components/StatusToasts';
 import EmptyState from '../components/EmptyState';
 import LoadingState from '../components/LoadingState';
@@ -92,6 +93,12 @@ export default function CreditNotesPage({ forcedMode }: { forcedMode?: 'credit' 
   const [submitting, setSubmitting] = useState(false);
   const [cancellingId, setCancellingId] = useState<number | null>(null);
   const [cancelTarget, setCancelTarget] = useState<CreditNote | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<CreditNote | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
+  const [editTarget, setEditTarget] = useState<CreditNote | null>(null);
+  const [editDate, setEditDate] = useState('');
+  const [editReason, setEditReason] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
   const cancelInFlight = useRef(false);
   const [previewCreditNote, setPreviewCreditNote] = useState<CreditNote | null>(null);
   const [error, setError] = useState('');
@@ -101,7 +108,8 @@ export default function CreditNotesPage({ forcedMode }: { forcedMode?: 'credit' 
   // The create form is a dialog. A deep link (?invoice= / ?ledger=) opens it at once.
   const [formOpen, setFormOpen] = useState(Boolean(queryLedgerId || queryInvoiceId));
   const hadDeepLink = useRef(Boolean(queryLedgerId || queryInvoiceId));
-  const [showMoreFilters, setShowMoreFilters] = useState(false);
+  const [filterLedgerId, setFilterLedgerId] = useState<number | null>(null);
+  const [viewType, setViewType] = useState<'card' | 'table'>('card');
   const [counts, setCounts] = useState({ active: 0, cancelled: 0 });
 
   const [search, setSearch] = useState('');
@@ -693,18 +701,42 @@ export default function CreditNotesPage({ forcedMode }: { forcedMode?: 'credit' 
 
         <section className="content-grid content-grid--single">
           <article className="panel stack">
-            <div className="chip-row" role="group" aria-label="Filter by status">
-              {([['', 'All', counts.active + counts.cancelled], ['active', 'Active', counts.active], ['cancelled', 'Cancelled', counts.cancelled]] as const).map(([value, label, count]) => (
+            <div className="panel__header">
+              <div className="chip-row" role="group" aria-label="Filter by status">
+                {([['', 'All', counts.active + counts.cancelled], ['active', 'Active', counts.active], ['cancelled', 'Cancelled', counts.cancelled]] as const).map(([value, label, count]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={`button ${statusFilter === value ? 'button--secondary' : 'button--ghost'}`}
+                    aria-pressed={statusFilter === value}
+                    onClick={() => { setStatusFilter(value); setListPage(1); }}
+                  >
+                    {label} ({count})
+                  </button>
+                ))}
+              </div>
+              <div role="tablist" aria-label="View format" className="invoice-feed-view__view-toggle">
                 <button
-                  key={value}
                   type="button"
-                  className={`button ${statusFilter === value ? 'button--secondary' : 'button--ghost'}`}
-                  aria-pressed={statusFilter === value}
-                  onClick={() => { setStatusFilter(value); setListPage(1); }}
+                  role="tab"
+                  aria-selected={viewType === 'card'}
+                  onClick={() => setViewType('card')}
+                  className={`button button--small ${viewType === 'card' ? 'button--primary' : 'button--ghost'}`}
                 >
-                  {label} ({count})
+                  <LayoutGrid size={16} />
+                  Card
                 </button>
-              ))}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewType === 'table'}
+                  onClick={() => setViewType('table')}
+                  className={`button button--small ${viewType === 'table' ? 'button--primary' : 'button--ghost'}`}
+                >
+                  <TableIcon size={16} />
+                  Table
+                </button>
+              </div>
             </div>
 
             <div className="field-grid">
@@ -723,46 +755,158 @@ export default function CreditNotesPage({ forcedMode }: { forcedMode?: 'credit' 
               </div>
             </div>
 
-            <div>
-              <button
-                type="button"
-                className="button button--ghost button--small"
-                aria-expanded={showMoreFilters}
-                onClick={() => setShowMoreFilters((open) => !open)}
-              >
-                More filters
-              </button>
+            <div className="invoice-feed-top-filters">
+              <div className="invoice-feed-view__field invoice-feed-top-filters__customer">
+                <label className="invoice-feed-view__field-label" htmlFor="cn-filter-party">
+                  {isDebitMode ? 'Supplier / Party' : 'Customer / Party'}
+                </label>
+                <LedgerCombobox
+                  id="cn-filter-party"
+                  ledgers={ledgers}
+                  value={filterLedgerId ? String(filterLedgerId) : ''}
+                  onChange={(val) => { setFilterLedgerId(val ? Number(val) : null); setListPage(1); }}
+                  onClear={() => { setFilterLedgerId(null); setListPage(1); }}
+                  placeholder={isDebitMode ? 'All suppliers — type to search...' : 'All customers — type to search...'}
+                  emptyPlaceholder={isDebitMode ? 'All suppliers' : 'All customers'}
+                  keepEnabledWhenEmpty
+                />
+              </div>
+
+              <div className="invoice-feed-top-filters__dates">
+                <div className="invoice-feed-view__field">
+                  <label className="invoice-feed-view__field-label" htmlFor="cn-from-date">From date</label>
+                  <DatePickerInput
+                    id="cn-from-date"
+                    ariaLabel="From date"
+                    value={dateFrom}
+                    max={dateTo || undefined}
+                    onChange={(val) => { setDateFrom(val); setListPage(1); }}
+                  />
+                </div>
+                <div className="invoice-feed-view__field">
+                  <label className="invoice-feed-view__field-label" htmlFor="cn-to-date">To date</label>
+                  <DatePickerInput
+                    id="cn-to-date"
+                    ariaLabel="To date"
+                    value={dateTo}
+                    min={dateFrom || undefined}
+                    onChange={(val) => { setDateTo(val); setListPage(1); }}
+                  />
+                </div>
+              </div>
+
+              {(filterLedgerId !== null || dateFrom || dateTo || statusFilter || search) ? (
+                <button
+                  type="button"
+                  className="button button--ghost button--small"
+                  onClick={() => {
+                    setFilterLedgerId(null);
+                    setDateFrom('');
+                    setDateTo('');
+                    setStatusFilter('');
+                    setSearch('');
+                    setListPage(1);
+                  }}
+                >
+                  Reset
+                </button>
+              ) : null}
             </div>
 
-            {showMoreFilters ? (
-              <div className="field-grid">
-                <label>
-                  <span>From</span>
-                  <input className="input" type="date" value={dateFrom} onChange={(event) => { setDateFrom(event.target.value); setListPage(1); }} />
-                </label>
-                <label>
-                  <span>To</span>
-                  <input className="input" type="date" value={dateTo} onChange={(event) => { setDateTo(event.target.value); setListPage(1); }} />
-                </label>
-              </div>
-            ) : null}
-
-            <CreditNotesList
-              notes={creditNotes}
-              ledgers={ledgers}
-              invoices={allInvoices}
-              currencyCode={currencyCode}
-              highlightId={highlightCreditNoteId}
-              loading={loadingCreditNotes}
-              hasFilters={hasFilters}
-              page={listPage}
-              totalPages={listTotalPages}
-              total={listTotal}
-              pageSize={pageSize}
-              onPageChange={setListPage}
-              onView={setPreviewCreditNote}
-              onNew={openForm}
-            />
+            {viewType === 'table' && !loadingCreditNotes ? (() => {
+              const displayedNotes = filterLedgerId !== null ? creditNotes.filter((n) => n.ledger_id === filterLedgerId) : creditNotes;
+              const ledgerMap = new Map(ledgers.map((l) => [l.id, l]));
+              if (displayedNotes.length === 0) {
+                return <EmptyState message={hasFilters ? 'No notes match the current filters.' : 'No notes recorded yet.'} />;
+              }
+              return (
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Note #</th>
+                        <th>Date</th>
+                        <th>Party</th>
+                        <th>Type</th>
+                        <th style={{ textAlign: 'right' }}>Amount</th>
+                        <th>Status</th>
+                        <th style={{ textAlign: 'right' }}>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {displayedNotes.map((note) => {
+                        const isCancelled = note.status === 'cancelled';
+                        const partyName = ledgerMap.get(note.ledger_id)?.name || 'Unknown';
+                        return (
+                          <tr key={note.id} className={isCancelled ? 'is-cancelled' : ''} onClick={() => setPreviewCreditNote(note)}>
+                            <td><strong>{note.credit_note_number || `#${note.id}`}</strong></td>
+                            <td>{formatDate(String(note.credit_note_date ?? note.created_at ?? '').slice(0, 10))}</td>
+                            <td>{partyName}</td>
+                            <td className="table-subtext">{noteDocumentLabel(note.direction)}</td>
+                            <td style={{ textAlign: 'right' }}><strong>{formatCurrency(note.total_amount, currencyCode)}</strong></td>
+                            <td>
+                              <span className={`invoice-feed-table__status ${isCancelled ? 'invoice-feed-table__status--cancelled' : 'invoice-feed-table__status--active'}`}>
+                                {isCancelled ? 'Cancelled' : 'Active'}
+                              </span>
+                            </td>
+                            <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
+                              <div className="button-row" style={{ justifyContent: 'flex-end' }}>
+                                {!isCancelled ? (
+                                  <button
+                                    type="button"
+                                    className="button button--ghost button--icon"
+                                    title="Edit"
+                                    onClick={() => {
+                                      setEditTarget(note);
+                                      setEditDate(String(note.credit_note_date ?? note.created_at ?? '').slice(0, 10));
+                                      setEditReason(note.reason || '');
+                                    }}
+                                  >
+                                    <Pencil size={14} />
+                                  </button>
+                                ) : null}
+                                <button
+                                  type="button"
+                                  className="button button--ghost button--icon"
+                                  title="Delete"
+                                  onClick={() => setDeleteTarget(note)}
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            })() : (
+              <CreditNotesList
+                notes={filterLedgerId !== null ? creditNotes.filter((n) => n.ledger_id === filterLedgerId) : creditNotes}
+                ledgers={ledgers}
+                invoices={allInvoices}
+                currencyCode={currencyCode}
+                highlightId={highlightCreditNoteId}
+                loading={loadingCreditNotes}
+                hasFilters={hasFilters}
+                page={listPage}
+                totalPages={listTotalPages}
+                total={listTotal}
+                pageSize={pageSize}
+                onPageChange={setListPage}
+                onView={setPreviewCreditNote}
+                onNew={openForm}
+                onEdit={(note) => {
+                  setEditTarget(note);
+                  setEditDate(String(note.credit_note_date ?? note.created_at ?? '').slice(0, 10));
+                  setEditReason(note.reason || '');
+                }}
+                onCancel={setCancelTarget}
+                onDelete={setDeleteTarget}
+              />
+            )}
           </article>
         </section>
       </div>
@@ -1101,6 +1245,93 @@ export default function CreditNotesPage({ forcedMode }: { forcedMode?: 'credit' 
           onConfirm={() => void handleCancelCreditNote(cancelTarget.id)}
           onCancel={() => { if (!cancelInFlight.current) setCancelTarget(null); }}
         />
+      ) : null}
+
+      {deleteTarget ? (
+        <ConfirmDialog
+          title={`Delete ${deleteTarget.credit_note_number}?`}
+          message={`Permanently delete ${noteDocumentLabel(deleteTarget.direction).toLowerCase()} ${deleteTarget.credit_note_number}? Any stock or ledger impact will be reversed first.`}
+          confirmText={deletingBusy ? 'Deleting…' : 'Delete note'}
+          cancelText="Keep it"
+          danger
+          confirmDisabled={deletingBusy}
+          onConfirm={async () => {
+            try {
+              setDeletingBusy(true);
+              await api.delete(`/credit-notes/${deleteTarget.id}`);
+              setSuccess(`Deleted ${deleteTarget.credit_note_number}.`);
+              setDeleteTarget(null);
+              setPreviewCreditNote((cur) => (cur && cur.id === deleteTarget.id ? null : cur));
+              setRefreshKey((value) => value + 1);
+            } catch (err) {
+              setError(getApiErrorMessage(err, 'Unable to delete note'));
+              setDeleteTarget(null);
+            } finally {
+              setDeletingBusy(false);
+            }
+          }}
+          onCancel={() => setDeleteTarget(null)}
+        />
+      ) : null}
+
+      {editTarget ? (
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="edit-cn-modal-title">
+          <div className="modal-panel" style={{ maxWidth: '460px' }}>
+            <div className="panel__header">
+              <h2 id="edit-cn-modal-title" className="nav-panel__title">
+                Edit {editTarget.credit_note_number}
+              </h2>
+              <ModalCloseButton onClick={() => setEditTarget(null)} label="Close edit note" disabled={savingEdit} />
+            </div>
+            <form
+              className="stack"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  setSavingEdit(true);
+                  await api.put(`/credit-notes/${editTarget.id}`, {
+                    credit_note_date: editDate || undefined,
+                    reason: editReason,
+                  });
+                  setSuccess(`Updated ${editTarget.credit_note_number}.`);
+                  setEditTarget(null);
+                  setRefreshKey((value) => value + 1);
+                } catch (err) {
+                  setError(getApiErrorMessage(err, 'Unable to update note'));
+                } finally {
+                  setSavingEdit(false);
+                }
+              }}
+            >
+              <div className="field">
+                <label htmlFor="edit-cn-date">Date</label>
+                <input
+                  id="edit-cn-date"
+                  type="date"
+                  className="input"
+                  value={editDate}
+                  onChange={(e) => setEditDate(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="edit-cn-reason">Reason / Notes</label>
+                <input
+                  id="edit-cn-reason"
+                  className="input"
+                  value={editReason}
+                  onChange={(e) => setEditReason(e.target.value)}
+                  placeholder="Reason for credit / debit note"
+                />
+              </div>
+              <div className="form-action-bar">
+                <button type="button" className="button button--ghost" onClick={() => setEditTarget(null)}>Cancel</button>
+                <button type="submit" className="button button--primary" disabled={savingEdit}>
+                  {savingEdit ? 'Saving…' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       ) : null}
     </>
   );

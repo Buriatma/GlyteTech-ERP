@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from sqlalchemy.orm import Session
 
-from src.api.deps import require_platform_admin
+from src.api.deps import get_tenant_db, require_platform_admin
 from src.db.session import get_db
 from src.models.smtp_config import SMTPConfig
 from src.models.user import User, UserRole
@@ -76,7 +76,7 @@ router = APIRouter()
 @router.post("/", response_model=SmtpConfigResponse)
 def create_smtp_config(
     payload: SmtpConfigCreate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_platform_admin(UserRole.admin)),
 ):
     existing = db.query(SMTPConfig).filter(SMTPConfig.username == payload.username).filter(SMTPConfig.host == payload.host).first()
@@ -101,7 +101,7 @@ def create_smtp_config(
 @router.get("", response_model=list[SmtpConfigResponse], include_in_schema=False)
 @router.get("/", response_model=list[SmtpConfigResponse])
 def get_smtp_config(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_platform_admin(UserRole.admin)),
 ):
     config = db.query(SMTPConfig).all()
@@ -112,7 +112,7 @@ def get_smtp_config(
 def update_smtp_config(
     smtp_config_id: int,
     payload: SmtpConfigUpdate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_platform_admin(UserRole.admin)),
 ):
     config = db.query(SMTPConfig).filter(SMTPConfig.id == smtp_config_id).first()
@@ -152,7 +152,7 @@ def update_smtp_config(
 @router.delete("/{smtp_config_id}", response_model=dict)
 def delete_smtp_config(
     smtp_config_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_platform_admin(UserRole.admin)),
 ):
     config = db.query(SMTPConfig).filter(SMTPConfig.id == smtp_config_id).first()
@@ -167,7 +167,7 @@ def delete_smtp_config(
 @router.post("/{smtp_config_id}/activate", response_model=SmtpConfigResponse)
 def activate_smtp_config(
     smtp_config_id: int,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_platform_admin(UserRole.admin)),
 ):
     config = db.query(SMTPConfig).filter(SMTPConfig.id == smtp_config_id).first()
@@ -185,7 +185,7 @@ def activate_smtp_config(
 @router.post("/test", response_model=dict)
 def test_smtp_config(
     payload: SmtpConfigTest,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_platform_admin(UserRole.admin)),
 ):
 
@@ -220,7 +220,7 @@ def test_smtp_config(
 @router.post("/test-template", response_model=dict)
 def test_smtp_template(
     payload: SmtpConfigTestTemplate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_tenant_db),
     _: User = Depends(require_platform_admin(UserRole.admin)),
 ):
     """Send a test email rendered from one of the Jinja2 HTML templates using mock data."""

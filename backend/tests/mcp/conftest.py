@@ -101,6 +101,27 @@ def company(db_session):
     db_session.add(profile)
     db_session.commit()
     db_session.refresh(profile)
+
+    from src.models.company_membership import CompanyMembership
+    user = db_session.query(User).filter(User.id == 1).first()
+    if user is None:
+        user = User(
+            id=1,
+            email="test@example.com",
+            full_name="Test Admin",
+            hashed_password="x",
+            role=UserRole.admin,
+        )
+        db_session.add(user)
+        db_session.flush()
+    if (
+        db_session.query(CompanyMembership)
+        .filter(CompanyMembership.user_id == user.id, CompanyMembership.company_id == profile.id)
+        .first()
+        is None
+    ):
+        db_session.add(CompanyMembership(user_id=user.id, company_id=profile.id, role=UserRole.admin))
+        db_session.commit()
     return profile
 
 

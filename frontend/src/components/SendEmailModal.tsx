@@ -2,6 +2,7 @@ import { useState } from 'react';
 import ModalCloseButton from './ModalCloseButton';
 import { useEscapeClose } from '../hooks/useEscapeClose';
 import api, { getApiErrorMessage } from '../api/client';
+import type { StatementVisibilityParams } from '../utils/ledgerStatement';
 
 type EmailType = 'invoice' | 'statement' | 'reminder';
 
@@ -15,6 +16,7 @@ type SendEmailModalProps = {
   onError: (message: string) => void;
   fromDate?: string;
   toDate?: string;
+  statementFilters?: StatementVisibilityParams;
 };
 
 type EmailPayload = {
@@ -24,7 +26,7 @@ type EmailPayload = {
   message?: string;
   from_date?: string;
   to_date?: string;
-};
+} & StatementVisibilityParams;
 
 /** Only shown after the API call has returned success; the send itself is synchronous. */
 export function emailSentMessage(type: EmailType, recipient: string) {
@@ -48,6 +50,7 @@ export default function SendEmailModal({
   onError,
   fromDate,
   toDate,
+  statementFilters,
 }: SendEmailModalProps) {
   const [to, setTo] = useState(defaultTo);
   const [cc, setCc] = useState('');
@@ -91,6 +94,9 @@ export default function SendEmailModal({
       if (type === 'statement' && fromDate && toDate) {
         payload.from_date = fromDate;
         payload.to_date = toDate;
+        if (statementFilters) {
+          Object.assign(payload, statementFilters);
+        }
       }
       await api.post(getEndpoint(), payload);
       setSentTo(payload.to);
